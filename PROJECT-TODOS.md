@@ -63,6 +63,11 @@ fork the launcher (`serve-qwen38-flash-next-fp8-<variant>.sh`) instead of mutati
     slower H2D decode (P10: measure). One variable. **Worth it only if the target workload actually
     runs ≥3 concurrent 262k sessions — user decision (target workload).**
   - A4.1 (shorter-ctx concurrency) remains the alternative when 262k isn't actually needed.
+  - **Open (user decision, deferred 2026-10-10):** target-workload question — running config stays
+    seqs=2 on port 8092 (`qwen38-fp8-seqs2-serve`) for now. If the real job turns out to be
+    single-stream, restart the proven `serve-qwen38-flash-next-fp8.sh` (seqs=1) and close A4.0 at
+    Step 1; if it runs concurrent full-ctx sessions, seqs=2 is the config and Step 2 remains an
+    optional capacity buy.
 
 - **A4.1 · Concurrency at shorter ctx — do first (env-only).** `MAX_MODEL_LEN=65536 MAX_NUM_SEQS=4`
   on a restart (needs a window; current server stays as-is until then). Expected 2–4× *aggregate*
