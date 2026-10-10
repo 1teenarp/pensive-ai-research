@@ -64,7 +64,10 @@ TP2.** `[measured]` One decode round is ~104 blocking all-reduces. The signature
 work**, and it persists with no request in flight.
 Measured on the fallback path (`NCCL_P2P_DISABLE=1`, 2-rank all-reduce): **6.74 GB/s** busbw at
 1 MB, **7.98** at 8 MB, **8.06** at 64 MB, **8.00** at 256 MB `[measured 2026-09-24]` — flat from
-8 MB up, i.e. the floor is the link, not the message size.
+8 MB up, i.e. the floor is the link, not the message size. `[corrected 2026-10-10, R-041]` "Flat
+with message size" does **not** mean "flat with batch": each all-reduce's payload grows with the
+tokens in the batch, so the per-token cost of the floor is invariant under batching — c=2 decode
+runs at the same aggregate as c=1 (see P-J, corrected).
 **The spin also has a CPU-side signature, and aggregate CPU usage hides it.** `[measured 2026-09-25,
 R-021]` During steady serving at 24.3 tok/s the host read **96.84 % idle** across 112 logical cores —
 while **exactly 2 cores sat pegged at 100 %**, and both were the TP workers' *main* threads
@@ -132,6 +135,21 @@ exists on this board).
   `gpu_p2p_access_check` does a real data transfer and correctly returns False both ways, which is
   why `--disable-custom-all-reduce` has held — that guard is load-bearing, not belt-and-braces.
   → `evidence/p2p-probe-2026-09-24/`
+  **⚠️ SCOPE CHANGE 2026-10-06 (new motherboard): this entry describes the OLD board and must be
+  re-measured before its `Use:` line is trusted again.** Every input it cited — cross-NUMA GPU
+  placement, SYS topology distance, Gen3-capped root ports — is gone: the new board reports both
+  GPUs on one NUMA node, distance **NODE**, and `topo -p2p r/w/wr` OK. That does **not** re-enable
+  P2P either: this entry's own core finding was that driver-level OK coexisted with silent zeros,
+  so only a re-run of the integrity probe (`evidence/p2p-probe-2026-09-24/scripts/verify.py`,
+  automated as the Stage-A gate of `recipe/nccl-comm-bench.sh`) can retire or reinstate the guard.
+  Until that runs, recipe defaults stay at `NCCL_P2P_DISABLE=1`.
+  **RE-MEASURED 2026-10-06 (R-038): still broken on the new board.** `verify.py` on the new board:
+  0→1 and 1→0 both 1,048,576/1,048,576 mismatches (all zeros), `can_device_access_peer=True`,
+  controls CORRECT — identical signature. The board swap did not change the peer-DMA outcome even
+  though it changed NUMA placement and made the driver report P2P OK. The guard stands. Top
+  untried lever, now doubly motivated: `iommu=pt` (AMD-Vi is in Translated mode on both boards).
+  Host-bounce baseline on the new board: NCCL 2.30.7 all 4 channels `SHM/direct`, 6.7–8.6 GB/s
+  busbw (1→256 MB), CORRECT — evidence `/var/tmp/nccl-bench/`.
 
 **"P2P is structurally impossible here" is not established — two levers are untried.** `[inferred
 2026-09-24]` The probe proves peer access is unusable *today*; it does not reach a root cause, and
@@ -371,7 +389,18 @@ MTP head. `[measured]`
   end to end. `num_speculative_tokens=4` is the **tested ceiling**; 5 crashes with
   `QSA ring capacity 12 must divide the attention block size 1616`. That block size is computed
   dynamically from page-size alignment, so there is **no formula** — retest when anything changes.
-- KV at full 262k needs `--max-num-seqs 1`; a small weight offload (8 GB/worker) frees the headroom.
+- KV at full 262k: `--max-num-seqs 1` is the throughput-optimal setting; **seqs=2 validated 2026-10-10
+  (R-041)** — arena 580,063 tok = 2.21×, 2 concurrent full-ctx requests admitted with 0 preemptions,
+  but c=2 aggregate throughput is flat (25.1 → 25.8 tok/s) and per-request halves (host-bounce
+  all-reduce payload ∝ batch; P-J corrected) → **seqs=2 is a capacity lever, not a speed lever**. A
+  small weight offload (8 GB/worker) frees the headroom.
+- **KV cache must stay bf16** `[measured 2026-10-09, R-039]` — the QSA attention class rejects any
+  `--kv-cache-dtype` other than auto/bfloat16 and any `kv_cache_scheme`
+  (`NotImplementedError: QSA requires a BF16 main KV cache`, `qsa.py:187` in vLLM 0.1.dev20073). The
+  build has fp8/int4/nvfp4/turboquant KV paths; this model refuses them. QSA is selected by
+  `indexer_n_heads` in config.json — no opt-out. **Use:** don't promise KV dtypes for this arch;
+  concurrency at full ctx is bounded by the bf16 arena (580,063 tok ≈ 2.21× 262k → seqs=2 ceiling),
+  or trade context / grow the arena via `--cpu-offload-gb`.
 
 ### GLM-5.3-Flash — `Glm5NextForConditionalGeneration`
 *(zai-org FP8 305 GB · nvidia NVFP4 190.5 GiB — natively multimodal)*
@@ -492,15 +521,25 @@ after raising `--max-num-seqs` above the stage count.
 *Mechanized from the Qwen3.8-Flash-Next FP8 optimization review (2026-09-16); the guard alone already
 retired the attempt here — see PROJECT-TODOS A4.*
 
-**P-J · On a comm-bound decode, collectives are a FIXED COST PER ROUND, not per request — batch to
-amortize them.** The ~104 all-reduces per decode round (→ the 20–25 ms/token floor, §1) are paid once
-per step regardless of how many sequences occupy it, so aggregate throughput scales roughly with the
-number of concurrent sequences while per-token latency stays ~flat until saturation.
-**Use:** when spin-wait forensics (§1 signature) says comm-bound, the cheapest throughput lever is
-`--max-num-seqs > 1` at a shorter context (KV permitting), not a faster kernel. Sweep concurrency
-1/2/4 and report aggregate + per-client latency separately; they move in opposite directions under
-load. Measured baseline for the rule: FP8 Recipe C at 20.8 tok/s @ seqs=1 (2026-09-16 metrics).
-*Generalized from this box's TP2 socket-path forensics; expect it on any NVLink-less TP setup.*
+**P-J · On a bandwidth-bound, host-bounce TP link, all-reduce cost scales with payload (∝ batch),
+so `--max-num-seqs > 1` does NOT amortize decode throughput. [Corrected 2026-10-10 by R-041 —
+supersedes the original "fixed cost per round, batch to amortize" prediction.]** The 2026-09-16
+spin-wait forensics (§1) counted ~104 all-reduces per decode round and modelled them as a *fixed*
+per-round cost, predicting aggregate throughput scaling with concurrency. R-041 tested that
+prediction on this box at full 262k ctx: c=1 25.0–25.2 tok/s vs c=2 aggregate 25.8 (+2.8 %, flat),
+per-request halved (25 → ~13.7). The *count* of collectives is fixed per round, but the *bytes* in
+each all-reduce are ∝ tokens-in-batch, and with no NVLink/P2P every byte crosses the host-RAM path
+(~8 GB/s flat, §1): round cost scales with the batch, so per-token latency doubles while aggregate
+stays put. The truly fixed per-round overhead (launch, scheduler) is too small to amortize.
+**Use:** on this box (and any NVLink-less, host-bounce TP setup) treat `--max-num-seqs > 1` as a
+*concurrency/capacity* lever, never a throughput lever: it admits N full-ctx requests at ~1/N
+per-request speed. Run the concurrency sweep (1/2/4) reporting aggregate and per-client latency
+separately; if aggregate is flat, stop — the binding constraint is per-token (comm bytes and/or the
+H2D offload stream, P-B), and the only real levers are the interconnect or TP1 where the model fits.
+On a latency-bound NVLink host the old amortization heuristic may still hold; this correction is
+scoped to bandwidth-bound links.
+*Measured on Qwen3.8-Flash-Next-FP8 TP2 at the Recipe C arena, seqs=2 (R-041: c=1 vs c=2 A/B,
+temp 0, 256-tok gens, warmup discarded); replaces the P-J prediction that anchored catalog lever #4.*
 
 **P-D · Sibling checkpoints share arch-level constraints.** A quantized re-export changes bytes, not
 attention geometry.

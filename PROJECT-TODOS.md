@@ -46,6 +46,24 @@ KNOWLEDGE §1). Est. gains below are estimates (P10) — measure each. Rules: on
 fork the launcher (`serve-qwen38-flash-next-fp8-<variant>.sh`) instead of mutating the proven one,
 `--check`/`--dummy` first (P7), RUN-LOG entry per attempt (P9).
 
+- **A4.0 · Full-ctx concurrency campaign — IN PROGRESS (opened 2026-10-09, R-039).** Original plan
+  was KV-quant (fp8 → 4 seqs) — **retired the same day**: the model's QSA class hard-requires a bf16
+  main KV cache (`qsa.py:187`, dead-end recorded in R-039 + catalog). Concurrency at full 262k ctx
+  now comes from the bf16 arena ceiling: readback 580,063 tok = 2.21× → **seqs=2 is the ceiling**
+  without further offload.
+  - **Step 1 (PASSED 2026-10-10 02:20, R-041):** `serve-qwen38-flash-next-fp8-seqs2.sh` — ONE
+    variable vs Recipe C: `MAX_NUM_SEQS` 1→2, full ctx, bf16 KV. Stage 2 real load READY (attempt 1
+    interrupted at 77 s by accidental host reset — reset-pin 0x00010800, no memory-fault evidence).
+    KV readback 580,063 tok = 2.21×, 0 preemptions, coherence OK. **Bench: c=1 25.0–25.2 tok/s;
+    c=2 aggregate 25.8 (FLAT), per-req ~13.7 (halved).** → seqs=2 is a concurrency/capacity win,
+    NOT a throughput win; the comm-amortization lever is falsified on this box (KNOWLEDGE P-J,
+    corrected). Keep as opt-in config for concurrent 262k sessions; not a faster default.
+  - **Step 2 (ON HOLD):** `CPU_OFFLOAD_GB` 8→16/worker to grow the arena toward seqs 3–4 — now known
+    to buy only *more concurrent, slower* full-ctx slots (no aggregate gain, P-J corrected) plus
+    slower H2D decode (P10: measure). One variable. **Worth it only if the target workload actually
+    runs ≥3 concurrent 262k sessions — user decision (target workload).**
+  - A4.1 (shorter-ctx concurrency) remains the alternative when 262k isn't actually needed.
+
 - **A4.1 · Concurrency at shorter ctx — do first (env-only).** `MAX_MODEL_LEN=65536 MAX_NUM_SEQS=4`
   on a restart (needs a window; current server stays as-is until then). Expected 2–4× *aggregate*
   via P-J amortization; KV fits (4×65k ≪ 580k pool). Sweep concurrency 1/2/4 with representative
@@ -152,6 +170,22 @@ eager + no MTP + 32 GB/wkr offload).
   decode round (NCCL-wait vs kernel vs H2D-gather); fp8-KV and CUDA-graph support only after the
   plugin's README-vs-code claims are tested, one variable each.
 
+### A7. GLM-5.3-Flash-NVFP4 on the NEW board: rebuild + P2P re-baseline — OPENED 2026-10-06 (R-037)
+The 2.4–2.5 tok/s baseline was measured with the old board's mandatory host-bounce NCCL path.
+The new board same-NUMAs both GPUs and reports `topo -p2p r/w/wr` OK — but per A2/KNOWLEDGE §1,
+driver-level OK proved compatible with silent data loss last time, so re-validation is gated on the
+integrity probe, not the flag. Steps (recipe §4 "Stage 3-NB", one variable each):
+1. **Rebuild `pensive/glm53-flash:nope-sm120-617d0cc`** (lost in the OS reinstall; CPU-only):
+   vendor tree re-fetched @ `617d0cc` via jsDelivr to `~/Workspace/vendor/glm53-flash-vllm-gb10-617d0cc`
+   (github egress broken 2026-10-06); base tag confirmed live on Docker Hub. Then `--check`.
+2. **`bash recipe/nccl-comm-bench.sh both`** on free GPUs (integrity gate → P2P off/on NCCL bench,
+   results verified). Also re-baselines the H2D/PCIe Gen4-vs-Gen5 question under load.
+3. `--dummy` with `NCCL_P2P_DISABLE=0` → `--serve` A/B vs R-020 → then `CUSTOM_ALL_REDUCE=1`.
+4. If P2P measures weak: host proposals (user/BIOS): `iommu=pt`, ACS settings. Old Stage-3 list
+   (MTP etc.) resumes **after** the comm verdict — it re-prices every lever.
+- Also rebuild `pensive/glm53-kt:latest` (same reinstall casualty; `recipe/Dockerfile.glm53-kt`,
+  official PyPI wheels only) if the KT/FP8 path (A6) is needed again.
+
 ---
 
 ## B. Stability / power-trip — STASHED (hardware debug)
@@ -202,3 +236,26 @@ session (2026-09-08 00:06 and 01:41 local), cause unknown, no capture coverage f
 - `power-debug-collect.sh` — safe, idle evidence collector (reset reason, per-channel ECC tally, CPU/GPU temps, freq/governor, package power, containers, DMI map).
 - `power-trip-diagnosis.md` — findings, DIMM slot↔channel map, and the 5-step runbook (collect → DMI → ECC tally → controlled CPU/RAM/GPU isolation → re-run).
 - Controlled tests done so far: CPU 8/32/112 threads all clean (≤60 °C, no ECC); memory `write64` 24×16 GB clean (no ECC) — short tests do NOT reproduce; the fault needed sustained (hours) heavy load.
+
+### B5. Un-imported ZFS pools (post-reinstall) — TODO (needs root)
+Three `zfs_member` disks (16.4 T × 2, 931 G) are present but their pools are not imported — `sudo zpool import`
+after deciding whether the workbench wants them back. (SYSTEM-SPEC banner refes.)
+
+### B6. CECC (corrected-ECC) root cause — new board (opened 2026-10-06)
+Post-reinstall + motherboard swap, the new board shows sustained **corrected** ECC (0 uncorrected) reported by
+the CPU's UMCs. Boot 2026-10-04: 991 CE, **96 % on UMC1**; boot 2026-10-06 (RAM fans installed, user): 56 CE in
+~80 min, **100 % on UMC3** — the dominant channel moved between boots; all DIMMs passed extended memtest86+ [user].
+Decode + facts: RUN-LOG R-035/R-036. Monitor: `/var/tmp/cecc/ce-mon.csv` (30 s, ranks + Tctl + GPU power).
+- **Open — the DIMM-vs-UMC question.** Candidates: (a) multiple marginal DIMMs, (b) CPU UMC / signal path on
+  those channels. Discriminator = **swap test** (user's physical decision): move the *currently dominant*
+  channel's DIMM into the empty slot (**P0 CHANNEL D** = UMC2), reboot, watch whether CEs follow the DIMM or
+  stay in the slot. Design constraint: the dominant channel differs per boot, so repeat per boot until the
+  pattern holds.
+- **Naming the slots (root-gated):** `sudo dmidecode -t memory` (full SPD + serials) · `sudo rasdaemon` /
+  `ras-mc-decode` (full MCA register decode incl. rank/row) · `sudo ipmitool sdr` + `sel list` (DIMM temps +
+  BMC memory events). Non-root anchors established: UMC2 = P0 CHANNEL D (both EDAC + dmidecode agree on the
+  single empty slot); kernel channel = `(IPID & 0xffffffff) >> 20` [driver source, `umc_get_err_info()`].
+- **Thermal variable in play:** fans installed 2026-10-06; Tctl 44–55 °C; rate dropped ~4× but a ~1/min
+  background persists at idle — need a multi-hour post-fan baseline before calling the thermal hypothesis.
+- The old-board story (MM4/MM2/MM6, `0x08000a00` sync floods, pre-reinstall board) is **historical** —
+  different board, different slot labels (now P0 CHANNEL A–H); do not conflate the two datasets.

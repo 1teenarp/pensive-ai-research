@@ -36,6 +36,12 @@ settings that are known to work (or worked in the past)** on this box (2× RTX P
 **Working settings (launched via `recipe/serve-qwen38-flash-next-nvfp4.sh`):**
 - Image: `vllm/vllm-openai:qwen38-flash-next-patched` (base `qwen38-flash-next`, patched
   `_get_ple_embedding_quant_method` to select the FP8 PLE method under NVFP4).
+  Base is a **public Docker Hub tag** (vllm org, cu130); the patch layer is local and now
+  reproducible via `recipe/build-qwen38-image.sh` (build context in `recipe/qwen38-image-build/`,
+  not `/tmp`). Rebuilt 2026-10-05 after the OS reinstall (R-032/R-033): the September patch was
+  re-based — the env-gated block now inserts BEFORE the `Fp8Config` guard, because upstream
+  `ple_layer.py` gained an `is_checkpoint_fp8_serialized` guard that the old insertion point
+  landed inside. In-image vLLM `0.1.dev20073+g8e685d198` verified identical to the Sept reference.
 - TP2 (`--tensor-parallel-size 2`), `--quantization modelopt`.
 - `--max-model-len 262144 --max-num-seqs 2` (native context; need low concurrency for KV budget).
 - `--gpu-memory-utilization 0.90 --disable-custom-all-reduce`.
@@ -88,6 +94,13 @@ vllm serve /trunk/ai/huggingface/models/unsloth/Qwen3.8-27B-NVFP4 \
 
 ## Recipe C — Qwen3.8-Flash-Next-FP8 (current, native 256K context, spec decode)
 
+> **Re-verified on the reinstalled host 2026-10-05 (R-033/R-034):** images rebuilt (R-032),
+> `--dummy` PASSED ~9 min, real 173 GB load READY ~24 min, coherence probes passed, **20.6 tok/s
+> steady state** (3× 256-tok, warmup discarded) — back in the proven band. Host survived, but
+> **67 CECC corrected machine-check events since boot (several in the load window)**: pre-fault
+> signature — keep telemetry armed (B5) and apply `sudo nvidia-smi -pl 250` before sustained use.
+> Model path now `/trunk/ai/huggingface/models/Qwen/Qwen3.8-Flash-Next-FP8` (launcher default).
+
 **Model:** `Qwen/Qwen3.8-Flash-Next-FP8` — same `Qwen4ExpForConditionalGeneration` architecture as
 Recipe A (48 layers, 512 experts/10-per-tok, native 262,144 ctx, 51B-param n-gram/PLE table), just
 native FP8 (1 byte/param) instead of NVFP4 (0.5 byte/param) — chosen over NVFP4 for precision, at the
@@ -123,6 +136,21 @@ cost of ~2x the GPU-resident weight footprint. Launcher: `recipe/serve-qwen38-fl
 - **KV-cache CPU offload (`--kv-offloading-size`) doesn't extend a single sequence's live context** —
   it's for cross-request prefix-cache reuse, not paging one request's active KV beyond GPU capacity.
   Didn't help reach 256K context; weight offload (`--cpu-offload-gb`) is the right lever for that.
+- **KV-cache quantization (`--kv-cache-dtype fp8` / int4 / nvfp4 / turboquant) is a dead end for
+  this model** (2026-10-09, R-039) — the QSA attention class (this model's full-attention owner,
+  selected because `indexer_n_heads` is in config.json; no flag/env opt-out) hard-requires the main
+  KV cache to be bf16: `cache_dtype not in ("auto","bfloat16")` →
+  `NotImplementedError: QSA requires a BF16 main KV cache` (`qsa.py:187`), and any
+  `kv_cache_scheme` is rejected too. The build has all those KV dtype paths — the model refuses them.
+  Concurrency at full 262k ctx therefore comes from the bf16 arena ceiling (read back 2.21x =
+  580,063 tok → `--max-num-seqs 2`) or from more weight offload, **not** from KV shrinking.
+- **Concurrent sequences as a *throughput* lever is FALSIFIED on this box** (2026-10-10, R-041,
+  measured): `serve-qwen38-flash-next-fp8-seqs2.sh` (`MAX_NUM_SEQS 1→2`, one variable vs this
+  recipe) benched at full ctx — temp 0, 256-tok gens, warmup discarded: c=1 25.0–25.2 tok/s;
+  c=2 per-req 12.9–14.6, **aggregate 25.8 (flat, +2.8 %)**; 0 preemptions; arena readback 580,063
+  tok = 2.21×. Mechanism: host-bounce all-reduce payload ∝ batch (no NVLink/P2P), so per-token comm
+  cost is invariant under batching (KNOWLEDGE P-J, corrected). The seqs2 clone is kept as an opt-in
+  **capacity** config (2 concurrent 262k-ctx sessions at ~half speed each), not a faster default.
 
 **Measured performance (native 262144 context, real weights, steady-state via vLLM `/metrics`):**
 - **~20-24 tok/s** with CUDA graphs + spec decode (vs. ~8 tok/s eager baseline, ~11.5 tok/s CUDA
@@ -134,6 +162,9 @@ cost of ~2x the GPU-resident weight footprint. Launcher: `recipe/serve-qwen38-fl
   262144-token context needs.
 - Per-user real-world experience ranges ~10-24 tok/s depending on prompt/acceptance; the numbers above
   are vLLM-side steady state. See the bottleneck investigation below for *why* it sits there.
+- **seqs=2 @ full ctx (R-041, 2026-10-10, temp 0):** c=1 steady 25.0–25.2 tok/s (3×256-tok);
+  c=2 per-req 12.9–14.6, **aggregate 25.8 tok/s — throughput-neutral**. So `--max-num-seqs 2`
+  buys concurrency, not speed (see the falsified-lever bullet above).
 
 ### Live runtime memory-location snapshot (2026-09-10 12:54, healthy serve, DRIVER NOW MATCHED)
 

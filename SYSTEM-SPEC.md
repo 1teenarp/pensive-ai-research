@@ -1,5 +1,49 @@
 # System Specifications — build "pensive"
 
+> **STATUS BANNER (updated 2026-10-10).**
+> - **2026-10-10 02:20: serving `qwen38-fp8-seqs2-serve` (Recipe C + `MAX_NUM_SEQS 2`, port 8092)** —
+>   A4.0 Step 1 proven (R-041): seqs=2 admits 2 concurrent full-ctx requests but aggregate
+>   throughput is flat (capacity-only; P-J corrected). Single-stream workloads: restart with the
+>   proven `serve-qwen38-flash-next-fp8.sh`. Host also survived an accidental reset at 01:09
+>   (reset-pin 0x00010800, clean 2 h journal + klog, no memory-fault evidence — R-041).
+> - **2026-10-09: driver is now 595.99.02 (was 595.91.07).** An unattended apt upgrade at 06:43 moved
+>   the nvidia userspace + dkms while the loaded kernel module stayed 595.91.07 → host `nvidia-smi`
+>   dead and `nvidia-persistenced` (static unit, no auto-start) down → every new `--gpus` container
+>   failed at OCI create (RUN-LOG R-039). Fixed by user reboot 23:13: driver 595.99.02 matched
+>   (module + userspace), persistenced up, GPUs idle, power caps back at 300 W default. **Open: pin
+>   nvidia packages / scope unattended-upgrades (user decision — this is the third driver-mismatch
+>   episode, after R-011 and the 10-05 reinstall).**
+> - **Reboot 2026-10-06 00:51, fans now on the RAM (user).** CE counter reset at boot; first CE on
+>   this boot hit the *same* (csrow1,channel3)/rank11 location as last night — see R-035. Long-term
+>   CE monitor: `/var/tmp/cecc/ce-mon.csv` (30 s cadence, ranks + loadavg + CPU Tctl + GPU power).
+> - **Hardware changed:** new motherboard; RAM now **~898 GiB on a SINGLE NUMA node** (was NPS4 /
+>   ~751 GiB / 4 nodes). Both GPUs report `numa_node=-1` (no PCIe NUMA affinity on the new board).
+>   **DIMM population confirmed 2026-10-05/06: 7 of 8 slots × 128 GiB dual-rank** (user + EDAC boot
+>   log: 8 UMCs, UMC2 empty). All DIMMs pass extended memtest86+ [user-reported], yet the CPU's UMC
+>   reports sustained corrected-ECC (CECC) DRAM errors concentrated on a few (csrow,channel)
+>   locations — facts + decode in RUN-LOG R-035; root cause OPEN (thermal test running).
+> - **Driver: see top bullet (595.99.02 as of 2026-10-09; was 595.91.07).** All 580.x references below
+>   are stale.
+> - **Storage:** `/trunk` ZFS re-mounted (2.3 T, 87 % used) with all model weights intact.
+>   `/buffer` (NVMe) is **gone**. Three `zfs_member` disks (16.4 T × 2, 931 G) are present but their
+>   pools are not imported (needs root `zpool import`) — see PROJECT-TODOS B5.
+> - **Docker:** reinstalled; `praneet` added to the `docker` group 2026-10-05.
+> - **Images rebuilt 2026-10-05 (R-032/R-033):** `vllm/vllm-openai:qwen38-flash-next-patched`
+>   (public base + re-based PLE patch, builder: `recipe/build-qwen38-image.sh`) and
+>   `powertrip-capture:local` (driver mounts now version-agnostic).
+> - **Known deltas to re-baseline:** PCIe link gen/width on the new board unmeasured (idle reading
+>   showed Gen1 x16 — idle downclock, needs a load test); A4.6's Gen3-cap question is open again;
+>   power caps reset to 300 W defaults (apply `sudo nvidia-smi -pl 250` before heavy loads).
+> - **2026-10-06 re-verify + P2P finding (R-037):** PCIe reads **Gen4 x16 at idle** (cap Gen5) —
+>   still load-unmeasured. **Both GPUs on one NUMA node, `topo -m` distance NODE, `nvidia-smi
+>   topo -p2p r/w/wr` = OK** — first time P2P is even nominally available here; NOT yet trusted
+>   (old board showed driver-OK + silent zeros, KNOWLEDGE §1). Acceptance test prepared:
+>   `recipe/nccl-comm-bench.sh` (integrity gate first). IOMMU on, domain **Translated**, no
+>   `iommu=` flag — `iommu=pt` is the fallback proposal if measured P2P bw is weak. CECC still
+>   active this boot (~1760 CE day-window, 0 UE, one channel concentrated; ce-mon not re-armed —
+>   restart `/var/tmp/cecc` monitor). GLM NVFP4 + KT docker images were lost in the reinstall;
+>   rebuild path fully prepared (PROJECT-TODOS A7).
+>
 Date: 2026-09-10; RAM/NUMA and driver state re-verified against live hardware **2026-09-15** (RAM
 unchanged: 751 GiB across 4 nodes, ~543 GiB available). Re-verify with `numactl -H` / `free -h` before
 relying on any figure in §3 — the RAM config has changed twice already this week and may change again
