@@ -53,6 +53,51 @@ a full entry whenever something failed, surprised you, or moved a number.
 
 | # | Date (local) | Model · stage | Changed | Outcome | Detail |
 |---|---|---|---|---|---|
+| **R-059** | 2026-11-15 11:25 | Qwen3.8-27B-FP8 · user-launched manual serve (port 8000) | vs R-058: graphs+compile ON, MTP OFF, seqs 8 (ran 2–4), Python frontend, hand-copied command | **PASSED — 56–77 tok/s aggregate** at c=2–4 over ~1.5 h real traffic (298k gen / 16.7M prompt, prefix-cache 91 %, KV peak 99.6 %). **FINDING: `--gpus device=1` silently overridden by `--privileged`** → engine on physical GPU0 (GPU1 idle) — a GPU-pin that doesn't pin (P4). Graphs+MTP combo = untested next increment. | [below](#r-059) |
+| **R-058** | 2026-11-15 09:00 | Qwen3.8-27B-FP8 (dense hybrid, Recipe B) · Stage 2 `serve` | ONE variable vs R-057: dummy → real weights | **PASSED — Recipe B PROVEN.** READY 302 s (66/66 shards ~1.7 s/shard ZFS); coherent probes; **22.6/24.0 tok/s** bs=1 eager (warmup discarded); MTP **2.81 tok/round ≈ 2.8×** (573/316 accepted, ~60 %/position); KV 479,960 tok @262k. No host stress. Levers next: graphs → KV fp8 → concurrency. | [below](#r-058) |
+| **R-057** | 2026-11-15 08:48 | Qwen3.8-27B-FP8 (dense hybrid, Recipe B) · Stage 1 `dummy` | First staged run of this model; config straight to user-directed targets: native 262,144 ctx + MTP(3), TP1, eager, kv auto | **PASSED — READY in 166 s.** FLASH_ATTN backend; block-scaled FP8 auto-detected (no `--quantization` flag); `Qwen3_5MTP` drafter wired (emb+lm_head shared); KV 32.62 GiB = 479,960 tok (1.83× @262k). `max_parallel_loading_workers` ignored by this build too. | [below](#r-057) |
+| **R-057** | 2026-11-15 08:48 | Qwen3.8-27B-FP8 (dense hybrid, Recipe B) · Stage 1 `dummy` | First staged run of this model; config straight to user-directed targets: native 262,144 ctx + MTP(3), TP1, eager, kv auto | **PASSED — READY in 166 s.** FLASH_ATTN backend; block-scaled FP8 auto-detected (no `--quantization` flag); `Qwen3_5MTP` drafter wired (emb+lm_head shared); KV 32.62 GiB = 479,960 tok (1.83× @262k). `max_parallel_loading_workers` ignored by this build too. | [below](#r-057) |
+| **R-056** | 2026-11-14 02:58→03:17 | Qwen3.8-Flash-Next-NVFP4 · Stage 2 `serve` (real 124 GB) with `NCCL_P2P_DISABLE=0` — A/B vs the 39–55 band | Stage-2 of R-055's one variable (P2P on); config otherwise identical to proven Recipe A | **PASSED — measured ABOVE the historical band.** READY ~18 min (cold ZFS cache); weights 39.8 GiB/rank; KV arena 22.57 GiB = **1,804,670 tok = 6.88×** at 262k (vs FP8's 578k — the NVFP4 weight saving lands in KV); graphs FULL 2/2 + PW 3/3; probes **391 ✓ Seine ✓** (note: answers arrive in `reasoning`+`content` — budget max_tokens for the reasoning prefix, ~43 tok); 3× 256-tok steady **74.3/72.5/72.3 tok/s** (ITL counters agree: 21.92 s/1697 = 12.9 ms mean → ~77). vs the 39–55 band — **attribution open** (new board, all 8 DIMMs, driver 595, P2P large-msg 3.7×; decode small-msg latency flat, so P2P alone doesn't explain decode). No host stress, no EDAC alerts. | [below](#r-056) |
+| **R-055** | 2026-11-14 02:41→02:51 | Qwen3.8-Flash-Next-NVFP4 · Stage 1 `dummy` with `NCCL_P2P_DISABLE=0` | ONE variable vs the proven R-002 config: P2P guard retired (1→0) after R-050; launcher modernized first (`NCCL_P2P_DISABLE` knob + `iommu=pt` preflight + `LOAD_FORMAT`, exclusivity/presence/capture-liveness checks — mirrors the FP8 sibling) | **PASSED — first P2P-on load through this launcher.** Pre-proof (P7): integrity gate PASSED on this boot (0/1,048,576 mismatches both directions, `P2P/CUMEM`, 19.76 GB/s @256M = R-050 match). Full ladder: NCCL init → flashinfer autotune (42 cfgs) → KV arena 22.5 GiB/GPU → CUDA graphs PIECEWISE 3/3 + FULL 2/2 → HTTP 200, READY ~10 min. **New finding: `max_parallel_loading_workers` "not supported and will be ignored" — the serialized-load gate is a no-op in this build** (P4 catch; load was benign anyway). | [below](#r-055) |
+| **R-054** | 2026-10-23 ~10:50 | *(host)* · NCCL small-msg protocol probe (LL128/LL) on the P2P path | `NCCL_PROTO` default → LL128 → LL (bench-only, no model) | **NEGATIVE for tuning.** @8K latency: default 49.4 µs (R-050) · LL128 51.7 · LL 48.2 — noise-level; LL degrades ≥512K badly (8.8 vs 10.7 GB/s). The ~48–52 µs 2-rank all-reduce floor over PCIe P2P/PHB is architectural → comm tuning is closed; with R-052's round-time math, TP2 decode on this box is kernel-bound. | [below](#r-054) |
+| **R-053** | 2026-10-23 ~10:40 | Qwen3.8-Flash-Next-FP8 · Stage 1 `dummy` with `CUSTOM_ALL_REDUCE=1` (P2P on) | ONE variable vs R-051: `--disable-custom-all-reduce` dropped | **FAILED at custom-AR init (exit 1, host fine).** `Cuda error /workspace/csrc/custom_all_reduce.cuh:164 'invalid argument'` ×2 → `Engine core initialization failed` — the exact pre-fix error, now with peer DMA PROVEN correct → the sm_120 custom-AR block is an **arch/kernel-feature incompatibility, NOT the IOMMU/peer fault** (consistent with `SymmMemCommunicator: capability 12.0 not supported`). `--disable-custom-all-reduce` stays; launcher default `CUSTOM_ALL_REDUCE=0` confirmed. | [below](#r-053) |
+| **R-052** | 2026-10-23 10:12→10:35 | Qwen3.8-Flash-Next-FP8 · Stage 2 `--serve` (real 173 GB) with `NCCL_P2P_DISABLE=0` — A/B vs the P2P-off band | Stage-2 of R-051's one variable (P2P on) | **PASSED — decode unchanged, and that's the verdict.** 3× 256-tok (warmup discarded): **30.09 / 23.35 / 22.69 tok/s** vs 20.6 (R-036) / 25.0–25.2 (R-041) → within boot-to-boot variance. Matches the R-050 bench prediction (small-msg AR latency flat ~48 µs @8K; only large-message busbw 3.7–3.8×). Spec 822 drafts / 1548 accepted = 1.88 tok/draft (counting prompt; not comparable to R-034's 3.0); 0 preemptions; KV 578,668 tok / 2.21×. **TTFT ref ~1.7 s @ ~4,400-tok prefill** (same-boot, no historical baseline). Round-time math: ~35–48 ms/round measured vs ~104 ARs × 48 µs ≈ 5 ms comm floor → **FP8 decode is kernel-bound (batch-1 MoE), not comm-bound.** | [below](#r-052) |
+| **R-051** | 2026-10-23 09:52→10:02 | Qwen3.8-Flash-Next-FP8 · Stage 1 `dummy` with `NCCL_P2P_DISABLE=0` | ONE lever vs R-040: P2P guard retired (1→0) after R-050; launcher gained `NCCL_P2P_DISABLE` knob + `iommu=pt` preflight | **PASSED — first P2P-on model load on this box.** Full ladder: NCCL init → dummy load 67.7 GiB/GPU → KV 578,668 tok / 2.21× (exact R-040 match) → CUDA graphs (decode FULL, prefill PW+FULL) → HTTP 200 → 16-tok probe 200. No P2P/CUDA errors; power cap read back 250 W. New note: vLLM `SymmMemCommunicator` unsupported on sm_120 (12.0). **Next: Stage-2 real serve A/B vs R-036/R-041, then CUSTOM_ALL_REDUCE=1.** | [below](#r-051) |
+| **R-050** | 2026-10-23 09:20 (user) + 09:33 (canonical re-run) | *(host)* · P2P re-test on the `iommu=pt` boot (no model) | ONE variable vs R-049: `iommu=pt` added to kernel cmdline (+ same unspecified BIOS settings); bench config otherwise identical to R-038/R-049 | **P2P BLOCKER FIXED.** Boot-B klog: `Default domain type: Passthrough (set via kernel command line)`. User's 4-case run (`recipe/nccl-comm-bench-claude.sh`, evidence `/var/tmp/nccl-bench/20261023-092011`): integrity gate **PASSED** (0/1,048,576 mismatches both directions — first correct peer writes ever recorded here), NCCL selects `P2P/CUMEM`, busbw@256M **19.79 GB/s = 3.78×** SHM-off (5.23); `sys` and `legacy` (`P2P/IPC`) also CORRECT — the old-board CUMEM failure mode did not recur. Canonical re-run (`nccl-comm-bench.sh on`, same qwen38 image + script that FAILED at 08:39): gate PASSED, all channels `via P2P/CUMEM`, 15.0→19.7 GB/s. **Small-message latency FLAT (~48 µs @8K both transports) → "bandwidth only" verdict; decode benefit unproven until a serve A/B.** `NCCL_P2P_DISABLE=1` obsolete as a correctness guard — retire via `--dummy`→`--serve` A/B; `--disable-custom-all-reduce` is a separate sm_120 workaround and stays. | [below](#r-050) |
+| **R-049** | 2026-10-23 08:39 | *(host)* · P2P re-test after user BIOS change, boot A (no model) | user BIOS settings change (which settings — not recorded) + reboot 08:26; bench config identical to R-038 | **P2P STILL BROKEN on the BIOS change alone.** Integrity gate FAILED with the identical silent-zeros signature (1,048,576/1,048,576 both directions, `can_device_access_peer=True`, controls CORRECT) → p2p-on case correctly never ran. P2p-off baseline healthy: NCCL 2.30.7 `SHM/direct`, 4.5–5.7 GB/s busbw (1→256 MB), all CORRECT. Boot-A klog: AMD-Vi active, default domain still **Translated**; no `iommu=` flag in cmdline; BIOS still P4.10 06/05/2025 (settings change, not a flash). Isolates the variable: the fix came from `iommu=pt` (R-050), not the BIOS settings. | [below](#r-049) |
+| **R-048** | 2026-10-18 23:34→23:43 | DeepSeek-V4.1-Flash-NVFP4 · Stage 1 dummy **instrumented probe** (py-spy) | none (dummy, identical config) + first py-spy instrumentation | **OOM #4 — appetite ≥672 GiB, NO plateau ever observed (killed by kernel before the 700 GiB kill-line). py-spy at 300/500/600 GiB: both workers' MainThread inside `uva.wrap_modules → _maybe_offload_to_cpu` (uva.py:114) driven by `make_layers` during MODEL CONSTRUCTION.** Micro-bench settled the accounting: **pinned host memory reports as SHMEM in /proc/meminfo on this stack** (1 GiB `.pin_memory()` → Shmem +1.00 GiB, AnonPages flat); the pageable `.to(cpu)` transient frees correctly; `get_cuda_view_from_cpu_tensor` **aliases, does not copy** (double-pin hypothesis dead). Accounting: cap'd params ≤240 GiB + Engram 188.8 GiB = 428.8; **~243 GiB pinned still unattributed** (repack staging / persistent buffers — indexer cache ruled out, KV-side 132 B/tok). Ramp rate corrected: **~2 GiB/s (~120 GiB/min)**, not 21 GB/min as R-045/046/047 said. **Fit verdict forming: NVFP4 TP2 cannot complete construction in 751 GiB.** | [below](#r-048) |
+| **R-047** | 2026-10-18 22:59→23:11 | DeepSeek-V4.1-Flash-NVFP4 · **Stage 2 `serve` (real 429 GB) — OOM** | first real-weights run; launcher fixes from R-046 live (`--init`, shard gate, PEERS) | **Real load ramps IDENTICALLY to dummy: shmem 15 GB → 672 GiB at ~2 GiB/s (~120 GiB/min) [corrected R-048], silent, never frees; kernel OOM killed `Worker_TP` 23:09:45 (exit 1). R-046's "dummy-only" conclusion was WRONG — `materialize_layer` has a 4th caller: `distributed/weight_transfer/sharded_rdt_engine.py` (the real-load path). Engram pins on schedule (4 lines = 2 tables × 2 TP row-shards — NOT replication; 188.8 GiB designed total). Decisive margin finding: A7 survived 672 GiB with 58 GB free (ARC 0.03 GiB); S2 died at the same 672 GiB because **ZFS ARC held ~51 GB** (checkpoint page cache) — the ARC ate exactly the margin. True appetite may exceed 672 GiB (no run ever saw a plateau). **Next: instrumented probe (py-spy at ramp + plateau watch, ARC capped via root)** | [below](#r-047) |
+| **R-046** | 2026-10-18 22:37→22:47 | DeepSeek-V4.1-Flash-NVFP4 · Stage 1 `dummy` (A7) — **stopped by user at peak** | env only vs A6: cold RAM (ARC 0.03 GiB, MemAvail 778 GB) + 5 s sampler | **Staging-transient hypothesis CONFIRMED live.** Shmem ramped monotonically 15 GB → **671.8 GiB peak** (~2 GiB/s (~120 GiB/min) [corrected R-048], never freed), MemAvail 778→58 GB; no kernel OOM (klog clean — I killed it on user order at peak). Engram tables pinned on schedule (4×47.21 GiB, 22:38–22:41); the other ~519 GB accumulated after, with zero log output 22:41→death. **Root cause narrowed to the dummy loader itself**: `dummy_loader.py` materializes every layer through the reload/meta path and nothing frees (source-read: `default_loader.py` — the real-weights loader — has no reload/materialize path at all). All host-OOM evidence for this model (A2–A7) is dummy-path artifact. **New failure signature: under the pressure ramp the container wedges as a zombie — `docker rm -f` fails (zombie PID 1), shmem released only after ~10 s; recovery verified (host back to 776 GB). Launcher gap: v41 launchers lack `--init` (R-029 precedent).** | [below](#r-046) |
+| **R-045** | 2026-10-18 22:00 | DeepSeek-V4.1-Flash-NVFP4 · Stage 1 dummy **A6 recovery** (no new run yet) | none — read-only forensics on the still-inspectable A6 container + boot -2 klog; user challenged the memory math | **A6 (10-17 01:56→02:19, never recorded): OOMKilled exit 1, host global OOM 02:16:42. Deepest NVFP4 progress yet (PYNCCL → UVA → `fp8_ds_mla` KV → `FLASHINFER_CUTLASS` NvFp4 MoE on sm_120 → 4×47.21 GiB Engram pinned). Kill snapshot: shmem 674.8 GB, file cache ~0, ARC NOT resident — ARC-confounder theory dead; pinned total ~equal across 120 vs 200 GiB/wkr configs → `--cpu-offload-gb` is not the sizing knob; Engram pins fp8-sized 188.8 GiB (mxfp4 disk-only — §2a corrected). Hypothesis: reload/layerwise dummy path stages ~full per-rank weights pinned = loading transient, not steady state. Next: A7 same config, cold RAM, 5 s memory sampler.** | [below](#r-045) |
+| **R-044** | 2026-10-16 21:30 | DeepSeek-V4.1-Flash · memory-forensics close-out (no run) | none — read-only: re-examined A4/A5 OOMs in klog + journal + vLLM source | **A4 + A5 both host-OOM on clean RAM (no download), not hardware (0 CECC/UECC).** Measured structural footprint ≈ 400 GB offload pool (2×200 GiB, allocated by weight loader — UVA log shows only 0.45 GiB "offloaded") + 188.8 GiB Engram pinned (2×2×47.21 GiB, TP-sharded) = 589 GiB; container peak 667 GiB > 751 GiB RAM ⇒ OOM. `CPU_OFFLOAD_GB` floor ≈179/wkr (510 GB ckpt − ~126 GB VRAM) so FP8 has **no tuning knob to fit**. **Decision: drop FP8, pivot to NVFP4** (download started 20:39, in progress). FP8 download now complete (48/48, 484 GB). A4 (16:41) was unrecorded until now. | [below](#r-044) |
+| **R-043** | 2026-10-13→16 | DeepSeek-V4.1-Flash · Stage 1 `dummy` (attempts A1–A5) + image fix | image `v0.31.0-cu129` → derived `v0.31.0-cu129-tcfix` (torchcodec import-guard patch, P12-clean); egress unblocked (exit node) | **A1** (10-13, stock) crashed at launch — image ships cu13-built `torchcodec` in a cu12.9 image; `import torchcodec` raises `OSError`, vLLM guards only catch `(ImportError, RuntimeError)` → every multimodal launch dies. **A2** (10-14 03:56) OOM-killed at 39 min: 400 GB pinned offload + 94 GiB Engram pinned + ~205 GB download page cache > 751 GiB host. **A3** (10-15 04:17) hung 36 h in the same pressure (allocation stall, no OOM kill) and died in the 10-16 16:09 host reboot (exit 255). **A4** (10-16 16:41) + **A5** (10-16 17:01) both host-OOM on clean RAM — see R-044. Backend-select already proven on sm_120 in A2/A3: `fp8_ds_mla` KV, `DEEPGEMM_MXFP4` MoE, FP8 indexer cache, `UVAOffloader`, Engram 47.21 GiB/rank pinned host. | [below](#r-043) |
+| **R-042** | 2026-10-12 05:40 | DeepSeek-V4.1-Flash · **new-model intake** (download + Stage 0) | new model; official `vllm/vllm-openai:v0.31.0-cu129` (no patches) | **Download BLOCKED on egress** — HF's byte hosts (`cas-server`/`cas-bridge.xethub.hf.co` Xet CAS, `cdn-lfs.huggingface.co`) return 000 from this box; only the `huggingface.co` API host works → 34/89 small files on disk, **0/48 weight shards**; bounded 12×10 min retry loop running in background. **P7 PASSED:** v0.31.0 registers `DeepseekV41ForCausalLM` + `DSparkV41DraftModel` (spec method `dspark`; `mtp` rejected for v41). Recipe + launcher written (port 8094, TP2, 200 GB/wkr offload, ctx 65536). Awaiting user egress decision. | [below](#r-042) |
+| **R-041** | 2026-10-10 01:08 | Qwen3.8-Flash-Next-FP8 · Step 1 seqs=2 · Stage 2 `serve` (real load) + bench | none — config identical to R-040 Stage 1; host rebooted in between | Attempt 1 **interrupted at 77 s by host reset** (`0x00010800` reset-pin; clean journal + klog → **not a memory fault**; user-confirmed accidental). Attempt 2 **PASSED**: cold load ~19.5 min, READY 02:20:58, KV readback 580,063 tok = 2.21×, 0 preemptions, 0 CECC. **Bench: c=1 25.0–25.2 tok/s; c=2 aggregate 25.8 (FLAT), per-req ~13.7 (HALVED)** → seqs=2 = capacity win, NOT throughput win; falsifies "comm amortized over batch" (lever #4) on this box → P-J corrected. | [below](#r-041) |
+| **R-040** | 2026-10-09 23:47 | Qwen3.8-Flash-Next-FP8 · Step 1 seqs=2 (new `serve-…-seqs2.sh` clone) · Stage 1 `dummy` | first run of the new clone: `--max-num-seqs` 1→2 (P2 single variable), full 262144 ctx, bf16 KV, `LOAD_FORMAT=dummy` | **Engine fully initialised (~8.5 min) but host-side port path broken.** Readbacks (P4): weights 55.98 GiB/rank in 39 s; PLE worker table loaded 23:54:09, both GPU workers registered (its 80 %-CPU "busy-loop" is by design — not a bug); **`GPU KV cache size: 578,668 tokens, Maximum concurrency for 262,144 tokens: 2.21x`** — matches the proven serve (580,063) → seqs=2 fits, Step-1 math confirmed; CUDA graphs PIECEWISE 5/5 + FULL decode 2/2 captured, MTP speculator captured; APIServer routes up 23:57:21. **Then: every host-side route on 8092 timed out** (`/v1/models`, `/ping`, `/version`, `/load`; port LISTEN on host) while in-container `127.0.0.1:8000 /ping` → 200 OK (uvicorn) — server was up, docker-proxy forward black-holed (suspected post-reboot daemon/port-proxy state; confirmed clean after teardown: no 809x listener, no docker-proxy, GPUs idle). User stopped ~00:30; dead kvfp8 container removed. **Run 2 (00:33, post-teardown): PASSED Stage 1.** Fresh container (172.17.0.2), host port path healthy, READY ~00:42 (engine init 161 s incl. 40 s compile). KV readback identical (578,668 tok / 2.21x). c=1 probe 200 @ 48 tok (10.7 s incl. lazy compile, garbage text expected). c=2: both requests admitted simultaneously, `num_preemptions_total=0`, generated concurrently (KV 11 %) — the apparent "hang" was a **probe bug** (my c=2 payload lacked `max_tokens` → unbounded generation + 120 s client timeout; `generation_tokens_total` 48→5,046 proves steady generation, ~4.6 tok/s/req at 0 % spec acceptance under dummy weights, expected). **Stage 1 gates passed; Next: Stage 2 real load.** | [below](#r-040) |
+| **R-039** | 2026-10-09 23:16 | Qwen3.8-Flash-Next-FP8 · KV-quant attempt (new `serve-…-kvfp8.sh` clone: `--kv-cache-dtype fp8`, seqs 1→4, full ctx) | ONE lever vs Recipe C: KV dtype auto→fp8 (seqs 4 coupled to the KV-shrink hypothesis) | **FAILED in ~90 s at model construction, before weight load** — `NotImplementedError: Qwen3.8-Flash-Next QSA requires a BF16 main KV cache` (`qsa.py:187`; sibling guard also rejects any `kv_cache_scheme`). **KV-cache quant is DEAD for this family** in vLLM 0.1.dev20073 (build has fp8/int4/nvfp4/turboquant KV paths; the model's QSA class refuses them; QSA is config-driven via `indexer_n_heads`, no opt-out). **Host incident (context):** unattended apt upgrade 06:43 moved nvidia 595.91.07→595.99.02 (userspace+dkms) while module stayed 595.91.07 → host `nvidia-smi` dead + persistenced (static unit) down → every new `--gpus` container failed at OCI mount. Fixed by user reboot 23:13 (driver 595.99.02 matched, persistenced up, GPUs idle, caps 300 W default — 250 W needs root, not applied). **Next:** step 1 = new clone `serve-qwen38-flash-next-fp8-seqs2.sh` (bf16 KV, seqs 1→2 — arena readback 2.21x justifies the ceiling; kvfp8 clone deleted, history here + git). | [below](#r-039) |
+| **R-038** | 2026-10-06 07:57 | *(host)* · NCCL comm bench on new board (no model; GPUs freed by user) | new `recipe/nccl-comm-bench.sh` (integrity gate + all-reduce bench with result verification) | **P2P STILL BROKEN ON THE NEW BOARD.** (1) Integrity gate (2026-09-24 `verify.py`): cross-GPU copy 0→1 and 1→0 = 1,048,576/1,048,576 mismatches, all zeros, `can_device_access_peer=True` — **identical silent-discard signature to the old board** (KNOWLEDGE §1). (2) Host-bounce baseline: NCCL 2.30.7+cuda13.3, all 4 channels `SHM/direct` (zero P2P lines), 1 MB 116 µs · 8 MB 1.2 ms · 64 MB 9.1 ms · 256 MB 31.1 ms → **6.9–9.0 GB/s busbw, all CORRECT** (final post-fix run) — the working path is healthy. Board swap did NOT fix peer DMA; `iommu=pt` (untested on either board) is the top untried lever. Evidence: `/var/tmp/nccl-bench/`. | [below](#r-038) |
+| **R-037** | 2026-10-06 06:30 | GLM-5.3-Flash-NVFP4 · new-board validation session (**no GPU load**; `--check` re-run) | new motherboard / OS reinstall since R-020 baseline; **no serve config change attempted** | **VALIDATED + PREPPED, one blocker found.** Live preflight: driver 595.91.07 matched; 898 GiB RAM **single NUMA node**, ~600 GiB avail; both GPUs one node, `topo -m` distance **NODE** (was SYS), **`topo -p2p r/w/wr` = OK** (driver-level only — per 2026-09-24 probe, OK≠correct-data; integrity re-test required); PCIe Gen4 x16 @ idle (downclocked); IOMMU enabled, default domain Translated, no `iommu=` flag; CECC still on this boot (~1760 CE records today, 0 UE, one channel concentrated — watch continues); telemetry + edac-watch armed and writing. Model bytes exact (204,543,782,150 B / 33 shards). **Blocker: derived image lost in OS reinstall — `--check` fails at image check.** Rebuild unblocked: base tag `vllm/vllm-openai:glm53-flash` confirmed on Docker Hub; vendor source @ `617d0cc` re-fetched (46/46 files, via jsDelivr CDN — github.com egress broken today) to `~/Workspace/vendor/glm53-flash-vllm-gb10-617d0cc`. Prep: launcher `NCCL_P2P_DISABLE`/`CUSTOM_ALL_REDUCE` env knobs (defaults = proven behaviour); new `recipe/nccl-comm-bench.sh` (integrity-gate → P2P off/on NCCL bench with result verification); recipe §0 re-baseline + §4 Stage-3-NB A/B plan. | [below](#r-037) |
+| **R-036** | 2026-10-06 01:03 | Qwen3.8-Flash-Next-FP8 · Stage 2 `--serve` re-verification (boot 2, RAM fans in) | **Serve config identical to R-034** (Recipe C: TP2, ctx 262144, seqs 1, MTP/4, graphs, offload 8 GB/wkr, `restart=no`); environmental variable only — host rebooted 00:51 + RAM fans installed (user's thermal test) | **PASSED — 20.6 tok/s again.** READY ~01:25 (~22 min load, matches R-034). Host up (00:51 boot), no reset, no OOM. Probes post-warmup-discarded: 391, Seine, both `stop`. 3× 256-tok steady: 20.6/20.6/20.6 tok/s. Telemetry writing (klog 72 MB @ 01:39). **CECC: 56 CE / 0 UE by 02:11 — all on kernel channel 3 (rank11=55, rank3=1 = both halves of the UMC3 DIMM); ~1/min at idle; Tctl 44–55 °C.** | [below](#r-036) |
+| **R-035** | 2026-10-05→06 | CECC forensics (no serve change) | deep-dive on the 991 CEs from boot 2026-10-04: MCA register decode from rasdaemon/kernel source; long-term monitor armed (`/var/tmp/cecc/`); host rebooted 2026-10-06 00:51 with RAM fans installed (user) | **FACTS ESTABLISHED.** All 991 CEs = SMCA UMC bank (IPID mcatype 0x96), XEC 0 = "DRAM ECC error", 0 UE. EDAC (F19h_M01h, 8 UMCs, UMC2 empty = user's 7-of-8 DIMMs) concentrates them: (csrow,ch) (0,1)=533, (1,1)=416, (1,3)=38, rest ≤2; sysfs rank mapping verified arithmetically as rank = 8×csrow + channel (holds across both boots: rank11↔(1,3)). Rate: 1–7/min idle, up to 52/min under load; CEs continued while GPU idle (not purely demand-triggered). Post-reboot (fans): 1 CE by 00:56, at the same (1,3)/rank11 location. Open: instance→UMC decode, dmidecode slot map, DIMM temps (need root). | [below](#r-035) |
+| **R-034** | 2026-10-05 03:18 | Qwen3.8-Flash-Next-FP8 · Stage 2 `--serve` (real 173 GB load) | R-033's image on the reinstalled host; Recipe C defaults (TP2, ctx 262144, seqs=1, MTP/4, graphs on, offload 8 GB/wkr) | **PASSED — READY ~24 min, host up, no reset, no OOM.** Coherence probes: 17×23=391, Paris→Seine, both `finish_reason=stop`. Steady-state **20.6 tok/s** (3× 256-tok gens, warmup discarded) — in the proven 20–24 band. Spec decode live (53 drafts / 160 accepted ≈ 3.0 tok/draft). **CAVEAT: 67 CECC (corrected) machine-check events since boot, several in the load window (03:01–03:17, CPUs 0/1) — pre-fault signature per P5; no UECC, host stable. Power cap NOT applied (no root). Telemetry skipped per user (B5).** | [below](#r-034) |
+| **R-033** | 2026-10-05 | Qwen3.8-Flash-Next-FP8 · Stage 1 `--dummy` | R-032 images on a **changed host** (driver 595.91.07, new board, single-NUMA 898 GB, `/trunk` re-mounted); Recipe C flags (TP2, ctx 262144, seqs 1, MTP/4, graphs on, offload 8 GB, `load_format=dummy`) | **PASSED — Stage 1 READY ~9 min, host up, no reset.** On the rebuilt image + re-based PLE patch, the full arch instantiates on the new topology: NCCL TP2 world_size=2 both ranks (no hang), FP8 MoE→DEEPGEMM, PLE CPU-offload worker up, MTP draft (Qwen3_8FlashNextMTP, 4 tok) loaded, CUDA graphs capturing (sizes 1/2/4/8), `/v1/models` 200. Retires the "does the rebuilt image + new driver + new board even bring this model up" question. Output is garbage (dummy weights) — Stage 1 proves structure, not coherence. | [below](#r-033) |
+| **R-032** | 2026-10-05 | Qwen3.8-Flash-Next (both recipes) · image rebuild (post-OS-reinstall + motherboard swap) | new `recipe/build-qwen38-image.sh`; September PLE patch re-based onto current `ple_layer.py` | **PASSED.** `vllm/vllm-openai:qwen38-flash-next-patched` rebuilt from the public base (Docker Hub tag still live; in-image vLLM `0.1.dev20073+g8e685d198` = exact match of the proven Sept reference). `powertrip-capture:local` rebuilt. Key finding: the Sept patch's needle no longer produced valid code on the drifted file (inserted AFTER the `isinstance(Fp8Config)` guard, which now sits directly above `is_checkpoint_fp8_serialized` → IndentationError on build). Re-based: env-gated FP8-PLE block now inserts BEFORE the guard (needed for the NVFP4/MIXED_PRECISION path; behavior no-op for pure-FP8 checkpoints). FP8 launcher's dead `/buffer` MODEL default → `/trunk/...` (weights verified intact: 131/131 shards, 173 GB). | [below](#r-032) |
+| **R-031** | 2026-10-01 22:21 | GLM-5.3-Flash (zai FP8) · KT path · `serve` | **image + `libnuma1`** (root-cause fix for R-030); same flags as R-029 (CTX=501025, seqs=4, GPU0) | **PASSED.** libnuma resolves in-container; 3442-token prompt (layerwise CPU prefill — the exact R-030 crash path) → HTTP 200, `finish_reason: stop`, coherent "ACK". Short decode 391 correct. User's OpenWebUI requests 200. | [below](#r-031) |
+| **R-030** | 2026-10-01 21:59 | GLM-5.3-Flash (zai FP8) · KT path · `serve` (user workload) | **no config change** — new workload shape: user's "very long prompt" (layerwise CPU prefill, >2048 tok) | **CRASHED (exit 137, host fine) — latent image defect exposed.** `RuntimeError: KT shared-memory NUMA setup failed` → `OSError: libnuma.so.1: cannot open shared object file`: the layerwise-prefill CPU-expert path lazily creates NUMA-aware shared-memory buffers via `ctypes.CDLL("libnuma.so.1")`; the image has no `libnuma1`. 4 h 56 m of short-prompt decode never touched this path. P7 miss: a 5 s `ctypes.CDLL` probe in `--check` would have caught it at intake. | [below](#r-030) |
+| **R-029** | 2026-10-01 17:25 | GLM-5.3-Flash (zai FP8) · KT path · **Stage 2 `--serve`** | `--context-length` 8192 → **501025** (tutorial-validated full ctx; ONE variable — `MAX_RUNNING_REQUESTS=4` carried over from R-028) | **PASSED — Stage 2 READY; the client 400 class is fixed.** User's client hit `400 Bad Request` on the 8192-ctx smoke server: sglang validates `prompt+max_tokens ≤ context-length`, and the client's `max_tokens` exceeded 8192. Full-ctx serve: `max_model_len=501025`, previously-failing 9000-token request now 200, correctness probes pass (391; Paris/Seine). ~21 min to READY (warm cache). Also fixed the launcher zombie-reap (added `--init` — see R-029 note) after an `rm -f` left a zombie PID 1. | [below](#r-029) |
+| **R-028** | 2026-10-01 12:39 | GLM-5.3-Flash (zai FP8) · KT path · `tune` — concurrency sweep | `MAX_RUNNING_REQUESTS` 1→4 (graphs bs 1/2/4 captured; ONE variable) | **PASSED — concurrency is NOT the lever for this regime.** Sweep 1/2/4 (256-tok gens, warmup discarded): per-request 5.81→3.23→1.76 tok/s (≈1/N split); aggregate decode-phase 5.83→6.48→7.05 tok/s (**+21 % at N=4** — sublinear; bandwidth-bound signature). TTFT 6.6→13.0→24.7 s. Kept `MAX_RUNNING_REQUESTS=4` (strictly ≥ the 1-config: single user identical, multi-user batched instead of queued). | [below](#r-028) |
+| **R-027** | 2026-10-01 11:31 | GLM-5.3-Flash (zai FP8) · KT path · `--smoke` (devel base) | base image `-base` → `-devel` (nvcc 13.0.48 — R-026's "Next"; ONE variable) | **PASSED — first READY + coherent output of the KT path.** ~27 min to READY (warm ZFS cache: 62/62 shards ~12 s, expert init ~15 min, graph capture 179.8 s). Correctness probes pass (17×23=391; Paris/Seine). **Steady-state 5.81 tok/s** (client, 256-token gen ×3, warmup discarded; server log 5.76–5.80) — **2.4× the vLLM baseline (2.4–2.5, R-020)**. Container left running per user request. | [below](#r-027) |
+| **R-026** | 2026-10-01 ~10:15 | GLM-5.3-Flash (zai FP8) · KT path · `--smoke` rerun #2 | image +`python3-dev` (R-025's "Next"; ONE variable) | **FAILED at CUDA-graph capture (bs=1), one stage deeper than R-024/025** — triton C-helper now compiles (R-025 retired), dies in sgl_kernel's nvcc JIT: `ninja … status 127 … /usr/local/cuda/bin/nvcc: not found` (CUDA toolkit ships only in `-devel`). | [below](#r-026) |
+| **R-025** | 2026-10-01 09:31 | GLM-5.3-Flash (zai FP8) · KT path · `--smoke` rerun | image +`build-essential` (R-024's "Next"; ONE variable: image toolchain) | **FAILED at the same stage, one layer deeper** — CUDA-graph capture bs=1, triton JIT now *finds* gcc but the `cuda_utils.c` compile exits 1: `#include <Python.h>` fails, `/usr/include/python3.12` absent (no `python3-dev`). Everything before it (62/62 shards in 12 s warm, all 42 `AVX2_FP8_MOE_TP` inits) passed again. 30m16s, exit 0 (meaningless). | [below](#r-025) |
+| **R-024** | 2026-10-01 08:31 | GLM-5.3-Flash (zai FP8) · KT path · **Stage 1 `--smoke`** (first GPU stage) | `--check` (R-023) → real 305 GB load, GPU0, TP1 | **FAILED at CUDA-graph capture (bs=1)** — `RuntimeError: Failed to find C compiler` (triton JIT of KDA `causal_conv1d_update`; base image ships no cc). **Both R-022 smoke unknowns resolved first**: AVX2 FP8 expert kernels + `blackwell_fp8` sm_120 profile are real (init-complete, 42/42 layers). 48m25s, RAM peak 458 GiB, host fine, exit 0 (meaningless — scheduler crashed). | [below](#r-024) |
+| **R-023** | 2026-10-01 07:20 | GLM-5.3-Flash (zai FP8) · KT path · re-`--check` (routine) | **nothing** — read-only verification of the R-022 path on a fresh morning | **PASSED — all gates green, ready for `--smoke` (awaiting user go/no-go, P11).** `--check` re-passed on the same boot (2026-09-30 22:33): kt-kernel avx2, sglang-kt 0.7.0.post4, 62/62 shards, 794 GB avail. Both GPUs idle (26/2 MiB), driver 580.178.04 matched. **powertrip-capture was NOT running** (klog 5.9 days stale) → re-armed, klog now writing. edac-ce-watch already up. Docs synced: fork-tutorial provenance + layerwise-prefill/gpu-expert caveat in KNOWLEDGE §2 + recipe §0/§4. | [below](#r-023) |
+| **R-022** | 2026-09-30 22:50 | GLM-5.3-Flash (zai FP8) · **new KTransformers path** — image build + `--check` | New runtime path alongside the vLLM one (user-directed pivot 2026-09-30): `pensive/glm53-kt:latest` (kt-kernel + sglang-kt 0.7.0.post4, built from official PyPI wheels) | **Image built + Stage 0 `--check` PASSED (CPU-only; no GPU stage, no serve).** AVX2-only CPU confirmed live → kt-kernel `avx2` variant; sm_120 confirmed via GPU probe (`sgl_kernel` 0.3.21 loads, flashinfer 0.6.3, cc 12.0); sglang-kt carries native `glm5_next*` model files; 62/62 shards. Open for `--smoke`: AVX2 FP8 kernel support + sm_120 DSA attention. P10 est. 3–12 tok/s vs 2.4–2.5 measured (R-020). | [below](#r-022) |
+| **R-021** | 2026-09-25 00:51 | Qwen3.8-Flash-Next-FP8 · `tune` (inspection) | **nothing — read-only**, on a serve another session had running | **No change made. CPU parallelism ruled out as a lever, with thread-level evidence.** **24.3 tok/s** sustained at **96.84 % CPU idle**; exactly 2 of 112 cores pegged, and both are the TP workers' *main threads spin-waiting* on collectives (GPU 99–100 % util / 0–12 % mem / 111–116 W). torch already at 56 threads / 112 interop, no `OMP_NUM_THREADS` cap to lift. | [below](#r-021) |
+| **R-020** | 2026-09-24 | GLM-5.3-Flash-NVFP4 · `--serve` | stage `dummy` (R-019) → real 190 GiB weights; flags unchanged | **PASSED — first end-to-end real-weights serve of this model on pensive.** READY after 2637 s (~44 min); coherent output (correctness probe passed); **~2.4–2.5 tok/s** steady, comm-bound (NCCL spin-wait signature: 100 % util / 6 % mem / ~100 W). | [below](#r-020) |
+| **R-019** | 2026-09-24 00:58 | GLM-5.3-Flash-NVFP4 · `--dummy` | `BLOCK_SIZE` 16 → 256 (R-018's "Next"; launcher default) | **PASSED — READY after 1537 s (~25.6 min).** Full NoPE sparse-MLA + DSA-indexer forward path now works on sm_120 (ported kernel, kv bfloat16, block 256, eager). Deepest stage ever: NCCL → plugin backend select → dummy load → KV/kpool alloc → decode warmup → **server up**. | [below](#r-019) |
+| **R-018** | 2026-09-17 00:22 | GLM-5.3-Flash-NVFP4 · `--dummy` | `KV_CACHE_DTYPE` auto → `bfloat16` | **Failed at first decode warmup (1553 s)** — deepest yet: plugin backend selected, KV + kpool caches allocated, died in DeepGEMM `fp8_fp4_paged_mqa_logits`: sm_120 non-fp4 asserts `block_kv == 64`, but hybrid page-alignment inflated block 16→2176, so storage = 2176//kpool(4) = 544. **Next: `BLOCK_SIZE=256` (storage 64).** | [below](#r-018) |
+| **R-017** | 2026-09-16 23:10 | GLM-5.3-Flash-NVFP4 · `--dummy` | `IMAGE` → `pensive/glm53-flash:nope-sm120-617d0cc` (ported NoPE plugin) | **Failed at backend selection (75 s)** — `--kv-cache-dtype auto` canonicalized to `fp8_e4m3`, rejected by the plugin's dtype list. Plugin registration/override itself proved good. | [below](#r-017) |
+| **R-016** | 2026-09-16 22:55 | GLM-5.3-Flash-NVFP4 · port/build | new derived image, no GPU touched | **`--check` PASSED** — plugin entry points discovered, `FLASHINFER_MLA_SPARSE_SM120` slot override verified, inert without env gate. R-014/R-015 attention block lifted in software. | [below](#r-016) |
 | **R-015** | 2026-09-16 00:27 | GLM-5.3-Flash-NVFP4 · `--dummy` | `IMAGE` → `vllm/vllm-openai:nightly` (0.29.1rc1, flashinfer 0.6.18) | **Failed, identical signature** — `pe_dim must be 64 for fp8_ds_mla`. Public nightly does not fix it; its compiled kernel still carries the assert and its sm_120 selector is unchanged. | [below](#r-015) |
 | **R-014** | 2026-09-15 22:27 | GLM-5.3-Flash-NVFP4 · `--dummy` | first GPU stage for this model | **Failed at KV-cache init** — `pe_dim must be 64 for fp8_ds_mla`. NVFP4 loader + sparse-MLA selection proved good. **Corrected same evening: no flag fixes this — sm_120 has no NoPE sparse-MLA path in this build.** | [below](#r-014) |
 | R-013 | 2026-09-14 13:49 | GLM-5.3-Flash-NVFP4 · acquire | — | Download complete, 44/44 files, 204.5 GB / 190.5 GiB, 49m22s | `GLM-53-FLASH-NVFP4-RECIPE.md` §0 |
@@ -80,6 +125,1395 @@ a full entry whenever something failed, surprised you, or moved a number.
 ---
 
 ## Entries
+
+### R-059 · 2026-11-15 11:25 local — Qwen/Qwen3.8-27B-FP8 · stage `serve` — user-launched manual run, comparison + device-pin finding
+
+| | |
+|---|---|
+| **Outcome** | **PASSED — user's manual command serves healthy: 56–77 tok/s aggregate at c=2–4 over ~1.5 h real traffic.** |
+| **Duration** | up ~1.5 h at snapshot (240 requests, 298k gen / 16.7M prompt tokens) |
+| **Image** | vllm/vllm-openai:qwen38 (same as R-057/R-058) |
+| **Host** | driver 595.99.02 matched; RAM 1003 GB total, 877 GB avail; booted 2026-11-13 00:26:20; repo dec0013 |
+| **GPUs** | **0: 67.5 GiB, 100 % util — the engine is HERE, not GPU1** · 1: 4 MiB idle |
+| **Capture** | armed, klog last wrote 0s ago |
+| **Changed vs. last attempt** | vs R-058 (same checkpoint, launcher): graphs+compile ON, **MTP OFF**, seqs 8 (ran 2–4), Python frontend, port 8000, `--privileged`, manual hand-copied command (P3 miss). |
+
+**Config**
+```
+docker run --gpus '"device=1"' -d --privileged --ipc=host -p 8000:8000 \
+  -v .../Qwen/Qwen3.8-27B-FP8:/models/qwen38:ro -e HF_HUB_OFFLINE=1 \
+  vllm/vllm-openai:qwen38 /models/qwen38 --served-model-name Qwen/Qwen3.8-27B \
+  --max-num-seqs 8 --tensor-parallel-size 1 --enable-auto-tool-choice \
+  --tool-call-parser qwen3_coder --reasoning-parser qwen3 --mm-encoder-tp-mode data
+```
+
+**Signature** (the finding, not a failure)
+```
+NVIDIA_VISIBLE_DEVICES=all  (inside the container; torch.cuda.device_count()=2)
+→ --gpus '"device=1"' silently overridden by --privileged; engine landed on physical GPU0
+```
+
+**Read:** real-traffic serving confirmed healthy at c=2–4: aggregate 56–77 tok/s (live counter
+sample 60.4 @ c=3), per-request ~15–20 tok/s, prefix-cache 91 %, KV peaked **99.6 %** (capacity
+ceiling touched once; 0 waiting). Comparison vs R-058: their aggregate wins via concurrency; my
+MTP+eager wins single-stream (22.6–24 vs ~15–20/req). **The graphs+MTP combo is untested** —
+their graphed round ~50 ms at c=3 × MTP 2.8 tok/round predicts ~50–55 tok/s single-stream
+[estimated, not measured] — the natural next increment. Also: no MTP → KV pool 551,963 tok
+(util auto-raised to 0.92) vs my 479,960; `--served-model-name Qwen/Qwen3.8-27B` advertises the
+BF16 name while serving the FP8 dir (clients must use it).
+
+**Lesson:** `--gpus device=N` is silently discarded under `--privileged` (NVIDIA_VISIBLE_DEVICES
+becomes `all`) — a GPU-pin that doesn't pin. Verify placement with
+`nvidia-smi --query-compute-apps` after launch, not from the command's exit code (P4). This
+container is on the SAME GPU the launcher would have taken; had R-058 still been serving, this
+would have been a 97 GiB same-card collision.
+
+**Next:** if this manual server stays, drop `--privileged` and re-pin to device=1 (or run both:
+launcher server on GPU1, this one on GPU0). Otherwise: launcher server + graphs+MTP increment.
+
+**Note:** USER-LAUNCHED manual serve (not the launcher): same image/checkpoint, graphs+compile ON, NO MTP, seqs 8, port 8000. Measured over ~1.5h real traffic: aggregate 56-77 tok/s at c=2-4 (live 60.4 @c=3), per-request ~15-20, 298k gen / 16.7M prompt tokens, prefix-cache 91%, KV peaked 99.6%. FINDING: --gpus device=1 silently overridden by --privileged → engine on physical GPU0, not GPU1 (P4 miss; GPU1 idle).
+
+### R-058 · 2026-11-15 09:00 local — Qwen/Qwen3.8-27B-FP8 · stage `serve` — **Recipe B PROVEN**
+
+| | |
+|---|---|
+| **Outcome** | **PASSED — real 29 GiB load, READY in 302 s, coherent output, measured 22.6/24.0 tok/s.** |
+| **Duration** | 5m02s launch→READY (still serving at snapshot) |
+| **Image** | vllm/vllm-openai:qwen38 |
+| **Host** | driver 595.99.02 matched; RAM 1003 GB total, 878 GB avail; NUMA nodes 251/251/251/247 GB; booted 2026-11-13 00:26:20; repo dec0013 |
+| **GPUs** | 0: 65462 MiB (weights 29.3 + KV 32.6 + act), 300 W cap (root-gated, P11) · 1: idle |
+| **Capture** | armed, klog last wrote 0s ago — no host stress, no EDAC alerts |
+| **Changed vs. last attempt** | ONE variable vs R-057: `load_format` dummy → real. Everything else identical. |
+
+**Config**
+```
+serve /model --tensor-parallel-size 1 --served-model-name Qwen/Qwen3.8-27B-FP8 --cpu-offload-gb 0 --max-model-len 262144 --max-num-seqs 1 --gpu-memory-utilization 0.90 --kv-cache-dtype auto --disable-custom-all-reduce --max-parallel-loading-workers 1 --host 0.0.0.0 --enable-auto-tool-choice --tool-call-parser qwen3_coder --reasoning-parser qwen3 --mm-encoder-tp-mode data --enforce-eager --speculative-config {"method":"mtp","num_speculative_tokens":3}
+```
+
+**Signature**
+```
+WARNING 11-15 08:51:09 [parallel.py:959] max_parallel_loading_workers is currently not supported and will be ignored.
+WARNING 11-15 08:51:20 [parallel.py:959] max_parallel_loading_workers is currently not supported and will be ignored.
+```
+
+**Read:** full Stage-2 ladder on real weights: 66/66 shards from ZFS (~1.7 s/shard) → MTP drafter
+wired (emb+lm_head shared) → KV init 479,960 tokens → engine up → HTTP 200 → coherence probe
+correct (three primes above 100; `qwen3` reasoning parser splits `reasoning`/`content` cleanly) →
+3× 256-tok completions: 16.5 (warmup, lazy compile — discarded, P6) then **22.6 / 24.0 tok/s**
+steady at bs=1, eager. **MTP working, measured from counters** (P4): 889 generated / 316 proposal
+rounds = **2.81 tok/round** (vs 1.0 without spec decode → ~2.8×); 573 accepted / 316 = 1.81/round
+(~60 % per-position acceptance, below the vendor's 0.771 on 5090 — eager mode plausibly costs
+acceptance; untested). Server's own ITL counters not yet pulled for these runs — wall-clock only.
+TTFT unmeasured.
+
+**Lesson:** the vendor recipe's FP8-on-sm120 claim holds end-to-end on this box: block-scaled FP8
+loads unaided, the in-checkpoint MTP head drafts at ~2.8× on real weights, and 262k-native ctx
+fits one 72 GB card with 1.83× concurrency headroom — no PLE, no offload, no TP comm machinery.
+
+**Next:** levers in house order, one per session: CUDA graphs (drop `--enforce-eager`) → KV fp8 →
+concurrency 2–4 (KV supports 1.83× at full ctx) → spec tokens 3→4 (acceptance-permitting).
+
+**Note:** Stage-2 PASSED. Real 29 GiB load (66/66 shards, ~1.7 s/shard ZFS) READY in 302s. Coherence probe OK. Measured (warmup discarded): 22.6/24.0 tok/s 256-tok bs=1 eager. MTP: 889 gen / 316 rounds = 2.81 tok/round (~2.8x), 573/316 accepted = 1.81/round (~60%/position). KV 479,960 tok. TTFT unmeasured.
+
+### R-057 · 2026-11-15 08:48 local — Qwen/Qwen3.8-27B-FP8 · stage `dummy`
+
+| | |
+|---|---|
+| **Outcome** | **PASSED — full Stage-1 ladder, READY (HTTP 200) in 166 s on dummy weights.** |
+| **Duration** | 2m46s launch→READY (exit 0, OOMKilled=false; container intentionally still up at snapshot) |
+| **Image** | vllm/vllm-openai:qwen38 |
+| **Host** | driver 595.99.02 matched; RAM 1003 GB total, 863 GB avail; NUMA nodes 251/251/251/247 GB; booted 2026-11-13 00:26:20; repo dec0013 |
+| **GPUs** | 0: 65460 MiB, 300 W cap (250 W issue needs root — no-op, P11) · 1: 4 MiB |
+| **Capture** | armed, klog last wrote 0s ago |
+| **Changed vs. last attempt** | First staged run of this model on this box — no prior attempt. Config went straight to user-directed targets: native 262,144 ctx + MTP (3 draft tokens), not the conservative defaults. |
+
+**Config**
+```
+serve /model --tensor-parallel-size 1 --served-model-name Qwen/Qwen3.8-27B-FP8 --cpu-offload-gb 0 --max-model-len 262144 --max-num-seqs 1 --gpu-memory-utilization 0.90 --kv-cache-dtype auto --disable-custom-all-reduce --max-parallel-loading-workers 1 --host 0.0.0.0 --enable-auto-tool-choice --tool-call-parser qwen3_coder --reasoning-parser qwen3 --mm-encoder-tp-mode data --load-format dummy --enforce-eager --speculative-config {"method":"mtp","num_speculative_tokens":3}
+```
+
+**Signature**
+```
+WARNING 11-15 08:44:29 [parallel.py:959] max_parallel_loading_workers is currently not supported and will be ignored.
+WARNING 11-15 08:44:41 [parallel.py:959] max_parallel_loading_workers is currently not supported and will be ignored.
+```
+
+**Read:** every Stage-1 gate passed: arch resolved (`Qwen3_5ForConditionalGeneration` + `Qwen3_5MTP`
+drafter, embeddings + lm_head shared with target) → FLASH_ATTN backend selected out of
+{FLASH_ATTN, FLASHINFER, TRITON_ATTN, FLEX_ATTENTION} → block-scaled FP8 auto-detected
+(`quantization=fp8` with **no** `--quantization` flag, matching the vendor sm_120 note) → dummy
+weights loaded (29.31 GiB consumed + 2.07 GiB peak activation) → KV init: 32.62 GiB pool =
+**479,960 tokens**, 1.83× concurrency at 262,144 ctx → Rust frontend up → HTTP 200. Rules in: the
+hybrid linear-attention arch, the in-checkpoint MTP head, and the 262k allocator all instantiate on
+this box. Rules out: arch-absent, KV-too-small, drafter-not-wired classes of failure. Also noted:
+`--max-parallel-loading-workers` is **ignored** by this build (same warning the GLM-5.3 image gave) —
+the serialized-loading gate is not actually in effect here; irrelevant for a 29 GiB load, but don't
+count on it for a bigger one.
+
+**Lesson:** the vendor's sm_120 claim transfers — block-scaled FP8 (`weight_block_size` 128×128)
+needs no flag and no workaround on this image; passing `--quantization` is how you'd break it.
+
+**Next:** Stage-2 real weights (`--serve`), same config — the only variable is dummy→real.
+
+**Note:** First Stage-1 for Qwen3.8-27B-FP8 (Recipe B first staged run). PASSED in 166s. Config: TP1, ctx 262144 (native), MTP num_spec_tokens=3, eager, kv auto(bf16), no quantization flag (block-scaled fp8 auto-detected). Backend FLASH_ATTN; Qwen3_5MTP drafter resolved, emb+lm_head shared. KV 32.62 GiB -> 479,960 tokens (1.83x concurrency at 262k). Image vllm/vllm-openai:qwen38 (0.1.dev19754). Next: Stage-2 real weights.
+
+### R-056
+**2026-11-14 02:58→03:17 local — Qwen3.8-Flash-Next-NVFP4 · Stage 2 `--serve` (real 124 GB) with `NCCL_P2P_DISABLE=0` — PASSED, measured 72–74 tok/s, ABOVE the 39–55 historical band (attribution open)**
+*(Stage-2 of R-055's single variable (P2P on). Config otherwise = proven Recipe A: TP2, ctx 262144, seqs 2, graphs on, modelopt, PLE-offload env. Power cap NOT applied (300 W, needs root); capture armed/writing; EDAC watch armed, no alerts.)*
+
+| | |
+|---|---|
+| **Outcome** | passed |
+| **Duration** | launch→READY ~18 min (cold ZFS cache; engine init 142 s incl. 31 s compile; shard read ~40 s/shard × 11) |
+| **Image** | `vllm/vllm-openai:qwen38-flash-next-patched` (vLLM 0.1.dev20073+g8e685d198) |
+| **Host** | driver 595.99.02 matched; RAM 1003 GB total (all 8 DIMMs); booted 2026-11-13 00:26:20 (`iommu=pt`); repo dec0013 |
+| **GPUs** | 65.5 GiB/GPU during serve; power caps 300 W default |
+| **Capture** | armed, klog writing (0 s fresh) |
+
+**Readbacks (P4):** weights+non-torch 39.8 GiB/rank (vs FP8's 54.5) · KV arena 22.57 GiB → **1,804,670 tokens = 6.88× concurrency at 262,144** (the NVFP4 weight saving lands in KV headroom) · CUDA graphs FULL 2/2 + PIECEWISE 3/3 (0.25 GiB) · `SymmMemCommunicator capability 12.0 not supported` (benign sm_120, same as R-051) · `max_parallel_loading_workers … not supported and will be ignored` (**the serialized-load gate is a silent no-op in this build** — see R-055; load was benign regardless).
+
+**Correctness probes:** `17×23 → "391"` ✓ · Paris-river → `"Seine"` ✓ — both `finish=stop`, coherent reasoning + answer. **Gotcha for future probes: this build's chat response puts reasoning in `message.reasoning` (not `reasoning_content`) and burns ~43 reasoning tokens before `content` — small `max_tokens` (≤16) yields empty content with `finish=length`, which looks like incoherence but isn't.**
+
+**Bench (temp 0, 256-tok, warmup discarded):** 3× gens = **74.3 / 72.5 / 72.3 tok/s**; server counters agree (`inter_token_latency` 21.92 s / 1697 = 12.9 ms mean ITL → ~77 tok/s). vs the 39–55 band recorded 2026-09-06 → **measured above band**. Attribution deliberately open (P10): candidates are the new board (2026-10-06), all 8 DIMMs back (Sept runs ran degraded-RAM configs), driver 580→595, and P2P's 3.7× large-message busbw. What P2P canNOT explain: decode small-message AR latency was flat (~48 µs @8K, R-050/R-054), so the decode-relevant comm metric did not move — a per-boot re-baseline of Recipe C (FP8) would isolate machine-state vs model-format, but is not scheduled.
+
+**Changed vs last attempt (P2):** none new — Stage-2 completion of R-055's P2P retirement.
+
+**Lesson:** historical tok/s bands are tied to the machine state they were measured on — after board/RAM/driver changes, re-baseline before comparing; and probe budgets must cover the reasoning prefix or they read as failures.
+
+**Next:** none scheduled — Recipe A is re-proven end-to-end with the guard retired. Optional: seqs=2 aggregate-throughput check at this speed; NVFP4-vs-FP8 same-boot A/B if FP8 is ever restarted.
+
+### R-055
+**2026-11-14 02:41→02:51 local — Qwen3.8-Flash-Next-NVFP4 · Stage 1 `dummy` with `NCCL_P2P_DISABLE=0` — the R-000c P2P guard retired through THIS launcher's own ladder: PASSED**
+*(ONE variable vs the proven R-002 config: P2P on. Launcher `recipe/serve-qwen38-flash-next-nvfp4.sh` modernized first — `NCCL_P2P_DISABLE` knob (default 0) + `iommu=pt` preflight + `LOAD_FORMAT` knob + `require_gpus_free`/`check_model_present`/`check_capture_alive`/`drop_caches`, mirroring the FP8 sibling's 2026-10-23 modernization.)*
+
+| | |
+|---|---|
+| **Outcome** | passed |
+| **Duration** | ~10 min launch→READY |
+| **Image** | `vllm/vllm-openai:qwen38-flash-next-patched` (in-image vLLM 0.1.dev20073+g8e685d198) |
+| **Host** | driver 595.99.02 matched; **RAM 1003 GB — all 8 DIMMs back** (4 NUMA nodes ~251–258 GB each); booted 2026-11-13 00:26:20 (`iommu=pt`); repo dec0013 |
+| **GPUs** | ~65.5 GiB/GPU after init; power cap stays 300 W (250 needs root — not applied) |
+| **Capture** | armed, klog writing (1 s fresh) |
+
+**Pre-proof (P7, cheapest falsifier first):** `recipe/nccl-comm-bench.sh on` on this boot — integrity gate PASSED (0/1,048,576 mismatches both directions), NCCL `P2P/CUMEM`, busbw@256M **19.76 GB/s** (R-050 match). Launcher preflight also confirmed `iommu=pt` in `/proc/cmdline`.
+
+**Changed vs last attempt (P2):** `NCCL_P2P_DISABLE` 1→0. Everything else = proven Recipe A (TP2, ctx 262144, seqs 2, CUDA graphs, modelopt, PLE-offload env).
+
+**Read:** full Stage-1 ladder with P2P collectives live: NCCL init → backend select → dummy load (39.9 GiB/rank weights+non-torch) → KV arena 22.5 GiB/GPU → flashinfer autotune (42 configs saved) → CUDA graphs PIECEWISE 3/3 + FULL 2/2 (0.25 GiB) → multi-modal warmup → routes up → HTTP 200. `SymmMemCommunicator: capability 12.0 not supported` = same benign sm_120 warning as R-051. **New finding (P4): `max_parallel_loading_workers is currently not supported and will be ignored` — the launcher's serialized-loading gate has been a silent no-op in this build;** the dummy load was benign regardless, but the standing-gate intent is not actually enforced by the flag. Host stayed up; no CE/UE events to inspect at this stage.
+
+**Lesson:** a guard's proof doesn't transfer between launchers — each retires through its own ladder; and a recipe "requirement" flag can be silently ignored (read the warning lines; verify the effect, not the invocation).
+
+**Next:** Stage 2 real-weights serve (`LOAD_FORMAT=auto`) with P2P on — A/B vs the 39–55 tok/s historical band.
+
+### R-054
+**2026-10-23 ~10:50 local — (host) · NCCL small-message protocol probe (LL128 / LL) on the P2P path — no lever**
+*(bench-only, no model; `bench.py` from the R-050 evidence dir with `NCCL_P2P_DISABLE=0` + `NCCL_PROTO=LL128|LL`, qwen38 image.)*
+
+| | |
+|---|---|
+| **Outcome** | passed but NEGATIVE for tuning |
+| **Results (lat @8K / busbw @512K)** | default 49.4 µs (R-050 claude run) · **LL128 51.7 µs** / 10.7 GB/s · **LL 48.2 µs** / 8.8 GB/s — noise-level at 8K; LL badly degrades ≥512K |
+
+**Changed vs last attempt (P2):** `NCCL_PROTO` (default → LL128 → LL) on the now-working P2P path.
+
+**Read:** the ~48–52 µs 2-rank all-reduce floor over PCIe P2P/PHB does not move with protocol choice — it's architectural for this path. Combined with R-052's round-time math (~35–48 ms/round measured vs ~5 ms comm floor), TP2 decode on this box is kernel-bound; comm tuning is closed.
+
+**Lesson:** before flag-roulette on comm latency, one 40-second protocol sweep settles it (P7).
+
+**Next:** none — no comm lever remains for TP2 decode on this box.
+
+### R-053
+**2026-10-23 ~10:40 local — Qwen3.8-Flash-Next-FP8 · Stage 1 `--dummy` with `CUSTOM_ALL_REDUCE=1` (P2P on) — FAILED at custom-AR init: the sm_120 custom-AR block is INDEPENDENT of the peer-DMA fault**
+*(ONE variable vs R-051: `--disable-custom-all-reduce` dropped via the launcher's new `CUSTOM_ALL_REDUCE` knob.)*
+
+| | |
+|---|---|
+| **Outcome** | failed-at-custom-AR-init (exit 1, host fine, GPUs cleaned up) |
+| **Image** | `vllm/vllm-openai:qwen38-flash-next-patched` |
+| **Host** | driver 595.99.02 matched; booted 2026-10-23 09:13:35 (`iommu=pt`); repo dec0013 |
+| **Capture** | armed, klog writing |
+
+**Signature**
+```
+Failed: Cuda error /workspace/csrc/custom_all_reduce.cuh:164 'invalid argument'   (×2, one per rank)
+RuntimeError: Engine core initialization failed. See root cause above.
+```
+
+**Changed vs last attempt (P2):** `CUSTOM_ALL_REDUCE` 0→1 (dropped the disable flag).
+
+**Read:** died before serving, at vLLM custom-AR init — the exact error that predated the `iommu=pt` fix. With peer DMA now proven correct (R-050 payload gate) and the same error reproducing, the custom-AR block on sm_120 is an **arch/kernel-feature incompatibility** (consistent with R-051's `SymmMemCommunicator: capability 12.0 not supported`), NOT the IOMMU/peer fault. `--disable-custom-all-reduce` stays; the launcher default `CUSTOM_ALL_REDUCE=0` is confirmed correct.
+
+**Lesson:** two failures from the same era can share a symptom and not a root — the `iommu=pt` fix retired the NCCL P2P guard but not the custom-AR block; retest each assumption separately (P2).
+
+**Next:** none — custom AR is closed for this arch/build.
+
+### R-052
+**2026-10-23 10:12→10:35 local — Qwen3.8-Flash-Next-FP8 · Stage 2 `--serve` (real 173 GB) with `NCCL_P2P_DISABLE=0` — A/B vs the P2P-off band: PASSED, decode unchanged (kernel-bound verdict)**
+*(ONE variable vs R-036/R-041: P2P allowed. Same launcher/config otherwise; power cap read back 250 W; capture armed/writing throughout.)*
+
+| | |
+|---|---|
+| **Outcome** | passed |
+| **Duration** | load ~19 min launch→READY; bench ~4 min |
+| **Image** | `vllm/vllm-openai:qwen38-flash-next-patched` |
+| **Host** | driver 595.99.02 matched; RAM 751 GB; booted 2026-10-23 09:13:35 (`iommu=pt`); repo dec0013 |
+
+**Bench (P6 warmup discarded, temp 0, 256-tok gens):**
+- **30.09 / 23.35 / 22.69 tok/s** vs the P2P-off band 20.6 (R-036) / 25.0–25.2 (R-041) → **within boot-to-boot variance; no significant decode change** — exactly what the R-050 bench predicted (small-message AR latency flat ~48 µs @8K; only large-message busbw improved 3.7–3.8×).
+- Spec decode: 822 drafts / 1548 accepted = **1.88 tok/draft** (counting-prompt workload — acceptance is content-dependent, not comparable to R-034's 3.0 on a different prompt); 0 preemptions; KV readback 578,668 tok / 2.21×.
+- **TTFT reference (same boot, no historical baseline exists): ~1.7 s @ ~4,400-token prefill** (~3.9k tok/s prefill rate) — becomes the same-boot reference for any future TTFT A/B.
+
+**Changed vs last attempt (P2):** Stage-2 of R-051's single variable (P2P on at serve).
+
+**Read:** real-weights load + serving healthy end-to-end with P2P collectives. Decode NOT faster — and that is the informative result: measured decode round ≈ 35–48 ms vs the comm floor ~104 ARs × ~48 µs ≈ 5 ms → **this recipe's decode is kernel-bound (batch-1 FP8 MoE), not comm-bound**. The 3.7–3.8× large-message bandwidth win prices into prefill/TTFT and future higher-batch regimes (seqs≥2, chunked prefill), not this single-stream tok/s.
+
+**Lesson:** a comm fix only shows up where comm was the binding constraint — decompose the round (comm floor vs measured round time) before predicting tok/s gains; the R-050 bench's "small-msg latency NOT better" annotation had already said this.
+
+**Next:** retest `CUSTOM_ALL_REDUCE=1` (R-053) and NCCL protocol variants (R-054) — both negative; recipe verdict: no further decode lever in comm; the NVFP4 sibling (Recipe A) remains the decode king.
+
+### R-051
+**2026-10-23 09:52→10:02 local — Qwen3.8-Flash-Next-FP8 · Stage 1 `--dummy` with `NCCL_P2P_DISABLE=0` — first P2P-on model load on this box: PASSED**
+*(opencode session; ONE variable vs R-040's proven Stage-1: the P2P correctness guard retired after R-050. Launched via the edited `serve-qwen38-flash-next-fp8.sh`, which gained a `NCCL_P2P_DISABLE` knob (default 0) and an `iommu=pt` preflight that dies loudly without the flag — P3, launcher-only.)*
+
+| | |
+|---|---|
+| **Outcome** | passed (stopped by operator after gates) |
+| **Duration** | ~10 min launch→READY (dummy) |
+| **Image** | `vllm/vllm-openai:qwen38-flash-next-patched` |
+| **Host** | driver 595.99.02 matched; RAM 751 GB / 658 avail; booted 2026-10-23 09:13:35 (`iommu=pt`); repo dec0013 |
+| **GPUs** | ~67.7 GiB/GPU used; **power cap read back 250 W** (apply step warned needs-root; final state verified) |
+| **Capture** | armed, klog writing (0 s stale) |
+
+**Changed vs last attempt (P2):** `NCCL_P2P_DISABLE` 1→0. Everything else = the proven R-040/R-041 config (TP2, ctx 262144, seqs 1, graphs, MTP/4, offload 8 GB/wkr).
+
+**Read:** full Stage-1 ladder passed with P2P collectives live: NCCL init → backend select → dummy load (67.7 GiB/GPU) → KV init **578,668 tok / 2.21×** (exact match to R-040) → CUDA graphs (decode FULL, prefill PIECEWISE+FULL) → HTTP 200 on `/v1/models` → 16-token chat probe 200 in ~5 s (lazy-compile included; garbage text expected on dummy weights). No P2P/CUDA errors in the log. Serve logs carry no NCCL transport lines (no `NCCL_DEBUG` in this container) — transport selection is proven separately on this boot by R-050's bench (`P2P/CUMEM`). New warnings noted, both benign: vLLM `SymmMemCommunicator: Device capability 12.0 not supported` (symm-mem communicator unavailable on sm_120 — consistent with the custom-AR history) and the MTP fused-draft-decode fallback (known).
+
+**Lesson:** retiring a correctness guard takes two proofs: payload gate first (R-050), then a full model load through the real serving path (this entry) — neither alone proves the serve path.
+
+**Next:** Stage 2 real-weights serve A/B (`LOAD_FORMAT=auto`) vs R-036's 20.6 tok/s / R-041's 25.0–25.2 band; then `CUSTOM_ALL_REDUCE=1` as its own increment.
+
+### R-050
+**2026-10-23 09:20 (user) + 09:33 (canonical re-run) local — (host) P2P re-test on the `iommu=pt` boot: PEER-DMA BLOCKER FIXED — gate PASSED, NCCL selects `P2P/CUMEM`, ~3.7–3.8× busbw, small-message latency flat**
+*(user added `iommu=pt` to the kernel cmdline, rebooted 09:13:35, and ran `recipe/nccl-comm-bench-claude.sh` (all 4 cases; evidence `/var/tmp/nccl-bench/20261023-092011`); opencode session re-verified with the canonical `recipe/nccl-comm-bench.sh on` — the same image + script that failed R-049 two boots ago.)*
+
+| | |
+|---|---|
+| **Outcome** | PASSED (integrity gate + all P2P cases, both harnesses) |
+| **Host (boot B)** | driver 595.99.02 matched; RAM 751 GB / 739 avail; 1 NUMA node (769 GB); **klog: `iommu: Default domain type: Passthrough (set via kernel command line)`**; `/proc/cmdline` contains `iommu=pt`; booted 2026-10-23 09:13:35; repo dec0013 |
+| **User run (claude variant; torch 2.13.0+cu130 / NCCL 2.29.7)** | gate PASSED (0 mismatches both directions, expected payloads landed); `on`/`sys`/`legacy` all ok, transport P2P (`P2P/CUMEM`; legacy = `P2P/IPC`); busbw@256M: off 5.23 → on **19.79** / sys 19.72 / legacy 19.67 GB/s (**3.77–3.78×**); lat@8K ≈ 47.8 µs (off) vs 47.9–49.4 µs (P2P) — **flat** |
+| **Canonical re-run (qwen38 image, NCCL 2.30.7)** | gate PASSED (0/1,048,576 both directions); `Check P2P Type isAllDirectP2p 1`; all 4 channels `via P2P/CUMEM`; busbw 1 MB 15.0 → 256 MB **19.7 GB/s** (vs 4.5–5.7 GB/s `SHM/direct` from the same script at 08:39) |
+
+**Changed vs last attempt (P2):** ONE variable vs R-049 — `iommu=pt` on the kernel cmdline (+ the same unspecified BIOS settings). Same GPUs, same scripts, same image family otherwise.
+
+**Read:** the 2026-09-24 silent-discard signature is gone — peer copies return expected payloads both directions, and NCCL completes all-reduce over `P2P/CUMEM` (and legacy `P2P/IPC`) at 19.7–19.8 GB/s busbw. KNOWLEDGE §1's untried lever (a) is CONFIRMED by experiment; the mechanism matches its hypothesis (Translated-mode IOMMU/ACS trapping peer TLPs) — the ACS-bit part remains unverified (needs root). What this does NOT establish: decode-speed benefit — small-message latency (the decode-relevant number, ~48 µs @8K) is unchanged vs SHM; the win is large-message bandwidth (3.7–3.8×), which prices into prefill/TTFT and larger per-AR messages.
+
+**Lesson:** the multi-month P2P blocker was the IOMMU Translated domain, not board topology — one kernel flag retired it, and the payload-integrity gate made the fix provable in two minutes (driver-level OK was never the truth; P4 held all the way through).
+
+**Next:** retire `NCCL_P2P_DISABLE=1` through the staged ladder — `--dummy` with `NCCL_P2P_DISABLE=0` (KEEP `--disable-custom-all-reduce`: separate sm_120 issue), then a `--serve` A/B vs the R-036/R-041 numbers; delete any stale vLLM `gpu_p2p_access_cache_for_*.json` from the old board first. Also record which BIOS settings the user changed (still unknown).
+
+**Note:** evidence: `/var/tmp/nccl-bench/20261023-092011/` (user, 4 cases) + the canonical `on` run under `/var/tmp/nccl-bench/` (09:33).
+
+### R-049
+**2026-10-23 08:39 local — (host) P2P re-test after user BIOS change, boot A (no model served): integrity gate FAILED — the BIOS change alone did not fix peer DMA**
+*(user had changed BIOS settings and rebooted 08:26:56; opencode session ran `bash recipe/nccl-comm-bench.sh both` on free GPUs.)*
+
+| | |
+|---|---|
+| **Outcome** | failed-at-integrity-gate (p2p-on case not attempted, per gate policy) |
+| **Duration** | ~2 min, exit 1 |
+| **Image** | `vllm/vllm-openai:qwen38-flash-next-patched` (NCCL 2.30.7+cuda13.3) |
+| **Host** | driver 595.99.02 matched; RAM 751 GB / 739 avail; 1 NUMA node; booted 2026-10-23 08:26:56; repo dec0013 |
+| **GPUs** | 0: 26 MiB, 1: 2 MiB; power caps 300 W default |
+| **Capture** | not running |
+
+**Config**
+```
+bash recipe/nccl-comm-bench.sh both   # p2p-off case, then integrity gate → (skipped) p2p-on
+```
+
+**Signature**
+```
+torch b.copy_(a) 0->1 : mismatches 1048576/1048576  -> CORRUPT  (all zeros)
+round-trip 1->0       : mismatches 1048576/1048576 -> CORRUPT
+can_device_access_peer(0,1): True
+GATE FAILED: peer writes still silently corrupt — do NOT run the p2p-on case
+```
+
+**Read:** p2p-off case PASSED first (NCCL 2.30.7 `SHM/direct`, 4.5–5.7 GB/s busbw 1→256 MB, all CORRECT — host-bounce path healthy). Gate failed at the first probe → P2P-on never started. Rules in: the peer-DMA data path still silently discards writes after the BIOS change — identical signature to the old board (2026-09-24) and R-038 (new board, 10-06). Boot-A klog: AMD-Vi active, default domain **Translated**; `/proc/cmdline` had no `iommu=` flag; BIOS still P4.10 06/05/2025 (settings change, not a flash); `numactl`/RAM/power caps unchanged.
+
+**Changed vs last attempt (P2):** user BIOS settings change (which settings — not recorded, P11) + reboot. Bench config identical to R-038.
+
+**Lesson:** driver-level OK plus a BIOS settings change that leaves the kernel IOMMU in Translated mode does not move the peer-write outcome — probe the kernel-visible IOMMU mode, not the BIOS menu, when a firmware change is supposed to fix a DMA path.
+
+**Next:** add `iommu=pt` to the kernel cmdline (root + reboot) and re-run this exact bench — DONE the same morning as R-050.
+
+**Note:** which BIOS settings were changed is still unrecorded — only their absence-of-effect is established.
+
+### R-048
+**2026-10-18 23:34→23:43 UTC — DeepSeek-V4.1-Flash-NVFP4 instrumented probe: py-spy names the allocator; pinned-memory accounting solved; no plateau; OOM #4**
+*(opencode session, user present. Dummy relaunch, identical config; watcher auto-fired py-spy dumps at 300/500/600 GiB shmem; kernel OOM'd the container at ~672+ GiB before the 700 GiB kill-line.)*
+
+| | |
+|---|---|
+| **py-spy (3 snapshots, both workers)** | MainThread inside `__torch_function__ → _maybe_offload_to_cpu (uva.py:114) → wrap_modules (uva.py:65) → make_layers (models/utils.py:890) → DeepseekV41 model __init__` — i.e. **the UVA offloader moving parameters to pinned host RAM during model construction** is the ramp. Same frame at all three points. Dumps: `/var/tmp/v41-probe-pyspy/`. |
+| **Micro-bench (1 GiB, in-image)** | `.pin_memory()` → **Shmem +1.00 GiB, AnonPages flat** — pinned host memory reports as SHMEM on this stack, so the entire 672 GiB "tmpfs bloat" the user watched = pinned allocations. `.to(device='cpu')` pageable transient allocates (Anon +1) and frees correctly. `torch.ops._C.get_cuda_view_from_cpu_tensor` → **`aliased: True`, zero memory growth** — the UVA view does NOT duplicate (double-pin hypothesis dead). |
+| **Accounting** | Offloader cap binds (create_offloader: `cpu_offload_max_bytes = cpu_offload_gb × 2³⁰`; 120 GiB/wkr → ≤240 GiB both ranks) + Engram 188.8 GiB = **428.8 GiB explained; ~243 GiB pinned unattributed**. Indexer cache ruled out (paged KV-side, 132 B/token). Suspects left: NVFP4 `process_weights_after_loading` repack staging (pinned, post-construction) and model-persistent buffers (`topk_indices_buffer`, `candidate_block_buffer`, Engram prefetch buffers). |
+| **No plateau, appetite ≥672 GiB** | The ramp was still climbing ~2 GiB/s at 600 GiB (watcher deltas: +172–220 GiB per 90 s) and the kernel OOM'd before 700. **No run has ever seen this load finish construction** — true ceiling unknown, ≥672 GiB. |
+| **Rate correction (P10)** | R-045/046/047 said "~2 GiB/s (~120 GiB/min) [corrected R-048]" — wrong by ~6×. Measured: **~2 GiB/s (~120 GiB/min)**. Corrected in place. |
+
+**Changed vs last attempt (P2):** none — dummy probe with instrumentation only.
+
+**Lesson:** (1) `/proc/meminfo` Shmem is where cudaHostAlloc'd pinned memory lives on this driver stack — "tmpfs bloat" during a vLLM load is pinned allocations, not tmpfs files (the container's own `/dev/shm` stayed empty). (2) py-spy inside the container (binary `docker cp`'d in; SYS_PTRACE cap) turns a mystery ramp into a named function in minutes — do it FIRST next time (P7). (3) Micro-bench beats source-reading compiled ops: the view-op aliasing question took one 1 GiB experiment.
+
+**Next (user decision):** the measured appetite (≥672 GiB, construction unfinished) vs 751 GiB RAM means NVFP4-TP2 does not fit this box as-is. Options: (a) research the vendor/upstream recipe for a lighter layout (10 min, cheap); (b) instrument the unattributed ~243 GiB (torch memory snapshot / targeted dumps) for a possible P12 patch; (c) hardware path — RAM verification/expansion (banner already flags ~145 GiB missing vs 7×128 nameplate); (d) record the 🔴 verdict for 751 GiB and move on.
+
+### R-047
+**2026-10-18 22:59→23:11 UTC — DeepSeek-V4.1-Flash-NVFP4 Stage-2 real serve: OOM at the same 672 GiB as the dummy; "dummy-only" hypothesis dead; ARC-margin finding; Engram layout clarified**
+*(opencode session, user present — user watched tmpfs climb to near-saturation and lost their tmux to the pressure stall; opencode server restarted. Host survived; only `VLLM::Worker_TP` pid 209154 was OOM-killed at 23:09:45.)*
+
+| | |
+|---|---|
+| **The run** | First real-weights serve: conservative flags (TP2, ctx 65536, seqs 1, eager, 120 GiB/wkr, `--init` now in the launcher). Sampler `/var/tmp/v41-s2-memsample.log`. Shmem: 15 GB (23:01:40) → 246 GB (23:02:41) → 538 GB (23:04:43) → **672 GiB peak at OOM** — same ~2 GiB/s (~120 GiB/min) [corrected R-048] ramp as A7, silent, never frees. Kernel global OOM, klog clean capture. Engram tables pinned on schedule: 23:01:54 (2) and 23:04:12 (2). |
+| **R-046 correction** | "Dummy-only" is falsified: the real-load path also accumulates. `materialize_layer` callers now known: `dummy_loader.py`, `reload/layerwise.py`, `reload/meta.py`, **and `distributed/weight_transfer/sharded_rdt_engine.py`** — the real-weights streaming engine uses the same never-freeing materialization machinery for this offload config. The loading path, not the test instrument, is the disease. |
+| **ARC-margin finding (the near-miss)** | A7 (dummy, cold) held 672 GiB shmem with **58 GB free** (ARC 0.03 GiB). S2 (real) OOM'd at the same 672 GiB — because reading the real shards grew **ZFS ARC to ~51 GB**, which consumed exactly the margin A7 demonstrated. Appetite ≈ 672 GiB + ARC + misc vs 751 GiB. **Capping ARC during load (root) is a credible unblock** — but no run has ever seen the ramp plateau, so the true steady appetite is unknown (could exceed 672 GiB). |
+| **Engram layout (user question answered)** | The 4 pin lines are **2 tables (layers 1 & 14) × 2 TP row-shards** — each rank pins a *different* half of each table (192,004,428 ≈ 384M/2 rows, printed in the log). Not replication; 188.8 GiB is the designed total. The 2× vs disk: the checkpoint ships mxfp4 (~97 GiB) but the UVA lookup kernel (`_engram_lookup_kernel`, triton) reads **fp8 rows + ue8m0 scales from pinned host memory** — so v0.31.0 materializes fp8 copies; mxfp4 stays disk-only. Per-table spikes = 47.21 GiB pin + conversion staging. |
+
+**Changed vs last attempt (P2):** dummy → real weights (the intended stage progression); launcher fixes from R-046 live.
+
+**Lesson:** (1) Verify a "loader X vs loader Y" difference by *callers*, not by grepping one file — `materialize_layer` had a fourth caller in `distributed/`. (2) On a box near the memory edge, reclaimable-but-slow memory (ZFS ARC) is indistinguishable from a leak at OOM time — compare kill-time snapshots across runs that differ only in cache state to separate appetite from competition. (3) The per-run peak is not the steady appetite until a run survives to plateau.
+
+**Next:** instrumented probe run: py-spy dump both `Worker_TP`s during the ramp (~300 GB and ~500 GB shmem), watch for plateau, ARC capped via root (user sudo) — answers mechanism + true peak + whether the ARC cap unblocks the real load in ONE run. Then decide: config/env fix, P12-compliant image patch, or proceed with root-assisted margins.
+
+### R-046
+**2026-10-18 22:37→22:47 UTC — DeepSeek-V4.1-Flash-NVFP4 Stage-1 dummy A7: cold-RAM instrumented re-run; user-ordered stop at peak; dummy path confirmed as the memory hog**
+*(opencode session, user present. Config identical to A6 (P2): tcfix dummy, TP2, 120 GiB/wkr, ctx 65536, seqs 1, eager. Only variables: cold RAM + 5 s memory sampler `/var/tmp/v41-a7-memsample.log`.)*
+
+| | |
+|---|---|
+| **The measured curve** | Shmem: 23 MB → 15 GB (22:38:03, workers up) → 188.8 GB (22:39, Engram tables 1–2 landing) → **671.8 GiB peak at 22:45:54** — monotonic, ~2 GiB/s (~120 GiB/min) [corrected R-048], never a byte freed. MemAvailable 778 → 58 GB. Container cgroup `memory.peak` 727.7 GB. VRAM stayed ~7.6 GB/GPU. No kernel OOM (klog clean — this run was stopped by user order, not the OOM killer). |
+| **Timeline vs A6** | Same phase sequence (PYNCCL → UVA → `fp8_ds_mla` KV → `FLASHINFER_CUTLASS` NvFp4 MoE → Engram 4× 47.21 GiB at 22:38:47–22:41:04 → FP8 indexer cache) then **~519 GB of silent allocation with zero log output** — the same silent ramp that killed A6, just with more runway on cold RAM. A7 peaked ~46 GB above A6's kill point → appetite is config-determined (~700+ GB), not cache-determined. |
+| **Root cause narrowed (source-read)** | `dummy_loader.py` iterates all modules: `materialize_layer` (reload/meta path) → dummy-fill → `process_weights_after_loading` → `info.reset()` — and **nothing frees or moves to destination**; per-rank model (~214.7 GiB × 2 ranks = 460 GB) accumulates in host shmem on top of Engram (202.7 GB) ≈ the measured 721 GB. **`default_loader.py` (real weights) contains no reload/materialize references** — the real load streams per-shard into final destinations. All host-OOM evidence for this model (A2–A7) is a dummy-path artifact; R-044's "structural, no knob" verdict is a verdict about the dummy tool, not the model. |
+| **New failure signature: zombie under pressure** | `docker rm -f` failed: "PID 96278 is zombie and can not be killed". Cgroup procs list came up empty; shmem (504 GB) released ~10 s later regardless; host verified recovered (MemAvail 776 GB, shmem 4.4 MB, GPUs idle). Same class as the R-029 zombie (fixed there by `--init`) — **the v41 launchers lack `--init`**; add it before the next run. |
+| **Recovered state** | Container removed; GPUs idle; `powertrip-capture` (klog-20261018-223705) + EDAC CE watch still running; sampler stopped after recovery; A7 logs snapshot at `/var/tmp/v41-a7-dead.dump`. |
+
+**Changed vs last attempt (P2):** environment only — cold RAM (reboot-drained ARC) + instrumentation. Config identical to A6.
+
+**Lesson:** (1) Dummy-mode host footprint is a property of the *dummy loader* (accumulating materialization), not of the model — never gate a model's viability on it. (2) A memory-pressure wedge can leave the container a zombie that `docker rm -f` cannot kill; the recovery is host-side cgroup/process cleanup + patience, and `--init` prevents the class (R-029 precedent, now missing here). (3) The 5 s sampler turned a one-number corpse into a mechanism — growth rate, phase boundaries, and the never-free signature.
+
+**Next:** user decision (P11 — real-weight load on a load-fragile box): go straight to **Stage 2 real serve** (same flags, sampler + klog armed; real loader avoids the dummy accumulation; ~30–60 min, historically the risky stage) — or first patch the launcher with `--init` (cheap, should happen either way) and optionally cap the risk with ctx 32768. No further dummy attempts: the tool is the finding.
+
+### R-045
+**2026-10-18 21:45→22:10 UTC — DeepSeek-V4.1-Flash-NVFP4: recovery of unrecorded Stage-1 dummy A6 (Oct 17 01:56→02:19), three fit-math corrections; A7 instrumented re-run prepared**
+*(opencode session, user present — user challenged the memory math ("obvious parameter or config blunder"); the challenge was correct in part. A6 ran after R-044's close and was never recorded; recovered from the still-inspectable container + boot -2 klog.)*
+
+| | |
+|---|---|
+| **A6 (recovered)** | tcfix dummy, TP2, 120 GiB/wkr, ctx 65536, seqs 1, eager — the exact R-044 "Next" config. `OOMKilled=true`, exit 1, host global OOM 02:16:42 (klog `VLLM::Worker_TP` pid 2524258). Progress: NCCL/PYNCCL init → `UVAOffloader` → `fp8_ds_mla` KV → **`FLASHINFER_CUTLASS` NvFp4 MoE backend selected on sm_120** (first proof this backend exists here) → Engram 4× 47.21 GiB/rank pinned (02:00:33) → 16 min silent ramp → OOM. |
+| **Kill-time snapshot (measured)** | shmem **674.8 GB**, anon ≈ 679 GB (shmem double-counted inside), file cache ~2 MB, **ARC not resident** (~40 GB unaccounted), free 58.4 GB, managed 785 GB. |
+| **Correction 1 — ARC-confounder theory dead** | The implicit A6 story (ZFS ARC ~665 GB competing with the pins) is refuted by the snapshot: at kill, file cache was ~0. The container genuinely held ~675 GB pinned/shmem. |
+| **Correction 2 — `--cpu-offload-gb` is not the sizing knob** | A6 (120 GiB/wkr) and FP8 A4/A5 (200 GiB/wkr) died at the same ~675–695 GB pinned. UVA is on-demand (moves params up to the byte cap; dummy moved 0.45 GiB) — R-044's "400 GB pool allocated up-front by the weight loader" model is not supported for this path. |
+| **Correction 3 — Engram pins fp8-sized, not mxfp4** | A6 log + `common/engram.py` (materializes `float8_e4m3fn` + ue8m0, 264 B/row → 47.21 GiB/rank/table): **188.8 GiB total at TP2 regardless of the checkpoint's `engram_embed_quant: mxfp4`** — mxfp4 is disk-only in v0.31.0. R-044/§2a's "~97 GiB Engram" (the claimed NVFP4 saving) was wrong; recipe corrected in place. |
+| **Working hypothesis (A7 tests it)** | The bulk pinned memory is the **reload/layerwise dummy-load path staging ~full per-rank weights in pinned host memory** (`dummy_loader.py` → `reload.materialize_layer`; torch's pinned cache doesn't return pages to the OS). Best-fit: A6 674.8 GB ≈ 2×~214 GiB staging (429) + Engram 202.7 GB + ~43 misc; FP8 A5 694.6 GB ≈ 2×~242 GiB (508) + 202.7 − ~16 — i.e. "≈ full checkpoint staged + Engram", residuals within accounting slop. If true, the OOM is a **loading transient**, not the steady-state footprint (steady ≈ offload 240 + Engram 188.8 + overhead ≈ ~510 GiB — fits 751). |
+
+**Changed vs last attempt (P2):** none — A6 recovery only; no new serve in this window until A7 (env-only change: cold RAM — ARC 0.03 GiB, MemAvailable 778 GB post-reboot — plus a 5 s memory sampler writing `/var/tmp/v41-a7-memsample.log`).
+
+**Lesson:** (1) A host-OOM-killed container stays inspectable — exit code, args, logs, and the boot klog recover an unrecorded attempt almost fully; snapshot before `docker rm -f`. (2) Dummy-mode host footprint is not the steady-state serving footprint: layerwise/offload loaders can stage the whole per-rank checkpoint in pinned RAM during load — separate "loading transient" from "steady state" in fit math. (3) Runtime materialization dtype ≠ checkpoint quant dtype (Engram mxfp4-on-disk → fp8-in-RAM): budget what the runtime allocates, not what the repo ships.
+
+**Next:** A7 = identical config, cold RAM, sampler decides: repeat-OOM at ~670 GB → the transient is structural to this loader config; next single variable is staging/pinning relief (`VLLM_WEIGHT_OFFLOADING_DISABLE_PIN_MEMORY=1` makes staging reclaimable, or a smaller offload group), not a blind retry. Pass → record measured peak, fix §2a budget, plan Stage 2.
+
+### R-044
+**2026-10-16 16:30 → 2026-10-17 00:55 UTC — DeepSeek-V4.1-Flash: memory-forensics close-out of A4+A5 OOMs; FP8 path closed; pivot to NVFP4 (download + Stage 0 done)**
+*(opencode session, user present. No new serve attempts in this window — user asked for the gap to be closed before another run. All work below is read-only forensics + docs.)*
+
+| | |
+|---|---|
+| **A4 (10-16 16:41→16:53, unrecorded until now)** | tcfix dummy, TP2, 200 GB/wkr, clean RAM (post 16:09 reboot), no download. Container `5b775490`. Reached Engram pin (4× 47.21 GiB/rank) then **host OOM 16:49–16:51**: systemd cgroup peak **667.1 GiB**, `VLLM::Worker_TP` pid 16704 killed. First evidence of the FP8 structural ceiling; never entered this ledger (raw `docker run` log was a 65-byte container-id stub — lesson: run-log before `docker rm -f`). |
+| **A5 (10-16 17:01→17:12)** | Same config, container `ecfd2655`, started 17:01:57. Host global OOM **17:10:42**: `Out of memory: Killed process 84211 (VLLM::Worker_TP)`, exit 1, `OOMKilled=true`. Zone at kill: `shmem ≈ 647 GiB`, `active_anon+inactive_anon ≈ 653 GiB` (double-counted accounting), `active_file ≈ 0` (cold cache — no download contribution). UVA offloader moved only `0.38/0.45 GiB` of the 200 GB/wkr budget → the host pool is allocated by the weight loader, **not** the UVA path (source-verified: `vllm/model_executor/offloader/uva.py`, `offloader/base.py`, `config/offload.py`). |
+| **Root cause (measured)** | FP8 at TP2 structural host footprint: **400 GB offload pool (2 × 200 GiB, `--cpu-offload-gb` per worker) + 188.8 GiB Engram pinned (2 ranks × 2 tables × 47.21 GiB, TP-sharded per `EngramConfig.get_parallel_size` = TP) = 589 GiB** + ~78 GiB runtime/OS overhead = **~667 GiB peak vs 751 GiB RAM**. `CPU_OFFLOAD_GB` floor ≈ 179/wkr (510 GB ckpt − ~126 GB usable VRAM); at the floor, Engram alone still pushes total past RAM. **No tuning knob makes the FP8 build fit this box.** |
+| **Hardware exonerated** | 0 CECC / 0 UECC this boot (per-boot ECC, P5). Not the DIMM fault — pure capacity. |
+| **Host RAM state note (10-17 00:38)** | `free` shows 638 GiB "used" / 112 GiB available, but `/proc/meminfo` AnonPages ≈ 4.8 GiB, Shmem ≈ 7 MB: the bulk is **ZFS ARC** (`/proc/spl/kstat/zfs/arcstats` size ≈ 665 GB) holding the freshly-downloaded NVFP4 weights. Reclaimable cache, not pinned; it yields under allocation pressure. |
+| **NVFP4 pivot — download DONE** | `nvidia/DeepSeek-V4.1-Flash-NVFP4` (NVIDIA ModelOpt, P12-clean): 48/48 shards, **429,008,993,076 bytes = 399.5 GiB**, `model.safetensors.index.json` matches (0 missing), tokenizer + configs present. Quant config: `quant_method: fp8` (dense) + `moe_quant_algo: NVFP4` (group 16) + **`engram_embed_quant: mxfp4`** (block 32, ue8m0) + `expert_dtype: fp4`; ignore: attn/shared-experts/head/mtp. |
+| **NVFP4 fit (recipe §2a)** | Offload floor ≈ 94/wkr at TP2 (399.5 GiB − ~97 GiB Engram − ~115 GiB VRAM); launcher budget **120/wkr**; Engram host-pinned ≈ 97 GiB total (mxfp4, half the FP8's 188.8 GiB). Host peak [estimated] ≈ **400 GiB → ~350 GiB headroom** vs the FP8 build's measured 667 GiB overrun. |
+| **Artifacts** | New launcher `recipe/serve-deepseek-v41-flash-nvfp4.sh` (port 8095, auto offload 120@TP2 / 260@TP1, PEERS cross-linked both ways); FP8 launcher PEERS updated; recipe §0/§2/§3/§4/§5/§6 rewritten for NVFP4; catalog row split FP8 (closed) / NVFP4 (active). **Stage 0 PASS 2026-10-17 00:55** (tcfix image): `ARCH_OK` + `DSPARK_OK` + `MODELCONFIG_OK | arch: DeepseekV41ForCausalLM | quant: fp8` (NVFP4 experts ride the mixed-precision group). |
+| **Watch state** | EDAC CE watch re-armed (was dead after the 16:09 reboot; interval 30 s, threshold 20, delta ≥5 → `/var/tmp/powertrip/edac-ce-alerts.log`). `powertrip-capture` up (klog `klog-20261016-164115.log`). Power caps still 300 W (250 W needs root — warn-only, P4). |
+
+**Changed vs last attempt (P2):** none on the serve config — forensics only; no GPU stage attempted in this window.
+
+**Lesson:** (1) For `deepseek_v41`, the Engram tables are pinned to host **separately from `--cpu-offload-gb`** — any fit math must add their full footprint (~189 GiB fp8 / ~97 GiB mxfp4 at TP2) on top of the offload pool, or the budget will look fine and still OOM. (2) systemd cgroup peak accounting (667 GiB) and `/proc/meminfo` zone counters can both mislead (shmem+anon double-count); attribute OOMs with cgroup peak + zone snapshot + `active_file` together. (3) A container that dies by host OOM still needs its `docker rm -f` deferred until the exit code, cgroup peak, and log tail are snapshotted (run-log first).
+
+**Next:** Stage 1 `--dummy` on `serve-deepseek-v41-flash-nvfp4.sh` — GPUs free (qwen38-fp8-seqs2-serve exited 5 d ago), no download running, EDAC watch + capture armed, MemAvailable to be re-verified at launch. Watch: backend-select line, KV dtype/arena, offload + Engram pin sizes (~24 GiB/rank/table expected), graph capture.
+
+### R-043
+**2026-10-13 → 2026-10-16 UTC — DeepSeek-V4.1-Flash Stage 1 (dummy): torchcodec crash fixed, two memory-pressure deaths, host reboot; clean re-run pending**
+*(opencode session, user AWOL — self-directed. Download of the 510 GB model was in progress in the background throughout; recipe/launcher built in parallel.)*
+
+| | |
+|---|---|
+| **Image bug found + fixed** | Stock `vllm/vllm-openai:v0.31.0-cu129` ships a **cu13-built `torchcodec`** wheel. `libtorchcodec_image.so` links versioned `libcudart.so.13` / `libnvrtc.so.13` symbols, so `import torchcodec` raises `OSError: Could not load this library` on this cu12.9 box. vLLM's import guard only catches `(ImportError, RuntimeError)` → the OSError propagates and **kills every multimodal serve launch at startup** (Stage-1 A1). A `cu12 → cu13` symlink did NOT work (versioned symbols still unresolved). Fix = derived image **`vllm/vllm-openai:v0.31.0-cu129-tcfix`** (`FROM` the official tag, 3-line `sed` widening the import guards to include `OSError` — `recipe/build-v41flash-image.sh`). P12-clean: official base, no third-party code. Build gate **PASS** (`AudioDecoder = None` placeholder, placeholder import path intact); post-build import readback OK. Alternative noted, not taken: official `vllm/vllm-openai:cu134-nightly` (cu13.4, 2026-10-12) — a 37 GB untested pull. Image-decode is PIL (unaffected); torchcodec only serves audio/video. |
+| **Stage 0 re-pass** | After tokenizer files landed, `--check` fully passed incl. `MODELCONFIG_OK | arch: DeepseekV41ForCausalLM · quant: fp8 · dtype: torch.bfloat16`. (The check's `ModelConfig` attribute needed fixing: v0.31.0 exposes `.architecture`/`.architectures`, **not** `.model_arch` — a bug that only surfaced once `model.safetensors.index.json` was on disk; previously the check short-circuited at "index missing".) |
+| **Tokenizer/index fetch** | `tokenizer.json` (6.4 MB), `tokenizer_config.json`, `model.safetensors.index.json` (7.5 MB) fetched into `/trunk/ai/huggingface/models/deepseek-ai/DeepSeek-V4.1-Flash` via venv `hf_hub_download` (public repo, no token). Unblocked Stage 1 which was previously dying in `deepseek_v41.py:120` ("Couldn't instantiate the backend tokenizer… need sentencepiece or tiktoken"). |
+| **A2 (10-14 03:56→04:35)** | tcfix dummy. Reached: NCCL init (PYNCCL 2.30.7, 2 ranks) → backend select (`fp8_ds_mla` KV, `DEEPGEMM_MXFP4` MoE, FP8 indexer cache, `UVAOffloader`, Engram 47.21 GiB/rank pinned) → then **host OOM at 04:35** (`OOMKilled=true`, exit 1). Cause: `--cpu-offload-gb 200` (×2 = 400 GB pinned) + 94 GiB Engram pinned + the active download's ~205 GB page cache exceeded the 751 GiB host. Pinned memory is non-reclaimable; page cache lost the race. |
+| **A3 (10-15 04:17 → 10-16 16:11)** | tcfix dummy re-run with the download still filling page cache. Passed the same phases, then **hung ~36 h with zero log output** (no OOM kill recorded) — consistent with a direct-reclaim allocator stall under ~500 GB pinned + large cache. Terminated only by the 10-16 16:09 host reboot (exit 255, `OOMKilled=false`). |
+| **Host reboot** | Box rebooted 2026-10-16 16:09:39 (boot -1 ran 10-12 05:04 → 10-15 04:27). Drove: A3 death, download process death, watcher death, power caps back to 300 W. Driver re-matched 595.99.02; GPUs clean. |
+| **Download state** | 36/48 shards, 233 GB on disk (~277 GB remaining). Original user downloader (463166) died 10-14 04:30; my 10-15 restart (626981, `setsid`) died at the 10-16 reboot. Egress healthy again (huggingface.co 200, xethub 404 = reachable). ~2.8 MB/s → ETA ~24–28 h. |
+| **A4 (10-16 16:41→16:53, UNRECORDED until now)** | tcfix dummy, TP2, 200 GB/wkr, clean RAM (post 16:09 reboot). Reached Engram offload (17:03-style lines) then **host global OOM at 16:49–16:51** — cgroup peak **667.1 GiB** (systemd), `VLLM::Worker_TP` (pid 16704) killed. Never written to this ledger; recovered from klog capture + `systemd` scope accounting. |
+| **A5 (10-16 17:01→17:12) — DEAD** | Same tcfix dummy config (TP2, 200 GB/wkr, ctx 65536, seqs 1, eager, no concurrent download). Reached Engram offload (4× `47.21 GiB/rank` tables) then **host global OOM at 17:10:42** — kernel `Out of memory: Killed VLLM::Worker_TP pid 84211`, `OOMKilled=true`, exit 1. **Not a hardware fault: 0 CECC/0 UECC this boot.** Zone snapshot at kill: `shmem ≈ 647 GiB` (stable across all 4 OOM dumps) + `active_anon+inactive_anon ≈ 653 GiB` vs **751 GiB** total, `active_file ≈ 0` (cold cache). UVA offloader moved only `0.38/0.45 GiB` of the 200 GB/wkr budget (log `Total CPU offloaded parameters: 0.45`) → the host pool is allocated by the weight loader, not the UVA path; see §A5-offload note below. |
+| **A5 root cause (measured)** | Host footprint of this FP8 build at TP2 ≈ **400 GB offload pool (2×200 GiB) + 188.8 GiB Engram pinned (2 ranks × 2 tables × 47.21 GiB, TP-sharded per `get_parallel_size`=TP) ≈ 589 GiB structural** + ~78 GiB runtime/OS overhead = **~667 GiB container peak** against **751 GiB** RAM. Margin ~70 GiB, already OOM'd on a box also carrying ZFS ARC (15T pool), metrics stack, and the model's own allocator headroom. |
+| **A5 next / status** | **FP8 is structurally over RAM on this 751 GiB box and has no tuning knob that fixes it** (510 GB ckpt − ~126 GB usable VRAM ⇒ ≥~358 GB must live on host ⇒ `CPU_OFFLOAD_GB` floor ≈179/wkr; Engram 188.8 GiB is architecturally fixed). Do NOT retry FP8. **Pivot to NVFP4** (`nvidia/DeepSeek-V4.1-Flash-NVFP4`) — download started 20:39 (now in progress, ~5/48 shards / 44 GB); re-run §2 fit math on its `config.json` when shards land, then Stage 1. |
+
+**Changed vs last attempt (P2):** A5 isolates the memory variable — same tcfix image & 200 GB/wkr config, but with the download stopped so page-cache pressure is removed (A2/A3 ran against an active ~200+ GB download).
+
+**Lesson:** a heavy pinned-host-offload stage (400 GB offload + ~94 GB Engram) must NOT run concurrently with a large active download — the non-reclaimable pinned memory + reclaimable page cache can exceed the host total, producing either an OOM kill (A2) or a multi-hour allocator stall (A3). Pause the download (or keep cache low) during pinned-memory stages.
+
+### R-042
+**2026-10-12 05:40→07:00 UTC — DeepSeek-V4.1-Flash intake: download (blocked on egress) + P7 runtime validation (PASSED)**
+*(opencode session; new-model intake per user request: "download V4.1-Flash to trunk, attempt serving in parallel (research + recipe)".)*
+
+| | |
+|---|---|
+| **Download attempts** | Three paths, one wall: (1) host `python3` → `ModuleNotFoundError: huggingface_hub` (host python lost its site-packages in the 10-06 reinstall; no `pip` either); (2) in-container on default bridge net → `ConnectError` at DNS — Docker's embedded DNS falls back to 8.8.8.8, unreachable (host uses the systemd-resolved stub 127.0.0.53, not forwardable into containers); (3) in-container + `--network host` → fetched **34/89 small files** (config.json, chat_template.jinja, `inference/`+`encoding/`+`evaluation/` reference folders, README, assets — 735 KB) then died at the **first large shard**: `File reconstruction error: CAS Client Error: … error sending request for url (https://cas-server.xethub.hf.co/v2/reconstructions/…)`. Bounded retry loop (12 × ~10 min) running in background → `/var/tmp/hf-v41flash-retry.log`; on-disk state 735 KB, 0/48 `.safetensors`. |
+| **Root cause (measured)** | Egress allowlist. From the host: `huggingface.co` 200, `hub.docker.com` 200, `pypi.org` 200, `www.reddit.com` 200, but **`cas-server.xethub.hf.co` / `cas-bridge.xethub.hf.co` / `cdn-lfs.huggingface.co` → 000 (every attempt, 3× each)** and `github.com` 000 (unchanged). HF now stores LFS blobs on **Xet** — the API host being reachable does not mean the byte hosts are. Host is on a Tailscale tailnet (resolver 100.100.100.100, `*.ts.net` search domain). |
+| **P7 runtime gate — PASSED** | Pulled `vllm/vllm-openai:v0.31.0-cu129` (11.8 GB, official). Registry contains `DeepseekV41ForCausalLM` **and** `DSparkV41DraftModel`. v0.31.0 `config/speculative.py` maps `deepseek_v41` → **`method="dspark"`**, synthesizes the draft from the target config (draft weights ship in-checkpoint under `mtp.*`), **explicitly rejects `method="mtp"`** for V4.1, and defaults `num_speculative_tokens` to `n_predict` (=3). `--cpu-offload-gb` / `--disable-custom-all-reduce` / `--max-parallel-loading-workers` all present in the v0.31.0 CLI. The old patched image (0.1.dev20073) contains **zero** DeepSeek classes — it cannot serve this model. |
+| **Artifacts** | `recipe/DEEPSEEK-V41-FLASH-RECIPE.md` (model facts; fit: 510 GB on disk → ~382 GB offload @ TP2 → 200 GB/wkr; KV 890 B/tok [upstream] → context is *not* the constraint; H2D stream ~124 MB/tok aggregate → not bandwidth-bound; decode [inferred] 20–45 tok/s) + `recipe/serve-deepseek-v41-flash.sh` (port 8094; `--check`/`--dummy`/`--serve`/`--wait`; exclusivity vs all five existing launchers; auto offload 200@TP2 / 440@TP1; dspark-ready). Catalog row + SYSTEM-SPEC banner + TODO A8 updated. |
+
+**Changed vs last attempt (P2):** new intake only — running service untouched (`qwen38-fp8-seqs2-serve` still live on 8092).
+
+**Lesson:** HF moved LFS to **Xet**: 2026-era repos pull their bytes from `cas-server`/`cas-bridge.xethub.hf.co`, *not* `cdn-lfs.huggingface.co` — an egress allowlist that "works for HF" (API 200) can still block every weight download. Probe the API host **and** the byte hosts before promising a download ETA. Secondary (two host-level, post-reinstall facts → SYSTEM-SPEC banner): host python is stripped (no `huggingface_hub`, no pip — run downloader tooling inside an image), and Docker bridge DNS is broken (fall back to `--network host` for any egress-needing container).
+
+**Next:** user egress decision — unblock `*.xethub.hf.co` + `cdn-lfs.huggingface.co`, or set `HF_ENDPOINT` to a trusted mirror, or stage weights from another tailnet machine. Once shards land: Stage 0.5 (48 shards + `du` ≈ 510 GB) → GPU window (stop `qwen38-fp8-seqs2-serve`) → Stage 1 `--dummy` (backend select + KV arena + offload sizing on sm_120) → Stage 2 conservative serve → bench (P6).
+
+### R-041
+**2026-10-10 01:08→02:21 UTC — Stage 2 real load: attempt 1 (interrupted by host reset) + attempt 2 (PASSED) + Step-1 bench**
+*(opencode session; campaign A4.0 Step 1, seqs=2 real-load phase. Host reset 01:09:55 was user-confirmed accidental.)*
+
+| | |
+|---|---|
+| **Host incident (attempt 1)** | Real load started 01:08:38 (container veth attach, klog t≈6932 s); **Boot A (up since 23:13:10) died 01:09:55 — 77 s into the load, NCCL-init/weight-load phase, no config error logged**. Reset-reason decode: `0x00010800` = **system reset pin BP_SYS_RST_L tripped** (+ unmapped bit 11); decoder: no memory-fault (bit-27 sync-flood class absent), no software-reset (no 0xCF9 write), no ACPI bit → **hardware reset pin, not a memory fault**. Boot A's full 2 h journal: **zero MCE/UECC/sync-flood/panic/OOM** — only a single *corrected* DRAM storage error at boot (P0G0 rank 1, "corrected by h/w, no further action"). klog capture (alive to 01:10, 4 min pre-reset): no EDAC/MCE/sync-flood lines. Follow-on: boot B 01:14:44→01:16:05 (81 s), then clean ACPI power-state reboot (`0x00200800`) → current boot 01:19:24. **Open:** BMC SEL (root/ipmitool) to distinguish physical button vs power event — user says accidental restart, evidence is consistent. |
+| **Attempt 1** | `bash recipe/serve-qwen38-flash-next-fp8-seqs2.sh --restart` (real load, `load_format=auto`, seqs=2, full ctx, MTP/4, offload 8 GB/wkr). Last progress: 01:09:45 engine init (V1, TP2, fp8, MTP), 01:09:57 NCCL `distributed_init` world_size=2. Host reset before weight load completed. |
+| **Attempt 2** | Same command, relaunched 01:56 (cold cache) after preflight: driver 595.99.02 matched, GPUs idle, no 809x listeners, page cache cold, caps reset to 300 W. Telemetry re-armed by the launcher (capture `klog-20261010-015629.log` + edac watch). **PASSED.** Model load 55.98 GiB/rank in ~1170 s (~19.5 min, slowest-of-day as expected for cold cache); READY 02:20:58. |
+| **Stage-2 gates** | KV readback (P4): `GPU KV cache size: 580,063 tokens, Maximum concurrency for 262,144: 2.21×` — matches the proven serve's arena. Coherence: 17×23=**391** (finish=stop, 9 tok) and Paris→**Seine** (finish=stop, "The answer is the Seine. Seine"). `vllm:num_preemptions_total=0`; 0 CECC since boot; GPUs clean at idle. |
+| **Step-1 bench (P6, temp 0, 2×256-tok warmup discarded, distinct prompts for c=2)** | **c=1 steady: 25.01 / 25.19 / 25.20 tok/s** (3×256). **c=2 concurrent: per-req 14.61 / 12.93 tok/s; aggregate 512 tok / 19.84 s wall = 25.8 tok/s.** Spec decode (bench window): 639 rounds, 1187 accepted draft tok (≈1.86/round → ~2.9 output tok/round, temp 0). |
+| **Step-1 verdict** | **Aggregate FLAT (25.1→25.8, +2.8%, within noise); per-request HALVED (25→~13.7).** seqs=2 is a **capacity/availability** win (2 concurrent full-262k-ctx requests at half speed each), **not a throughput win**. This **falsifies the "comm cost amortized over 2 seqs" hypothesis** (catalog lever #4 / KNOWLEDGE P-J) on this box: the ~104 host-bounce all-reduces per round move payload ∝ batch, so round cost scales with batch instead of staying fixed. Mechanism `[inferred]`: host-bounce comm bytes ∝ batch, and/or the PLE/expert H2D stream already saturates at c=1 (P-B); separating the two needs an nsys + `utilization.memory`/power capture at c=1 vs c=2. The **flat-aggregate observation is `[measured]`**. |
+| **Post-bench external client** | An external host client (`172.17.0.1`, `POST /v1/chat/completions`) began hitting the server **after** the bench window (first JIT-during-inference warnings 02:24:55, 02:42:15 — `fused_moe_kernel`, `_qsa_*_paged_*`; bench A/B windows were clean of it). Not this session's traffic; noted so future readers don't attribute the 02:2x+ load to the bench. |
+| **Step-1 ceiling (from R-040 Stage 1)** | bf16 KV arena 578,668 tok = 2.21× @ 262,144 → seqs=2 is the ceiling; c=2 ran concurrently with 0 preemptions. |
+
+**Changed vs last attempt (P2):** none on the serve config — same flags as attempt 1 and as R-040 Stage 1. Only the host state changed (reboot; cold cache, caps reset to 300 W).
+
+**Lesson:** (1) A physical reset-pin event with a clean 2-hour journal and a clean klog capture is *not* evidence against the load — it is evidence of an external reset. Before blaming any run for a reset, decode `Previous system reset reason` and require a fresh per-boot CE/sync-flood signature (P5) before calling it a memory fault. (2) **The "amortize the fixed per-round comm cost by batching" hypothesis is falsified on this box** (measured: c=1 25.0–25.2 vs c=2 aggregate 25.8 tok/s, flat; per-request halved) — on a host-bounce link the all-reduce payload scales with batch size, so the per-token comm cost is invariant under batching. Concurrency is a *capacity* lever here, not a throughput lever (promoted: KNOWLEDGE P-J, corrected).
+
+**Next:** DONE — attempt 2 passed all gates; bench complete (c=1/c=2 above); P-J corrected in KNOWLEDGE; catalog + kvcache.md + PROJECT-TODOS synced; committed 1cc0eb5. **Open decision (user, target workload — deferred 2026-10-10, "decide later"):** seqs=2 left running on port 8092 as the live config. If the real job runs ≥2 concurrent 262k-ctx sessions, seqs=2 (this clone) is the config — Step 2 (`CPU_OFFLOAD_GB` 8→16 → seqs 3–4) buys more *slow* slots, not aggregate throughput. If it's single-stream, restart with the proven `serve-qwen38-flash-next-fp8.sh` (seqs=1) and close A4.0 at Step 1.
+
+### R-040
+**2026-10-09 23:47 → 2026-10-10 00:30 UTC — Step 1 (seqs=2, full ctx, bf16 KV), Stage 1 `dummy`: engine fully initialised; host-side port path black-holed; stopped by user, retry pending**
+*(opencode session; campaign A4.0 Step 1 per user directive "increase max-num-seqs to 2".)*
+
+| | |
+|---|---|
+| **Run** | `LOAD_FORMAT=dummy bash recipe/serve-qwen38-flash-next-fp8-seqs2.sh --start` (23:47:59). ONE variable vs Recipe C: `--max-num-seqs` 1→2; full 262144 ctx, bf16 KV, MTP/4, graphs, offload 8 GB/wkr, TP2. |
+| **Read (P4 readbacks)** | Model loading 55.98 GiB/rank in ~39 s (dummy). PLE offload: table loaded 23:54:09, GPU workers 0+1 registered, "Busy-loop started" (this is the ~80 %-CPU spawn child — **by design**, ruled out as suspect). **KV arena: `Available KV cache memory: 8.84/8.91 GiB` per card → `GPU KV cache size: 578,668 tokens, Maximum concurrency for 262,144 tokens per request: 2.21x`** — identical to the proven serve (580,063 tok, 2.21×) → the Step-1 ceiling (seqs=2) is confirmed by the engine itself. CUDA graphs: PIECEWISE 5/5, speculator captured, prefill + FULL decode 2/2 (12 s, 0.29 GiB). EngineCore init 161 s (compilation 40 s). APIServer routes registered + "Application startup complete" 23:57:21. |
+| **Fault** | From ~23:57 every host-side request on 8092 hung (`/v1/models`, `/ping`, `/version`, `/load` — all timed out; `ss` showed 8092 LISTEN) while in-container `GET 127.0.0.1:8000/ping` → **HTTP 200 OK (uvicorn)** at 00:24. GPUs idle (0 % util, 18 W), no log progress, EngineCore idle in `futex_do_wait` — nothing hung *inside* the engine. Conclusion: **API server healthy; the host→container port-forward (docker-proxy) was black-holing**. Suspected post-reboot docker daemon/port-proxy state. Not reproduced at the model/config level — seqs=2 itself cleared every gate. |
+| **Teardown** | User stopped the container ~00:30. Post-stop preflight: no 809x listeners, no docker-proxy on 8092, GPUs idle (26/2 MiB). Dead `qwen38-fp8-kvfp8-serve` container removed (history in R-039 + git). Leftover `Created`-state `qwen38-flash-fp8-serve` (user's pre-reboot attempt) left untouched — the proven launcher `rm -f`s its own name on start. |
+| **Run 2 (retry, 00:33)** | Same command, fresh container (IP 172.17.0.2). Host→8092 path worked from the first bounded probe. Engine init 161 s (compile 40 s), READY ~00:42; KV readback identical: `578,668 tokens / 2.21x`. **c=1:** 200 OK, 48 completion tokens in 10.7 s (incl. first-request lazy compilation; text = garbage, as expected under `--load-format dummy`). **c=2:** both requests admitted at once — `Running: 2 reqs, Waiting: 0`, `num_preemptions_total=0`, `waiting_by_reason(capacity)=0`, KV 10.6→11.1 %. The earlier "both requests timed out at 120 s" turned out to be **my probe's fault**: the c=2 payloads carried no `max_tokens`, so with dummy weights (0 % spec acceptance → 1 token per MTP round) they generated unbounded (`generation_tokens_total` 48 → 5,046 while both ran; ~4.6 tok/s/req — the expected worst case, not a hang). |
+| **Stage-1 verdict** | **PASSED** — engine init, backend, MTP graph capture (FULL bs 1+2), PLE offload, and 2-way concurrent decode all hold at seqs=2; the KV arena (2.21×) is the binding constraint and matches the Step-1 plan. |
+| **Tooling bug found** | The background wait-loop's `curl` had **no `--max-time`**: once the server started accepting connections without responding, the loop's curl hung indefinitely (the reported "timeout" was the loop's own deadline, not a server answer). Fixed in the retry loop: `curl --max-time 5` per probe. |
+
+**Changed vs last attempt (P2):** new clone, one variable vs Recipe C (`--max-num-seqs` 1→2); first run.
+
+**Lesson:** a hung HTTP endpoint is ambiguous between "server down" and "port path broken" — always probe the port **from inside the container** (`docker exec <c> curl 127.0.0.1:8000/ping`) before concluding the engine is stuck; it turned a "27-min mystery hang" into a 2-line diagnosis. Also: never run a polling loop with an unbounded client timeout (P4 applies to your own tooling too).
+
+**Next:** retry Stage 1 dummy on a fresh container (port path verified clean at preflight); on host-side READY: read back KV lines again, then c=1/c=2 protocol probes (200 + both concurrent requests complete; output is garbage under dummy — coherence is Stage 2's gate); then Stage 2 real load (~24 min) → coherence probes → bench c=1/c=2 (warmup discarded, P6) → R-041.
+
+### R-039
+**2026-10-09 ~23:00–23:45 UTC — KV-cache-quant campaign, step 1 (`--kv-cache-dtype fp8`): FAILED at model construction — QSA hard-requires a BF16 main KV cache; host driver incident resolved by reboot**
+*(opencode session. User had stopped the proven serve and authorized the KV-quant campaign. Host rebooted 23:13 by user to fix the driver mismatch.)*
+
+| | |
+|---|---|
+| **Host incident (context)** | Unattended apt upgrade 2026-10-09 06:43 moved the nvidia stack 595.91.07 → 595.99.02 (userspace libs + dkms), while the loaded kernel module stayed 595.91.07 (host booted 10-08 17:24). Host `nvidia-smi` died (API-version mismatch); `nvidia-persistenced` was killed and its unit is **static** (no auto-start) → `/run/nvidia-persistenced/socket` missing → **every new `docker run --gpus` failed at OCI create** ("failed to fulfil mount request"). Pre-upgrade containers (proven serve, capture, metrics stack) kept running, so it looked model-specific until probed. User rebooted 23:13: driver 595.99.02 matched (module + userspace), persistenced up, GPUs idle, power caps reset to 300 W default (250 W cap needs root — not applied, same caveat as R-034). |
+| **Attempt** | New clone `serve-qwen38-flash-next-fp8-kvfp8.sh` (fork of the proven FP8 launcher; `KV_CACHE_DTYPE=fp8` → `--kv-cache-dtype fp8`, `MAX_NUM_SEQS=4`, full 262144 ctx, real weights). Hypothesis: fp8 KV halves per-token bytes on the 12 full-attention layers → ~2× arena headroom → seqs 4 fits. |
+| **Outcome** | **FAILED ~90 s in, at model construction, before any weight load** — cheap failure, no GPU-hours burned. `NotImplementedError: Qwen3.8-Flash-Next QSA requires a BF16 main KV cache` (`vllm/models/qwen3_8_flash_next/nvidia/qsa.py:187`). Same class carries a second guard: any `quant_config.kv_cache_scheme` → "Qwen3.8-Flash-Next QSA does not support KV quantization". Container exited 1, host unaffected. |
+| **Read** | Model-family guard, not a platform gap. The build's `CacheDType` includes `fp8_e4m3/e5m2`, `int4/int8_per_token_head`, `nvfp4`, `turboquant_*` (verified in-tree, `config/cache.py` + `v1/attention/backends/registry.py`) and routes them per backend — but the QSA attention class (selected because `indexer_n_heads` is present in config.json; **no flag/env opt-out**) accepts only `cache_dtype ∈ {auto, bfloat16}`. → **KV-cache quantization is unavailable for Qwen3.8-Flash-Next in vLLM 0.1.dev20073.** The "shrink KV dtype to buy concurrency" lever is retired for this family. |
+| **New plan (user-directed)** | Drop KV quant; step 1 = `MAX_NUM_SEQS` 1→2 at full ctx on a fresh clone `serve-qwen38-flash-next-fp8-seqs2.sh` (everything else byte-identical to Recipe C). Ceiling justified by the proven serve's own arena readback (2026-10-08 17:51 startup log): bf16 arena 580,063 tokens = "Maximum concurrency for 262,144 tokens: 2.21x" → 2 fits, 4 does not. kvfp8 clone deleted (dead config; history lives here + in git). |
+
+**Changed vs last attempt (P2):** the kvfp8 attempt moved one lever vs Recipe C — `--kv-cache-dtype` auto→fp8 (seqs 1→4 was coupled to the KV-shrink hypothesis, not an independent variable). The step-1 clone moves exactly one variable: `--max-num-seqs` 1→2.
+
+**Lesson:** KV-cache dtype is a contract between the *model's attention implementation* and the platform, not a platform-wide capability. Before promising any `--kv-cache-dtype`, grep the model's attention class for a `cache_dtype` guard — ~10 s of source reading vs ~90 s of load + post-mortem. (This time the read happened post-mortem; the dummy stage would have caught it just as cheaply, since the guard fires in `__init__` before weight load.)
+
+**Second lesson (host):** a third driver-mismatch episode (after R-011 and the 2026-10-05 reinstall). Unattended apt upgrades of GPU drivers are a standing hazard on this box — consider pinning `nvidia-*` packages or scoping `unattended-upgrades` out of them (user decision, P11).
+
+**Next:** Stage 2 real load on the same clone (`--restart`, `LOAD_FORMAT=auto`): read back "GPU KV cache size" / "Maximum concurrency" (P4), coherence probes (391, Paris→Seine), then bench c=1/c=2 with warmup discarded (P6) — always send `max_tokens` on every probe. Record as R-041. Then decide step 2: `CPU_OFFLOAD_GB` 8→16 to grow the arena toward seqs 3–4, or accept seqs=2 as the full-ctx ceiling.
+
+### R-038
+**2026-10-06 07:45–08:00 UTC — NCCL comm bench on new board (no model; GPUs freed by user) — P2P still broken, host-bounce baseline measured**
+*(opencode session; first GPU load after the board swap. User moved to a remote model and stopped the local serve.)*
+
+| | |
+|---|---|
+| **Tooling** | new `recipe/nccl-comm-bench.sh` (Stage A: 2026-09-24 `verify.py` integrity gate; Stage B: NCCL all-reduce 1/8/64/256 MB, P2P off/on, `NCCL_DEBUG` transport readback, result-verified). Two harness bugs fixed on the way: `torchrun -c` → `python3 -m torch.distributed.run <file>` (script mounted at `/nccl-bench`), and the correctness reference (all_reduce is in-place; values compound across iterations — check on a fresh tensor; also float32 `arange` loses int precision above 2²⁴, so the pattern is built in int64). Debug run confirmed the fixed reference (0/1024 bad at small size). |
+| **Gate (Stage A)** | **FAILED — P2P data still silently discarded on the new board.** `verify.py`: `b.copy_(a)` 0→1 = 1,048,576/1,048,576 mismatches (all zeros), 1→0 round-trip same, `can_device_access_peer(0,1)=True`. Identical signature to the 2026-09-24 old-board probe. Harness controls (same-GPU, H2D/D2H, host-staged cross-GPU) all CORRECT in the same session → fault is specific to the peer path, harness sound. |
+| **Baseline (p2p-off)** | NCCL 2.30.7+cuda13.3; all 4 channels `SHM/direct` (zero `via P2P` lines); 1 MB 156.4 µs · 8 MB 1005.8 µs · 64 MB 7810.5 µs · 256 MB 31248.7 µs → **6.7–8.6 GB/s busbw, all CORRECT**. NCCL's own system estimate: `maxBw 24.0 totalBw 24.0`. This is the comm floor every TP2 recipe on the new board will sit on unless P2P is fixed. |
+| **p2p-on** | **not run** — gate failed; running P2P NCCL risks the old board's hang mode and would only re-prove the gate's finding. |
+
+**Changed vs last attempt (P2):** the new bench tooling + freed GPUs; no recipe flags moved (defaults stay `NCCL_P2P_DISABLE=1`).
+
+**Read:** the board swap changed NUMA (single node), topology distance (NODE), and made `topo -p2p` report OK — but the *measured* peer path still silently discards data. The P2P hypothesis for a comm-floor reduction is **falsified on current config**. What it rules in: host-bounce NCCL is correct and ~8.6 GB/s-class at 256 MB (healthy, matches Gen4 x16 + RAM staging expectations). What it rules out: lifting `NCCL_P2P_DISABLE` or enabling vLLM custom all-reduce **until P2P data integrity passes**.
+
+**Lesson:** a spec-level upgrade (new chipset, P2P "OK" at driver level, same-NUMA) does not move a *data-path* defect — only the integrity probe decides, and it decided "no."
+
+**Next (ranked):** (1) **`iommu=pt`** — the one lever KNOWLEDGE §1 lists as untried on *both* boards (IOMMU is Translated now; kernel param + reboot; local serve is off and the user is on a remote model, so a reboot is safe — user decision, needs root). Re-run the bench after. (2) If P2P stays broken: proceed to the non-comm levers for GLM — **MTP spec decode first** (`SPEC_CONFIG num_speculative_tokens=2`, expect ~2.5–3× on a comm-bound box per the Qwen evidence), then context/seqs, then EP. (3) GLM image rebuild is in flight (CPU-only; `--check` will confirm when the background build watcher completes). Evidence: `/var/tmp/nccl-bench/`.
+
+### R-037
+**2026-10-06 04:00–06:30 UTC — GLM-5.3-Flash-NVFP4 · new-board validation + prep session — no GPU stage run; `--check` re-run FAILED at image check**
+*(opencode session; user directive: validate as much as possible **without load** — the serving model powering the session holds both GPUs.)*
+
+| | |
+|---|---|
+| **Host preflight (live, P1)** | boot 04:07 UTC; kernel 7.0.0-38; driver 595.91.07 module=package. RAM 898 GiB **1 NUMA node** (112 CPUs), 604 GiB avail. `topo -m`: GPU↔GPU **NODE**, both NUMA-affinity 0; sysfs `numa_node=-1` (probe path in launcher handles it — CUMEM guard correctly stays default). `topo -p2p`: **r OK / w OK / wr OK / n NS**. PCIe current 16 GT/s ×16, capable 32 (idle downclock — unmeasured under load). IOMMU: 75 groups, `Default domain type: Translated`, no `iommu=` cmdline. GPU power limits back to 300 W defaults. |
+| **CECC (P5 windowed)** | still active this boot: kernel `Machine check events logged` lines continuous 04:24→06:12; `ecc-per-window.sh` day window ≈1760 CE (channel#1/B dominant 1452), 0 UE; `ras-mc-ctl` MCE records 2045 today. **Not** "solved" — rate vs previous boots not yet cleanly compared (ce-mon monitor was not running this boot). edac-watch + powertrip-capture verified writing (P4). |
+| **Model** | `nvidia/GLM-5.3-Flash-NVFP4`: 204,543,782,150 B, 33 shards — exact match to R-013. Survived the reinstall intact. |
+| **`--check`** | **FAILED — `image pensive/glm53-flash:nope-sm120-617d0cc missing`.** Lost with the docker reinstall; R-032 rebuilt only qwen38 + powertrip images. (KT image `pensive/glm53-kt:latest` likewise gone — separate rebuild, needs only official wheels, see `recipe/Dockerfile.glm53-kt`.) |
+| **Rebuild prep** | base `vllm/vllm-openai:glm53-flash` manifest **AVAILABLE** on Docker Hub. github.com egress broken today (DNS gives a non-GitHub IP for `github.com`; direct-to-real-IP TCP also fails; Docker Hub/CDNs fine). Vendor tree re-fetched **via jsDelivr** at the pinned commit `617d0ccc…`: 46/46 files (7 "failures" were 0-byte `__init__.py` stubs, created) → `~/Workspace/vendor/glm53-flash-vllm-gb10-617d0cc/` + `PROVENANCE.txt`. `kernel/setup.py` carries the expected `GLM53_ARCHS` logic. |
+| **Prep (no GPU)** | 1. Launcher `serve-glm-53-flash-nvfp4.sh`: `NCCL_P2P_DISABLE` (default 1 = proven) and `CUSTOM_ALL_REDUCE` (default 0 = keep `--disable-custom-all-reduce`) are now env knobs, documented with the A/B ordering; `bash -n` clean. 2. New `recipe/nccl-comm-bench.sh`: refuses while a serve holds VRAM; **Stage A = the 2026-09-24 integrity gate (`verify.py`)**, aborting the p2p-on case on CORRUPT; Stage B = NCCL all-reduce bench 1→256 MB, P2P off vs on, `NCCL_DEBUG=INFO` transport readback, **and per-size all-reduce result verification** — because on this box's old board every P2P layer reported success while the payload was zeros. 3. Recipe §0 re-baseline note + §4 "Stage 3-NB" plan. |
+
+**Changed vs last attempt (P2):** nothing was launched on the GPU; the session's single environmental variable of record is the new motherboard itself.
+
+**Read:** driver-level P2P OK + same-NUMA NODE topology means the old inputs to R-000c ("cross-NUMA, P2P/CUMEM channels never complete") **no longer hold** — but the decisive 2026-09-24 fact was that driver-level OK coexisted with silent data loss on the old board. So the new board must re-pass the *data-integrity* probe before anything trusts P2P; the bench now encodes that gate. On the recipe side, if P2P measures fast **and** correct, the ~20–25 ms/token host-bounce comm floor over the TP2 path (catalog bottleneck study) is attackable for the first time, which re-prices every Stage-3 lever (MTP, graphs, custom all-reduce).
+
+**Lesson:** a hardware swap does not retire a *correctness* guard — it re-opens the measurement. The guard's replacement is a passing integrity test, not a spec sheet or a driver status flag.
+
+**Next:** (1) ~~rebuild the derived image~~ — **user go given 2026-10-06 06:45, build launched in
+background** (log `/var/tmp/glm53-image-rebuild-20261006.log`; verify with `--check` when done);
+(2) when the user frees the GPUs: `recipe/nccl-comm-bench.sh both` (user's chosen first GPU step;
+root-gated items explicitly deferred — power cap NOT applied, bench is light); (3) then recipe §4
+Stage-3-NB steps 2–4, one variable each. Host proposals (not actions): `iommu=pt` if measured P2P
+bw disappoints; power-cap policy for the new board; restart the ce-mon monitor.
+
+### R-036
+**2026-10-06 — Qwen3.8-Flash-Next-FP8 · Stage 2 `--serve` re-verification, boot 2 (fans in) — PASSED**
+*(opencode session; serve config identical to R-034 — this attempt is the fan/thermal experiment's control run, not a tuning attempt.)*
+
+| | |
+|---|---|
+| **Environment** | Host rebooted 2026-10-06 00:51 (user); **RAM fans installed** (user's thermal CECC test). Serve launched 01:03:21, `restart=no` (P8). Recipe C flags verified in container args: TP2, PP1, ctx 262144, seqs 1, gpu-mem-util 0.95, disable-custom-all-reduce, max-parallel-loading-workers 1, cpu-offload-gb 8, MTP/4, parsers qwen3/qwen3_xml. |
+| **Load** | READY ~01:25 (poller iter 58, t=1160 s) — matches R-034's ~24 min. Host uptime unchanged (00:51 boot), no reset, no OOM; GPUs ~69 GB each post-load idle. |
+| **Verification (P6)** | 2× warmup discarded (6.8 s / 3.3 s, lazy compile). Then 17×23 → `391` (stop); Paris river → `Seine` (stop). 3× 256-tok steady-state: 20.6 / 20.6 / 20.6 tok/s — identical to R-034. |
+| **CECC this boot** | 56 CE / **0 UE** by 02:11, all on kernel channel 3 (IPID 0x0000009600350f00): rank11=55 (csrow1ch3) + rank3=1 (csrow0ch3) = both 64 GB halves of the UMC3 DIMM. Timeline: 1 @ 00:51, 1 @ 00:56, burst 01:25–01:28 (17 in 01:26 — load-completion/graph-capture window), then ~1/min even at idle (load ~1, GPUs 10–16 W). CPU Tctl 44.5–54.8 °C — fans effective; DIMM temps not visible without root. |
+| **Caveat** | 250 W power cap still not applied (needs root). |
+
+**Changed vs last attempt (P2):** no serve-config change at all — the moved variable is the environment (fan-cooled RAM, fresh boot).
+
+**Lesson:** identical Recipe C config ~24 h apart across a reboot: 20.6 tok/s again — the recipe is stable across boots; the thermal experiment shows up in the CECC data, not in serving perf.
+
+**Next:** post-fan CE-rate comparison vs. boot 1 over several hours (monitor running) · the channel-decode update below closes R-035's open items · swap-test design for the DIMM-vs-UMC question (PROJECT-TODOS B6).
+
+### R-035
+**2026-10-05 → 10-06 — CECC forensics (no serve change) — facts established; root cause open**
+*(opencode session; user directive: facts + cited research only, no narrative; long-term monitoring requested.)*
+
+| | |
+|---|---|
+| **Scope** | Decode all 991 corrected-ECC (CECC) events from boot 2026-10-04 23:04 (kernel 7.0.0-38-generic) and establish which hardware element reports them. |
+| **MCA decode [cited: rasdaemon `mce-amd-smca.c` + kernel `arch/x86/kernel/cpu/mce/amd.c`, fetched to `/var/tmp/cecc/`]** | All 991 events: IPID mcatype_hwid = **0x00000096 = SMCA_UMC (Unified Memory Controller)**; XEC = 0 → **"DRAM ECC error"**; all corrected (CE), **0 uncorrected**. Banks: MC18 ×989, MC17 ×2. Three distinct IPIDs (instance_ids 0x05/0x15/0x35·…0f00); PPIN 0x02620a25553bc007 (single package). |
+| **EDAC topology [measured + kernel source `amd64_edac.c` case 0x19 model 0x00–0x0f]** | `F19h_M01h`, **8 UMCs** (max_mcs=8 for 7663), UMC2 all chip-selects 0 MB = **7 of 8 DIMM slots populated** (matches user). Each populated UMC: 2×65536 MB chip-selects = one dual-rank 128 GiB DIMM. |
+| **CE concentration [measured]** | (csrow,channel): (0,1)=533, (1,1)=416, (1,3)=38, (0,3)=2, (1,0)=2. sysfs ranks: rank1=536, rank9=416, rank11=38, rank3=2, rank8=2 (sum = ce_count exactly). Mapping verified arithmetically on two independent boots: **rank = 8×csrow + channel** (rank11↔(1,3) both boots). |
+| **Timeline [measured]** | 1 CE 23:53 (50 min post-boot, idle) → 2 at 03:01 (load start) → bursts 03:24–03:45 (peaks 35–52/min) and 04:25–04:36 (peaks 24–45/min) → 1–7/min between bursts. CEs **continue while the GPU is idle** (scrub + background), i.e. not purely demand-triggered. |
+| **User-reported facts** | All DIMMs passed extended memtest86+ with no errors. **Fans installed on the RAM 2026-10-06 before reboot** (thermal hypothesis being tested). |
+| **This boot (2026-10-06 00:51, fans in)** | 1 CE by 00:56:55 — same (1,3)/rank11 location as the 38-CE cluster last night. Too early to call a trend; monitor v2 running (`/var/tmp/cecc/ce-mon.csv`, 30 s cadence, CE/rank counts + loadavg + RAM + **CPU Tctl as heat proxy** + GPU power/util; new-MCE context snapshots in `new-mce.log`). |
+
+**What this rules in / out (facts only):** the errors are ECC-corrected DRAM errors reported by the CPU's memory controllers (UMC lives in the CPU die — so "UMC error" is architecturally a CPU-side *report* of a DRAM bit flip, not proof of either). Concentration on a small set of fixed (csrow,channel) locations across reboots argues against pure random soft-error background; a single-location failure would argue for one DIMM. Both are currently compatible with the data; the fan test + long-term rate tracking is the discriminator.
+
+**Open items (need root / interactive):** `sudo dmidecode -t memory` (slot↔DIMM model/serial map) · `sudo ipmitool sdr` (DIMM temperatures — hwmon exposes only k10temp Tctl ~47 °C, no DIMM sensors) · `sudo rasdaemon` or mcelog for full MCA register dumps (kernel journal only exposes STATUS/IPID/PPIN/syndrome) · confirm what (19:1:1) in the kernel MCE print means in 7.0 (`mce/core.c` print format not yet traced).
+
+**Next:** (1) this boot's serve re-verified (R-036) with the fan/thermal variable in play; (2) compare post-fan CE rate vs. last night's 1–52/min baseline over several hours; (3) root-gated items above.
+
+**Update 2026-10-06 02:20 — open items closed by decode (what changed):**
+
+- **instance→UMC decode — CLOSED [cited: kernel `amd64_edac.c`, `umc_get_err_info()`]:** `channel = (m->ipid & 0xFFFFFFFF) >> 20` (from the hardware IPID) and `csrow = m->synd & 0x7` (chip-select from MCA_SYND). So: IPID 0x…050f00 → channel 0; 0x…150f00 → channel 1; 0x…350f00 → channel 3. Sysfs "rank" dirs are (chip-select × 8 channel): rank1+rank9 = the two 64 GB halves of the **UMC1 DIMM**; rank3+rank11 = both halves of the **UMC3 DIMM**.
+- **Per-UMC totals [measured]:** boot 1 (no fans): **UMC1 = 952 CE (96 %)**, UMC3 = 40, UMC0 = 2. Boot 2 (fans in): **UMC3 = 56 (100 %)**, UMC1 = 0, UMC0 = 0. **The dominant UMC moved between boots → not one single bad DIMM.**
+- **Slot map — mostly closed [measured: dmidecode embedded in `powertrip-capture` summary + EDAC boot dump]:** 8 slots `P0 CHANNEL A–H`, all 128 GB DDR4-3200 **8-rank**, **channel D empty**. EDAC: UMC index 2 empty. Both agree on the single empty slot → **UMC2 = P0 CHANNEL D**. Letter↔index mapping is non-monotonic (UMC2↔D breaks an A=0 alignment), so UMC1/UMC3 ↔ letter needs one more anchor (board manual, or a controlled DIMM pull — see B6).
+- **Thermal read [inferred, labelled]:** boot 2 (fans in, Tctl 44–55 °C) ran ~4× lower than boot 1 (56 CE/80 min vs 991 CE/5.5 h, both including load windows), and even at idle a ~1/min background persists → cooling reduced but did not eliminate the rate.
+
+### R-034
+**2026-10-05 — Qwen3.8-Flash-Next-FP8 · Stage 2 `--serve` real weights on reinstalled host — PASSED**
+*(opencode session; one variable vs R-033: LOAD_FORMAT auto → real 173 GB load.)*
+
+| | |
+|---|---|
+| **Outcome** | **PASSED.** READY ~24 min after launch (03:01→03:18 local). Host stayed up (boot 2026-10-04 23:04, uptime 4h14m), no reset, no OOM kill. `/v1/models` 200; container running, exit 0. |
+| **Config** | Recipe C defaults: TP2, ctx 262144, seqs=1, MTP spec/4, CUDA graphs ON, `--cpu-offload-gb 8`, `gpu_mem_util 0.95`, model `/trunk/ai/huggingface/models/Qwen/Qwen3.8-Flash-Next-FP8`. |
+| **Measured** | Coherence probes passed (17×23=391; Paris→Seine; both `finish_reason=stop`). Steady state **20.6 tok/s** (3× 256-tok generations at temp 0, warmup discarded, wall clock; server counters consistent: 53 spec drafts / 160 accepted ≈ 3.0 tok/draft). Within the proven 20–24 tok/s band (R-007/R-021). |
+| **Hardware caveat** | 67 CECC corrected machine-check events since boot; a cluster during the load window (03:01–03:17, CPU0/CPU1, MC17/MC18). All corrected, no UECC, no reset — but per P5 this is the pre-fault signature the capture stack exists to watch. Sustained heavy use on this box should carry telemetry armed (B5) and a 250 W cap (`sudo nvidia-smi -pl 250`, needs root). |
+
+**Changed vs. last attempt (R-033):** real weights only; everything else identical.
+**Next:** (a) `sudo nvidia-smi -pl 250` for the defensive margin before sustained use, (b) decide telemetry path (B5) and re-arm capture before long sessions, (c) benchmark sweep per E1 if numbers are needed beyond the single-point probe above.
+
+### R-033
+**2026-10-05 — Qwen3.8-Flash-Next-FP8 · Stage 1 `--dummy` on post-reinstall host — PASSED**
+*(opencode session; user authorized "dummy first, then real load" per P11.)*
+
+| | |
+|---|---|
+| **Outcome** | **PASSED.** Container `qwen38-flash-fp8-serve` READY ~9 min after start (02:39:22Z → 200 on `:8092/v1/models`). Host stayed up, no reset, no OOM. exit=0, both GPUs ~69 GB / 0 % util at rest. |
+| **Image** | `vllm/vllm-openai:qwen38-flash-next-patched` (R-032), vLLM `0.1.dev20073+g8e685d198` confirmed at runtime. |
+| **Host** | driver 595.91.07 (matched); NUMA single node 898 GB; GPU numa_node=-1 (launcher left `NCCL_CUMEM_HOST_ENABLE` at default — correct, no memory-less node). Power cap 250 W **did NOT apply** (needs root; GPUs stayed at 300 W default) — less fabric margin than the recipe assumes. Telemetry **skipped** (`--no-capture`; TODO B5 pending — capture container was armed by mistake due to the `--start --no-capture` flag-parsing bug, fixed in both launchers, container stopped). |
+| **Changed vs. last attempt** | Host + image only (R-032 artifacts). All launch flags = Recipe C proven defaults. `MODEL` now `/trunk/ai/huggingface/models/Qwen/Qwen3.8-Flash-Next-FP8`. |
+
+**Stages reached (proves):** NCCL TP2 init clean on the new board (no P2P hang recurrence despite topology change) → `FLASH_ATTN` vit attention → **FP8 MoE: DEEPGEMM** (block scales refined [128,128]→[64,64], Triton) → PLE offload worker up (gloo, 1 PleOffloadLayer, dummy weights) → MTP draft model loaded (4 spec tokens) → torch.compile backbone + eagle_head artifacts collected → CUDA graph capture sizes [1,2,4,8] → server serving.
+
+**Expected non-issues (do not chase):** `Unknown env VLLM_QWEN38_PLE_FP8_SCALE` (custom var read via `os.getenv`, not in vLLM's registry — proves patched code is live), `max_parallel_loading_workers ignored` (known, R-014), `SymmMemCommunicator: Device capability 12.0 not supported` (expected sm_120; PYNCCL fallback is the proven path), `Op 'quant_fp8' not present` (dummy weights).
+
+**Lesson:** a clean Stage-1 pass on changed hardware is the single most valuable pre-load signal — it retired the image/driver/topology triple-unknown in one 9-minute run instead of discovering any of it mid-173-GB-load.
+
+**Next:** Stage 2 real load (`bash recipe/serve-qwen38-flash-next-fp8.sh --start --no-capture`, LOAD_FORMAT auto) — the genuinely risky event (fabric burst); 250 W cap unapplied (no root).
+
+### R-032
+**2026-10-05 — Qwen3.8-Flash-Next (both recipes) · image rebuild after OS reinstall + motherboard change**
+*(opencode session; user-directed: "build the image required to run the recipe". No GPU stage, no serve —
+image build + host-state audit only.)*
+
+| | |
+|---|---|
+| **Outcome** | **Both images rebuilt and verified.** `vllm/vllm-openai:qwen38-flash-next-patched` (patched, syntax-checked in-image, marker verified) and `powertrip-capture:local`. Host re-read reveals a changed machine: driver 595.91.07 (was 580.x), NUMA now single node 0 with 898 GB (was NPS4 / ~751 GB), both GPUs `numa_node=-1`, `/buffer` gone, `/trunk` ZFS re-mounted with all model weights intact. |
+| **Changed vs. last attempt** | New explicit builder `recipe/build-qwen38-image.sh` (was: ad-hoc `/tmp/patched-build/` context, lost on reinstall — the exact failure RESUME-NOTE §"Patched image / build" warned about). |
+
+**What was implicit (now explicit in the repo):**
+- The base `vllm/vllm-openai:qwen38-flash-next` is a **public Docker Hub tag** (vllm org, x86_64/cu130, ~8.6 GB) — NOT a local build. Only the `-patched` layer was local.
+- The patch = FP8-PLE-selector fix (vLLM #54765) on `vllm/models/qwen3_8_flash_next/nvidia/ple_layer.py`; context now lives in `recipe/qwen38-image-build/` (repo, not /tmp).
+- **Sept patch re-based:** on the current image, `_get_ple_embedding_quant_method` has a new `is_checkpoint_fp8_serialized` guard + `is_layer_skipped` path and its tail already returns `Qwen3_8FlashNextPLEFp8EmbeddingMethod()` for genuine FP8 configs. The old Sept insertion point (after the `Fp8Config` isinstance guard) produced an IndentationError on this file. New placement: env-gated block **before** the guard — required for the NVFP4 (MIXED_PRECISION, non-Fp8Config) path, and a behavior no-op for pure-FP8 checkpoints (returns the same method the tail returns).
+- **Verified:** in-image vLLM = `0.1.dev20073+g8e685d198` — exact match of the proven Sept reference (the tag points at the same build; P1 satisfied by reading the version back, not trusting the tag name).
+
+**Host-state deltas (post-reinstall, P1 re-verified live):**
+- Driver **595.91.07** (installed package matches loaded module) — `run-powertrip-capture.sh` had hardcoded `libnvidia-*.so.580.173.02` mounts; now derives the version from `nvidia-smi` at launch.
+- **NUMA: single node 0, 898 GB, 112 CPUs** (was NPS4 / 4 nodes / ~751 GB). GPUs report `numa_node=-1`. The memory-less-GPU-node cuMem guard is now a no-op (launcher probes live).
+- **`/buffer` (NVMe) gone; `/trunk` ZFS re-mounted** (2.3 T, 87 % used). All Qwen3.8-Flash-Next weights intact: FP8 173 GB (131/131 shards, index verified), NVFP4, BF16. FP8 launcher `MODEL` default updated from the dead `/buffer/cache/models/...` to `/trunk/ai/huggingface/models/Qwen/Qwen3.8-Flash-Next-FP8`.
+- Old 16.4 T × 2 + 931 G `zfs_member` disks still present but pools not imported (needs root `zpool import`) — not needed for serving; candidate for restoring `/buffer`.
+- **Open:** docker-group access for `praneet` (done via `usermod`; sessions started before it need `sg docker`/re-login). PCIe link gen under load unmeasured on the new board (A4.6's Gen3-cap question may have changed with the motherboard swap).
+
+**Lesson:** an image "built locally" is often two layers: a public base + a thin local patch. After a reinstall, the expensive question ("where did the base come from?") resolves to a Docker Hub lookup in one API call, while the real risk is the **patch drift** — a `str.replace` patch that silently no-ops (or, worse here, corrupts indentation) when upstream file structure changes. Patches into third-party files need a needle-match check that **fails the build** when the context drifts; the old launcher printed "patched" unconditionally.
+
+**Next:** Stage 0/1 of the FP8 recipe (last stable: Recipe C, R-012/R-021, ~20–24 tok/s) — `bash recipe/serve-qwen38-flash-next-fp8.sh --start` (image now self-heals via the builder), then the standing gates (P11: known-risk heavy load on a box whose DIMM history was open until the RMA; telemetry out-dir needs a decision: `/buffer` gone → `OUTDIR_HOST=/trunk/ai/powertrip` or import the 931 G pool).
+
+### R-031
+**2026-10-01 22:21 UTC (container clock) — GLM-5.3-Flash (zai-org FP8) · KTransformers · `serve` — PASSED (root-cause fix + regression)**
+*(opencode session; the one variable vs R-030 is the image: `+libnuma1`. All launch flags
+identical to R-029: CTX=501025, MAX_RUNNING_REQUESTS=4, GPU0.)*
+
+| | |
+|---|---|
+| **Outcome** | **PASSED.** libnuma.so.1 resolves in the new image (3cf104f7ddcb); `--check` now includes the R-030 gate (in-image `ctypes.CDLL("libnuma.so.1")` probe) and passes. Server READY in ~9.5 min (fully warm ARC — `drop_caches` needs root, so ZFS page cache survived; 305 GB load in 573 s vs 27 min on cold). **Regression test: a 3442-token prompt (>2048 → layerwise CPU prefill, the exact R-030 crash path) returned HTTP 200, `finish_reason: stop`, coherent "ACK" in 333 s** (prefill ~325 s ≈ 10.6 tok/s + 16-token decode). Short decode correct (17×23=391). User's OpenWebUI requests returning 200. |
+| **Duration** | ~9.5 min to READY (warm); regression probe 333 s |
+| **Image** | `pensive/glm53-kt:latest` (3cf104f7ddcb) — `+libnuma1` |
+| **Host** | driver 580.178.04; same boot; RAM 416 GiB available; no OOM/MCE |
+| **GPUs** | GPU0 58.4 GiB; GPU1 2 MiB |
+| **Capture** | armed, klog writing; power cap 300 W (no sudo) |
+| **Changed vs. last attempt** | Image + `libnuma1` only (ONE variable, P2). |
+
+**Read:** the layerwise-prefill CPU-expert path (first prompt > `--kt-gpu-prefill-token-threshold`
+2048) now completes end-to-end — NUMA-aware shared-memory CPU-expert buffers create without
+`OSError`. This rules in: the R-030 crash was purely the missing library, not a capacity or
+topology problem (confirmed: /dev/shm 376 GB free, NUMA free 75/155/77/105 GB at crash time, no
+host OOM/MCE). The long-prompt prefill measured ~10.6 tok/s (3442 tokens in ~325 s, first-use
+including lazy compilation — P6: treat as upper bound, not steady state).
+
+**Lesson:** a missing shared library in a lazy-init code path is indistinguishable from a
+"NUMA setup failure" unless you read the full traceback — the generic `RuntimeError` message
+("NUMA setup failed on at least one TP rank") is misleading; the real cause (`OSError:
+libnuma.so.1`) is a few frames above. Always scroll to the root `OSError`/`ImportError`
+before classifying. The P7 gate now in `--check` (in-image `ctypes.CDLL` probe) catches this
+class in 5 s.
+
+**Next:** the user's OpenWebUI is working. Stage-3 tuning levers remain (one per session, P2):
+(1) `--kt-num-gpu-experts` residency for short-prompt workloads, (2) threadpool sweep
+(`--kt-threadpool-count` 2/4/8), (3) `--kt-method MOE_INT8` A/B. The concurrency finding
+(R-028: sublinear, DRAM-bound) already retired seqs>1 as a throughput lever for this
+bandwidth-bound regime.
+
+---
+
+### R-030
+**2026-10-01 17:04→21:59 UTC (container clock) — GLM-5.3-Flash (zai-org FP8) · KTransformers · `serve` (R-029 container, user workload) — CRASH**
+*(opencode session; no config change vs R-029. Trigger: user's "very long prompt" — the first request
+to take the layerwise CPU-prefill path (>2048 tokens vs `--kt-gpu-prefill-token-threshold 2048`)
+on this image. Host stayed up the whole time (no reset, no OOM kill in kernel log).)*
+
+| | |
+|---|---|
+| **Outcome** | **CRASHED (exit 137, OOMKilled=false, host fine) — latent image defect exposed.** ~296 min up: served short/medium prompts at 5.7–5.8 tok/s (incl. the user's first long generation, ~49k KV tokens, 2.4 h decode at 5.74 tok/s). Died at 21:59:49 UTC, 3 s after the user's next (very-long-prompt) request started: `RuntimeError: KT shared-memory NUMA setup failed on at least one TP rank` → root cause in the same traceback: `OSError: libnuma.so.1: cannot open shared object file: No such file or directory`. SIGQUIT → exit 137. |
+| **Duration** | 296 min up (started 17:04:15 UTC, R-029) |
+| **Image** | `pensive/glm53-kt:latest` (1143ecc59751) — **missing `libnuma1`** (Dockerfile never listed it) |
+| **Host** | driver 580.178.04; same boot 2026-09-30 22:33:05; RAM 708 GiB available at crash (no host OOM); no MCE/CE flood; /dev/shm 376 GB, 16 K used (not the cause); NUMA free at crash: 75/155/77/105 GB |
+| **GPUs** | GPU0 50.6 GiB; GPU1 2 MiB |
+| **Capture** | armed, klog writing; power cap 300 W (no sudo) |
+| **Changed vs. last attempt** | No config change — new workload shape: first request over the 2048-token layerwise-prefill threshold on this image. |
+
+**Root cause:** the kt_ep_wrapper's layerwise-prefill path (`apply → _build_full_context →
+initialize_cpu_buffers → _create_cpu_buffers`) creates NUMA-aware shared-memory CPU-expert buffers
+via `ctypes.CDLL("libnuma.so.1")`. That library is not in the image (base CUDA devel image +
+python + ktransformers wheels never pulled it in). The path is **lazy** — it only runs when a
+prefill exceeds `--kt-gpu-prefill-token-threshold` (2048), so 4 h 56 m of short-prompt decode
+(R-027/R-028 benchmarks + user's earlier chats) never touched it. The user's very-long prompt was
+the first trigger; the buffer-creation `OSError` was wrapped into the generic "NUMA setup failed"
+RuntimeError and killed the server.
+
+**Evidence:** `docker logs` traceback (`kt_ep_wrapper.py:636 initialize_cpu_buffers → :1121
+_create_cpu_buffers → :1094 _commit_cpu_buffer_phase` → `RuntimeError`), the bare `OSError:
+libnuma.so.1` two frames above it, and `Dockerfile.glm53-kt` (no `libnuma1` anywhere).
+
+**Read:** the server had been fully healthy; this was a missing-library latent bug, not a capacity
+or hardware problem (host OOM/MCE ruled out; /dev/shm fine; NUMA free memory fine). Rules in:
+layerwise CPU prefill is *the* first-touch path for long prompts on this image. Rules out:
+host fault, /dev/shm sizing, NUMA topology.
+
+**Lesson:** lazy-init code paths hide missing dependencies until the *first* use of that path,
+which for a serving box is the worst possible moment (user-facing crash after hours of silence).
+Cheap gate (P7): a `--check`-stage probe inside the image —
+`python3 -c "import ctypes; ctypes.CDLL('libnuma.so.1')"` — would have caught this in 5 s at intake
+instead of 296 min later. Add it to the launcher's `check_runtime()`.
+
+**Next:** R-031 — image + `libnuma1` (ONE variable), rebuild (cached layers make this fast),
+relaunch with the R-029 config (CTX=501025, seqs=4), verify libnuma resolves in-container, then
+regression-test the crash path itself: a >2048-token prompt must prefill + decode clean.
+
+---
+
+### R-029
+**2026-10-01 17:04–17:25 UTC — GLM-5.3-Flash (zai-org FP8) · KTransformers · Stage 2 `--serve` (full context)**
+*(opencode session; ONE variable vs R-028: `--context-length` 8192 → 501025 (the launcher's `--serve` default; tutorial-validated config). `MAX_RUNNING_REQUESTS=4` carried over from R-028. Incidental launcher fix: added `--init` to the `docker run` (Docker's own recommendation after a zombie PID-1 blocked a prior `rm -f`; inert to serving behaviour).)*
+
+| | |
+|---|---|
+| **Outcome** | **PASSED — Stage 2 READY.** Server up 17:25 (~21 min, warm ZFS cache: 62/62 shards ~64 s, expert init ~15 min, graph capture 187.2 s for bs 1/2/4). `max_model_len` now **501025** (was 8192). The user-reported `400 Bad Request` class is **fixed**: a `max_tokens=9000` request (which 400'd on the 8192-ctx server) now returns 200. Correctness probes pass (arithmetic 17×23=391, `finish: stop`; factual Paris/Seine, `finish: stop`). Container running per user request. |
+| **Duration** | ~21 min launch → READY (warm cache) |
+| **Image** | `pensive/glm53-kt:latest` (1143ecc59751; same as R-027/R-028) |
+| **Host** | driver 580.178.04 matched; RAM 751 GB (334 GiB used at READY); NUMA 125/251/125/247 GB; same boot as R-022…R-028 (2026-09-30 22:33:05) |
+| **GPUs** | GPU0 only: 50.6 GiB (bs 1/2/4 graphs + KV pool, fp8_e4m3, avail mem 24.6 GB at capture); GPU1 idle (2 MiB) |
+| **Capture** | armed, klog writing; power cap 300 W (no sudo) — same caveat as R-027/R-028 |
+| **Changed vs. last attempt** | ONE variable: context length 8192 → 501025. |
+
+**The 400 the user hit (root cause):** the R-028 container ran `--context-length 8192` (Stage-1
+smoke). sglang's OpenAI layer rejects `prompt_tokens + max_tokens > context-length` with
+`400 BadRequest: max_completion_tokens is too large … at most 8192 completion tokens` (and also
+`Requested token count exceeds the model's maximum context length` when the *total* exceeds). The
+user's client was requesting a `max_tokens` beyond 8192 (typical for a client configured for GLM's
+native 1 M context / large max-output). All other common params (model-name variants, temperature,
+`n`, `response_format`, `stop`) probed clean — **the context cap was the only 400 trigger**.
+
+**Verified post-restart:** `max_model_len` = 501025; `max_tokens=9000` + 13-token prompt → **HTTP 200**
+(coherent reply); arithmetic + factual probes → correct, `finish: stop`.
+
+**Caveats (unchanged from R-027/R-028):** FP8 KV scale defaults to 1.0 ("may lead to less accurate
+results" — probes passed); power cap 300 W (no sudo); `drop_caches` needs root (not applied — the
+load ran warm off ZFS ARC).
+
+**Read:** Stage 2 of the ladder is done. The endpoint on `:8093` is now the full-context
+(501025-ctx, max 4 concurrent, bs 1/2/4 graphs) serving path for GLM-5.3-Flash via KTransformers.
+The 400 was a *server-side context cap* hitting a client's large `max_tokens`, not a bug in the
+client or the runtime.
+
+**Lesson:** a smoke-stage `--context-length` is a *request contract*, not just a memory setting —
+any client that requests `max_tokens` above it gets a hard 400. When promoting a smoke server to a
+usable endpoint, raise the context (Stage 2) before pointing other clients at it, or the first
+"real" request 400s.
+
+**Next:** the Stage-3 levers in priority order (one per session): (1) GPU-expert residency for
+short prompts (`KT_NUM_GPU_EXPERTS` + raise `KT_GPU_PREFILL_THRESHOLD` so prefill stays GPU-side);
+(2) threadpool/NUMA sweep (`KT_THREADPOOL` 4→8/16, `KT_CPUINFER` 56→48); (3) A/B MOE_INT8 (AMD BLIS)
+vs the current FP8-AVX2 path. Concurrency is retired as a lever (R-028).
+
+**Addendum (same container, 18:44 UTC):** a second 400 from the user's OpenWebUI client
+(192.168.1.175) *after* the full-ctx restart — the server cap is no longer the cause; the client's
+own model-config context/max-tokens must exceed 501025. Probed and ruled out on this server: model-
+name variants, temperature, `n`, `tools` (list + empty), `stream_options`, `reasoning*` fields,
+content-as-parts, tool-role history — all 200. The 400 set now is: (a) `prompt+max_tokens > 501025`,
+(b) `top_p ∉ (0,1]`, (c) `frequency/presence_penalty ∉ [-2,2]`. **Client-side fix:** set the OWUI
+model's Context Length ≤ 501025 (e.g. 262144) and a sane Max Tokens (e.g. 32768); re-fetch/restart
+OWUI so it drops the stale 8192 cache. If still 400, the OWUI error body (UI "details" or its
+server log) is the next artifact.
+
+---
+
+### R-028
+**2026-10-01 12:14–12:39 (container clock) — GLM-5.3-Flash (zai-org FP8) · KTransformers · `tune` (concurrency sweep)**
+*(opencode session; ONE variable vs R-027: `MAX_RUNNING_REQUESTS` 1→4, so graph capture now
+includes bs 2 and 4. All other flags identical to R-027 (`--smoke`, ctx 8192, GPU0, FP8,
+cpuinfer 56, threadpool 4, mem-fraction 0.65).)*
+
+| | |
+|---|---|
+| **Outcome** | **PASSED — concurrency sweep complete; concurrency is NOT the throughput lever for this regime.** READY ~24.5 min (warm cache). Sweep (256-tok gen, fixed prompt, temp=0, warmup discarded per P6): per-request decode **5.81 → 3.23 → 1.76 tok/s** at N=1/2/4 (≈1/N split); **aggregate decode-phase 5.83 → 6.48 → 7.05 tok/s (+21 % at N=4)**; TTFT 6.6 → 13.0 → 24.7 s. Sublinear aggregate growth + 1/N per-request split = **shared-bandwidth (CPU-DRAM) bottleneck confirmed**, not compute-bound. Container left at `MAX_RUNNING_REQUESTS=4` (strictly ≥ the 1-config: single user gets the bs=1 graph — 5.81 tok/s, 6.6 s TTFT, identical to R-027 — while 2–4 concurrent users batch instead of queue). |
+| **Duration** | ~24.5 min launch → READY (warm cache; 62/62 shards 64 s, graph capture 188.3 s for bs 1/2/4) |
+| **Image** | `pensive/glm53-kt:latest` (same as R-027) |
+| **Host** | driver 580.178.04 matched; RAM 751 GB (steady ~392 GiB); same boot as R-022…R-027 |
+| **GPUs** | GPU0 only: 50.2 GiB; bs 1/2/4 graphs all captured (188.3 s); GPU1 idle |
+| **Capture** | armed, klog writing; power cap still 300 W (no sudo) — same as R-027 |
+| **Changed vs. last attempt** | ONE variable: `MAX_RUNNING_REQUESTS` 1→4 (the Stage-3 concurrency increment). |
+
+**Measurement** (`/tmp/opencode/kt-concurrency.py`; streaming, fixed 200-word prompt, 256 max
+tokens, temp=0; first request at each N discarded as warmup):
+
+| N | wall | per-request decode | aggregate (decode phase) | TTFT |
+|---|---|---|---|---|
+| 1 | 50.5 s | 5.81 tok/s | 5.83 tok/s | 6.6 s |
+| 2 | 92.0 s | 3.23 tok/s each | 6.48 tok/s | 13.0 s |
+| 4 | 169.9 s | 1.76 tok/s each | 7.05 tok/s | 24.7 s |
+
+**Read:** every decode step streams ~8.5 GB of expert weights from host RAM (42 layers × 8 experts
+× 25.2 MB × 1 B FP8) *per token*, and that DRAM stream is shared across concurrent requests — so
+per-request rate splits ~1/N. Batching recovers only launch-amortization + partial expert overlap:
++21 % aggregate at N=4. The decode is **bandwidth-bound, not compute-bound**; concurrency cannot
+move the ceiling. The remaining levers are structural: (1) short-prompt GPU-expert residency
+(`KT_NUM_GPU_EXPERTS`, recall the layerwise-prefill threshold-2048 normalization caveat), (2)
+context length (KV is cheap at DSA/MLA fp8), (3) faster DRAM (AVX-512/AMX or DDR5 would raise the
+bandwidth ceiling itself — hardware, not config).
+
+**Lesson:** for a CPU-experts MoE on a bandwidth-bound box, measure the *aggregate* decode-phase
+rate across a 1→2→4 sweep before believing a "concurrency" improvement — a flat aggregate with a
+1/N per-request split is the fingerprint of a shared DRAM stream, and it retires concurrency as a
+lever in one test instead of a week of flag roulette.
+
+**Next:** Stage-3 lever #1 — `KT_NUM_GPU_EXPERTS` with a short-prompt config (raise
+`KT_GPU_PREFILL_THRESHOLD` or keep prompts ≤ 2048 so prefill stays GPU-side and resident experts
+pay off); or context 8192→32768 if the target workload is long-context.
+
+---
+
+### R-027
+**2026-10-01 11:04–11:31 UTC — GLM-5.3-Flash (zai-org FP8) · KTransformers · `--smoke` (devel base image)**
+*(opencode session; ONE variable vs R-026: base image → `nvidia/cuda:13.0.0-devel-ubuntu24.04`
+(nvcc 13.0.48 verified present before launch). All launch flags identical to R-026.)*
+
+| | |
+|---|---|
+| **Outcome** | **PASSED — first READY + coherent output of the KT path.** Server up 11:31 UTC (~27 min after launch; warm ZFS cache: 62/62 shards ~12 s, 42/42 expert inits, graph capture 179.8 s). Correctness probes passed (arithmetic 17×23=391 with correct reasoning; factual Paris/Seine in one line). **Steady-state 5.81 tok/s** (client-side, 256-token generation ×3, warmup discarded per P6; server-log cross-check 5.76–5.80 tok/s). **2.4× the vLLM baseline (2.4–2.5 tok/s, R-020)**. Container left running per user request ("keep the container running and measure it"). |
+| **Duration** | ~27 min launch → READY (warm cache); 179.8 s graph capture; container still running at write time |
+| **Image** | `pensive/glm53-kt:latest` (1143ecc59751; `nvidia/cuda:13.0.0-devel-ubuntu24.04` + `build-essential` + `python3-dev`) |
+| **Host** | driver 580.178.04 matched; RAM 751 GB (peak ~448 GiB used during decode); NUMA 125/251/125/247 GB; same boot as R-022…R-026 (2026-09-30 22:33:05) |
+| **GPUs** | GPU0 only, by design (TP1): 50.1 GiB (attention+dense+shared+embeds+KV+graphs, within mem-fraction 0.65). GPU1 idle (2 MiB) |
+| **Capture** | armed, klog writing; **power cap 250 W NOT applied** (no passwordless sudo in session; read-back shows 300 W default — P4/P11: gate not passed, recorded honestly; host ran stable at 300 W) |
+| **Changed vs. last attempt** | ONE variable: base image `-base` → `-devel` (nvcc present — exactly R-026's "Next"). |
+
+**Stages reached, in order (all passed):** backend select (`blackwell_fp8`, trtllm NSA dispatcher on
+SM120) → 62/62 shards (warm) → all 42 `AVX2_FP8_MOE_TP` expert inits → KV + kpool (fp8_e4m3,
+page 64) → triton C-helper compile **OK** (R-025's death retired) → sgl_kernel nvcc JIT **OK**
+(R-026's death retired; compile targets `arch=compute_120a, code=sm_120a`) → CUDA-graph capture
+bs=1 (179.8 s) → warmup prefill → serving.
+
+**Signature**
+```
+[2026-10-01 11:27:58] Capture cuda graph begin. … avail mem=24.57 GB
+[2026-10-01 11:27:58] Capture cuda graph bs [1]
+[2026-10-01 11:30:58] Capture cuda graph end. Time elapsed: 179.78 s. mem usage=0.13 GB
+[2026-10-01 11:31:01] INFO:     Application startup complete.
+[2026-10-01 11:41:09] Decode batch, #running-req: 1, #token: 128, … gen throughput (token/s): 5.76, cuda graph: True
+```
+
+**Caveats**
+- Log: `Using FP8 KV cache but no scaling factors provided. Defaulting to scaling factors of 1.0.
+  This may lead to less accurate results!` — both correctness probes passed, so non-fatal; watch if
+  downstream quality degrades.
+- Power cap ran at 300 W (default), not the 250 W defensive gate — no sudo available in session.
+- Only bs=1 graph captured (`--max-running-requests 1`); a concurrency increment will add bs=2/4 capture.
+
+**Read:** every prior death on this path was *toolchain*, not architecture. R-022's two open
+unknowns (AVX2 FP8 CPU-expert path, sm_120 DSA attention) are now confirmed at forward-pass level:
+coherent, correct output at 5.81 tok/s. The three-stage JIT chain (cc → Python.h → nvcc) cost three
+305 GB loads; the image is now complete.
+
+**Lesson:** for any sglang-kt / KTransformers image that JIT-compiles at runtime (triton C-helper +
+sgl_kernel CUDA JIT), the base must be `-devel` (or explicitly `build-essential` + `python3-dev` +
+nvcc). The failures surface **only at graph capture, after the full weight load** — `which cc &&
+which nvcc` at build time is the only cheap gate. → KNOWLEDGE §2.
+
+**Next:** Stage-3 increments (one per session; container running, user may be using it):
+(1) `MAX_RUNNING_REQS=2` — concurrency (bs=2 graph capture); (2) `MAX_MODEL_LEN` 8192 → 32768
+(KV is cheap on DSA/MLA, fp8); (3) layerwise-prefill + `KT_NUM_GPU_EXPERTS` for short prompts
+(recall the threshold-2048 normalization caveat).
+
+---
+
+### R-026
+**2026-10-01 ~10:15 local — GLM-5.3-Flash (zai-org FP8) · KTransformers · `--smoke` rerun #2 (python3-dev fix)**
+*(opencode session; ONE variable vs R-025: image gained `python3-dev` — `/usr/include/python3.12/Python.h` now present, verified `PYTHON_H_OK` + `PY_COMPILE_OK` before launch. All launch flags identical.)*
+
+| | |
+|---|---|
+| **Outcome** | **FAILED at CUDA-graph capture (bs=1) — one stage deeper than R-024/R-025.** The triton C-helper compile (R-025's death) now **passes**; capture then dies in **sgl_kernel's nvcc JIT**: `ninja exited with status 127 … /usr/local/cuda/bin/nvcc: not found`. Container exited, host fine, no OOM, no reset. |
+| **Duration** | 25m02s (exit 0, OOMKilled=false) |
+| **Image** | `pensive/glm53-kt:latest` (rebuild: `nvidia/cuda:13.0.0-base` + build-essential + python3-dev) |
+| **Host** | driver 580.178.04 matched; RAM 751 GB total; NUMA 125/251/125/247 GB; booted 2026-09-30 22:33:05 (same boot as R-022/023/024/025) |
+| **GPUs** | GPU0 only, by design (TP1): ~17 GB during load; GPU1 idle (2 MiB) |
+| **Capture** | armed, klog writing (0 s stale at snapshot); power cap not applied (no sudo — known non-issue) |
+| **Changed vs. last attempt** | ONE variable: image gained `python3-dev` (exactly R-025's "Next"). |
+
+**Stages reached, in order:** backend select (`blackwell_fp8` profile, trtllm NSA dispatcher) →
+62/62 shards (fast — warm ZFS cache) → **all 42 `AVX2_FP8_MOE_TP` expert inits** → KV + kpool
+(fp8_e4m3, page 64) → triton C-helper compile **OK** (R-025's failure retired) → **died in
+CUDA-graph capture**: sgl_kernel JIT of `sgl_kernel_jit_fp8_blockwise_scaled_mm` (FP8 block-wise
+GEMM, GPU-side dense/shared path) invokes `/usr/local/cuda/bin/nvcc` → not present in the `-base`
+image (CUDA *toolkit* ships only in `-devel`).
+
+**Signature**
+```
+Exception: Capture cuda graph failed: ninja exited with status 127
+[1/2] /usr/local/cuda/bin/nvcc … -gencode=arch=compute_120a,code=sm_120a …
+      -c /root/.cache/tvm-ffi/sgl_kernel_jit_fp8_blockwise_scaled_mm_7f4e79626d14ecda/cuda.cu
+/bin/sh: 1: /usr/local/cuda/bin/nvcc: not found
+```
+
+**Read:** R-025's fix confirmed working (triton C-helper compiles cleanly). This run retired
+"triton needs more than cc" and exposed the *next* JIT stage: sgl_kernel's nvcc path. Notably the
+compile line requests `arch=compute_120a, code=sm_120a` — the sm_120 story keeps strengthening
+(the GPU-side FP8 GEMM explicitly targets sm_120a, no fallback arch listed). Both make-or-break
+questions from R-022 (AVX2 FP8 expert path, sm_120 attention) are now answered at init level;
+forward-pass correctness still awaits a READY server. Load+init 25 min (warm cache) vs 48 min cold.
+
+**Lesson:** a "base" CUDA image is missing **both** toolchains the sglang-kt JIT path needs —
+`cc` (triton's C helper) **and** `nvcc` (sgl_kernel's CUDA JIT) — and each missing tool only
+surfaces at graph capture, after the full weight load. Probe `which cc; which nvcc` at image-build
+time for any image that will JIT-compile at runtime.
+
+**Next:** R-027 — base image → `nvidia/cuda:13.0.0-devel-ubuntu24.04` (ONE variable; already on
+disk locally), re-run `--smoke` with identical flags.
+
+---
+
+### R-025
+**2026-10-01 09:30–10:01 local — GLM-5.3-Flash (zai-org FP8) · KTransformers · `--smoke` rerun (build-essential fix)**
+*(opencode session; ONE variable vs R-024: image `pensive/glm53-kt:latest` rebuilt with a separate
+`build-essential` layer (R-024's "Next"). All launch flags identical to R-024.)*
+
+| | |
+|---|---|
+| **Outcome** | **FAILED at CUDA-graph capture (bs=1), one layer deeper than R-024.** Triton's JIT now *finds* a C compiler (gcc 13.3.0) but the compile of its generated `cuda_utils.c` exits 1: the source `#include <Python.h>`s and `/usr/include/python3.12` does not exist — the image has no `python3-dev`. Container exited, host fine, no OOM, no reset. |
+| **Duration** | 30m16s (container 2026-10-01T09:30:47Z → sigquit 10:01:03; exit 0, OOMKilled=false) |
+| **Image** | `pensive/glm53-kt:latest` (rebuild: `nvidia/cuda:13.0.0-base` + `build-essential`; pip layer cached) |
+| **Host** | driver 580.178.04 matched; RAM 751 GB total (peak ~458 GiB during expert init); NUMA 128/258/129/254 GB (all populated); booted 2026-09-30 22:33:05 (same boot as R-022/023/024) |
+| **GPUs** | GPU0 only, by design (TP1): 17 GB during load; GPU1 idle (2 MiB) |
+| **Capture** | armed, klog writing throughout; power cap not applied (no interactive sudo — known non-issue) |
+| **Changed vs. last attempt** | ONE variable: image gained `build-essential` (cc/gcc/make). Exactly R-024's "Next". |
+
+**Stages reached, in order:** backend select (`blackwell_fp8` / trtllm NSA) → 62/62 shards in 12 s
+(warm ZFS cache; `drop_caches` skipped — needs root, launcher warned and continued) → all 42
+`AVX2_FP8_MOE_TP` expert inits (~38 s/layer) → KV + kpool allocated (fp8_e4m3, page 64) → **died in
+CUDA-graph capture bs=1**: triton `driver → CudaUtils → compile_module_from_src(cuda_utils.c)` →
+`CalledProcessError: /usr/bin/gcc … returned non-zero exit status 1` (missing `Python.h`; the
+compile line's `-I/usr/include/python3.12` points at an absent dir).
+
+**Signature**
+```
+File ".../triton/backends/nvidia/driver.py", line 63, in __init__
+    mod = compile_module_from_src(...)
+File ".../triton/runtime/build.py", line 51, in _build
+    subprocess.check_call(cc_cmd, stdout=subprocess.DEVNULL)
+subprocess.CalledProcessError: Command '['/usr/bin/gcc', '/tmp/tmp2x91lus6/cuda_utils.c',
+  '-O3', '-shared', '-fPIC', …, '-I/usr/include/python3.12']' returned non-zero exit status 1.
+```
+
+**Read:** R-024's fix retired the "no compiler" failure and advanced the run exactly one JIT stage
+further — the triton C-helper now compiles *through* the compiler search and dies at the missing
+Python header. Everything upstream (load, 42× AVX2 FP8 expert init, KV/kpool) passed again, so those
+remain retired. What this run rules in: the image is missing exactly one package for the triton path
+(`python3-dev`), and the `-base` image still lacks the CUDA toolkit (`nvcc`), which the next capture
+stage will want — flagged so R-026's failure isn't a surprise. (It wasn't: see R-026.)
+
+**Lesson:** "add the compiler" is not one fix for a JIT-heavy runtime — triton needs a C compiler
+*and* the Python dev headers; sgl_kernel/flashinfer additionally need `nvcc`. On any image that
+JIT-compiles at runtime, probe `which cc; which nvcc; test -f /usr/include/python3.12/Python.h`
+at build time, not after the 40-minute load.
+
+**Next:** image + `python3-dev` (→ R-026). Note: a second, independent failure was found on the same
+run's later capture stage — `nvcc` missing (→ recorded in R-026).
+
+---
+
+### R-024
+**2026-10-01 08:31–09:20 local — GLM-5.3-Flash (zai-org FP8) · KTransformers · Stage 1 `--smoke` (first GPU stage)**
+*(opencode session; user go 08:31 local (P11). Biggest single fabric event on this box to date:
+305 GB ZFS → host RAM. Snapshot via `run-log.sh` at 09:22 while the (exited) container still existed.)*
+
+| | |
+|---|---|
+| **Outcome** | **FAILED at CUDA-graph capture (bs=1)** — `RuntimeError: Failed to find C compiler` (triton JIT, KDA `causal_conv1d_update`). Container exited, host fine, no OOM, no reset. |
+| **Duration** | 48m25s (exit 0, OOMKilled=false) |
+| **Image** | `pensive/glm53-kt:latest` |
+| **Host** | driver 580.178.04 matched; RAM 751 GB total (peak ~458 GiB during expert init); NUMA 128/258/129/254 GB (all populated); booted 2026-09-30 22:33:05 |
+| **GPUs** | GPU0 only, by design (TP1): 17 GB peak; GPU1 idle (2 MiB) — see recipe §0 "Why only GPU0" |
+| **Capture** | armed (re-armed 07:16 this morning, R-023) and writing throughout; power cap not applied (no interactive sudo — known non-issue) |
+| **Changed vs. last attempt** | Stage: `--check` (R-022/R-023, CPU-only) → `--smoke` (real 305 GB load, GPU0, TP1, `KT_METHOD=FP8`). First GPU stage of the KT path. |
+
+**Config** — launcher defaults (`recipe/serve-glm-53-flash-kt.sh --smoke`):
+```
+sglang.launch_server --model-path /model --kt-weight-path /cpu_weights --tp-size 1
+  --context-length 8192 --mem-fraction-static 0.65 --chunked-prefill-size 2048
+  --kt-method FP8 --kt-cpuinfer 56 --kt-threadpool-count 4 --kt-num-gpu-experts 0
+  --kt-gpu-prefill-token-threshold 2048 --max-running-requests 1
+  --cuda-graph-bs 1 2 4 --tool-call-parser glm47 --reasoning-parser glm45
+  (GPU0, port 8093→30000, OMP_NUM_THREADS=56)
+```
+
+**Stages reached, in order:**
+1. Backend select — `Set GLM-5-Next GPU profile=blackwell_fp8, KV cache=fp8_e4m3, KPool
+   cache=fp8_e4m3, NSA dispatcher=trtllm; … graph-safe kernels on SM86/SM89/SM120` `[observed]`
+2. Weights: 62/62 shards in 8m09s (~7.5 s/shard, warm ZFS cache; drop_caches was skipped — needs
+   root, launcher warned and continued)
+3. **CPU-expert init: all 42 sparse layers, `AVX2_FP8_MOE_TP 0..3` pools per NUMA node,
+   `cpp_load_weights` ~51 s/layer (~35 min)** — RAM 380→458 GiB `[observed]`
+4. KV + kpool caches allocated (fp8_e4m3, page 64, DSA)
+5. **Died in CUDA-graph capture bs=1** — triton JIT of `causal_conv1d_update` (KDA conv1d,
+   `linear_attn_backend=triton`, selected 09:20:13 as `decode=triton, prefill=triton`) →
+   `triton.runtime.driver` → `compile_module_from_src` → **no C compiler in the image**
+
+**Signature**
+```
+[2026-10-01 09:20:14] Scheduler hit an exception: … cuda_graph_runner.py:954 capture_one_batch_size
+  File ".../sglang/srt/layers/attention/mamba/causal_conv1d_triton.py", line 1125, in causal_conv1d_update
+  File ".../triton/runtime/build.py", line 31, in _build
+RuntimeError: Failed to find C compiler. Please specify via CC environment variable
+       or set triton.knobs.build.impl.
+Exception: Capture cuda graph failed: Failed to find C compiler. …
+```
+
+**Read:** both of R-022's open smoke questions are now answered at init level:
+(1) **the AVX2 FP8 CPU-expert path works on this Zen 3** — the tutorial's "AVX-512 FP8 CPU expert
+kernel" line was conservative; kt-kernel 0.7.0.post4 created and populated `AVX2_FP8_MOE_TP` pools
+for every sparse layer. (2) **sm_120 attention works at init** — sglang-kt explicitly selected the
+`blackwell_fp8` GLM-5-Next profile with the trtllm NSA dispatcher, which names SM120. What is
+still NOT proven: a forward pass (correctness) and decode throughput. RAM peak 458 GiB — the
+recipe's ~350 GB estimate held with 150 GiB headroom.
+
+**Lesson:** `nvidia/cuda:*-base` images ship **no C compiler**, and sglang-kt's triton path needs
+one at graph-capture time (first JIT compiles a C driver module). Any future sglang-kt/KT image
+needs `build-essential` (triton bundles its own `ptxas`/`cuobjdump` — only `cc` was missing).
+Second: **exit 0 ≠ success** on this path — the scheduler exception propagated but the process
+exited 0, so the container exit code is useless; the HTTP-readiness probe in `--wait` is the real
+gate (it fired correctly here).
+
+**Next:** R-025 — rebuild `pensive/glm53-kt` with `build-essential` (ONE variable: image toolchain),
+re-run `--smoke` with identical flags. Correctness probe (arithmetic + factual + repeat-token)
+remains the gate before any throughput reading.
+
+---
+
+### R-023
+**2026-10-01 07:20 local — GLM-5.3-Flash (zai-org FP8) · KTransformers runtime: re-`--check` (routine re-verification) + preflight + capture re-arm**
+*(opencode session; no variable moved. User asked for the KTransformers pivot to be re-confirmed and the
+recipe re-verified after a fresh morning; ran `--check` again, probed host state, re-armed capture.)*
+
+| | |
+|---|---|
+| **Outcome** | **PASSED — routine re-check. All standing gates green; ready for `--smoke`, awaiting user go/no-go (P11). No GPU stage attempted.** |
+| **Changed vs. last attempt** | **Nothing.** Read-only verification of the R-022 path. |
+| **Host** | driver 580.178.04 matched (module + package); RAM 751 GB total / 794 GB avail (free 724); NUMA 128/258/129/254 GB (all populated); booted 2026-09-30 22:33:05 (same boot as R-022) |
+| **GPUs** | both idle: 0 → 26 MiB, 1 → 2 MiB; power limit 300 W (no cap applied — known non-issue) |
+| **Capture** | **was NOT running** (klog 5.9 days stale, last write 2026-09-25) → re-armed via `run-powertrip-capture.sh start`; new klog `20261001-071605` writing (age=1s). edac-ce-watch already running. |
+
+**`--check` (CPU-only, inside `pensive/glm53-kt:latest`):** kt-kernel 0.7.0.post4 **cpu-variant =
+avx2** (EPYC 7663 Zen 3 — no AVX-512, no AMX) · sglang-kt 0.7.0.post4 · `glm5_next*.py` model files
+present (base/dsa/moe/norm) · `config.json` parses (`model_type: glm5_next`,
+`Glm5NextForConditionalGeneration`) · RAM 794 GB ≥ 350 GB required · model 62/62 shards (305 GB).
+
+**Docs synced this session (no runtime change):** (a) verified the user-provided
+`1teenarp/ktransformers` fork's GLM-5.3-Flash tutorial is **content-identical** to kvcache-ai main
+(same 109 lines / 3.78 KB, same flags/numbers) — provenance cites kvcache-ai upstream; (b) recorded
+the tutorial §4 fact that **Layerwise Prefill normalizes `--kt-num-gpu-experts` to 0**, reshaping
+recipe Stage-3 lever 1 (GPU-resident experts only pay off for prompts ≤ the 2048 prefill threshold).
+Both recorded in `KNOWLEDGE.md` §2 and the recipe §0/§4.
+
+**Read:** re-confirms R-022's Stage-0 findings on an unchanged boot. Retires nothing new — the two
+open `--smoke` questions remain: (1) does the **avx2** kt-kernel variant ship the **FP8** CPU-expert
+path on Zen 3, and (2) does sglang-kt's DSA/KDA attention work on **sm_120**. Capture liveness is now
+verified-fresh (P4) rather than assumed.
+
+**Lesson:** "capture running" from a prior session does not survive a reboot — the powertrip-capture
+container is `restart: no` by design (P8), so it is down after every boot. Re-arm and **check the
+klog mtime**, not just the container's prior state, before any heavy load (P4: liveness ≠ working;
+here the container simply wasn't running at all).
+
+**Next:** Stage 1 `--smoke` — `bash recipe/serve-glm-53-flash-kt.sh --smoke` (real 305 GB ZFS load →
+RAM, ctx 8192, GPU0, `KT_METHOD=FP8`, `OMP_NUM_THREADS=56`). **Needs user go/no-go** (P11: biggest
+single fabric event on this box). Gate before trusting throughput: correctness probe (arithmetic +
+factual + repeat-token). On AVX2-FP8 failure: fall back per recipe §4 (MOE_INT8 source build is
+P12-clean; LLAMAFILE/GGUF is P12-flagged, needs explicit OK).
+
+---
+
+### R-022
+**2026-09-30 22:50 local — GLM-5.3-Flash (zai-org FP8) · KTransformers runtime: image build + Stage 0 `--check`**
+*(opencode session; user-directed pivot to KTransformers per kvcache-ai's GLM-5.3-Flash tutorial.
+CPU-only work + one GPU probe; no model loaded, no serve started, no GPU held.)*
+
+| | |
+|---|---|
+| **Outcome** | **Image built + Stage 0 `--check` PASSED.** No GPU stage attempted. |
+| **Changed vs. last attempt** | Not an increment of an existing recipe — a **new parallel runtime path** for the same model (zai-org GLM-5.3-Flash, 305 GB / 62 shards): vLLM + ported NoPE kernel (R-016–R-020, measured 2.4–2.5 tok/s, comm-bound) → **KTransformers CPU-experts** (experts execute on CPU, attention/dense/shared on GPU, TP1 → zero all-reduces). One variable moved: runtime. |
+| **Host** | driver 580.178.04 matched (module+package); RAM 751 GiB total / 794 GiB avail; NUMA 125/251/125/247 GB (all populated); booted 2026-09-30 22:33:05 |
+| **Build** | `docker build -f recipe/Dockerfile.glm53-kt -t pensive/glm53-kt:latest` → 16.2 GB: `nvidia/cuda:13.0.0-base-ubuntu24.04` + python venv + `ktransformers[sglang]==0.7.0.post4` (kt-kernel 0.7.0.post4, sglang-kt 0.7.0.post4, transformers 5.6.0.post5, torch 2.9.1+cu128, sgl_kernel 0.3.21, flashinfer 0.6.3). Build-time import check passed: `kt-kernel 0.7.0.post4 variant: avx2`, `sglang 0.0.0.dev0` (sglang-kt fork). |
+| **Probe** | GPU container (no model): `torch.cuda` True, cc (12, 0), `sgl_kernel` loads OK (0.3.21), flashinfer 0.6.3. `sgl_kernel`'s payload cache ships `sm90` + `sm100` variants only — **sm_120 load-verified live** (it resolved and imported), but that's load, not use. |
+
+**`--check` results (all inside the image, CPU-only):** kt-kernel cpu-variant = **avx2** (EPYC 7663 is
+Zen 3 — **no AVX-512, no AMX**, live-probed via /proc/cpuinfo) · sglang-kt 0.7.0.post4 ·
+`sglang/srt/models/glm5_next*.py` present (4 files: base, dsa, moe, norm) · `config.json` parses
+(`model_type: glm5_next`, `architectures: [Glm5NextForConditionalGeneration]`) · RAM 794 GB ≥ 350 GB
+required · model dir 62/62 shards.
+
+**Two corrections made during this attempt (recorded per P9):**
+1. `transformers.AutoConfig.from_pretrained` **cannot** load this checkpoint — plain transformers
+   5.6.0.post5 has no `glm5_next` model_type and the config has no `auto_map`. The architecture is
+   registered **in sglang-kt itself**, so `--check` asserts on sglang-kt's model files + config.json
+   instead. (This cost one failed check before being caught.)
+2. Full `from sglang.srt.models.glm5_next import …` pulls a deep chain ending in `sgl_kernel`
+   (`eplb → forward_batch_info → moe_runner → deep_gemm → sgl_kernel`), which **cannot import in a
+   no-GPU container** (no `libcuda.so.1`; payload variants are sm90/sm100 only). Deferred to
+   `--smoke` with a GPU — the load probe above shows `sgl_kernel` *does* import on sm_120.
+
+**Read:** reached Stage 0 (image + runtime + model presence). Retires: image-build risk, CPU-variant
+mismatch risk (avx2 auto-selected as expected), model-availability risk. Proves **nothing** about
+GPU execution. The two live open questions for Stage 1: (a) does the **avx2** kt-kernel variant
+actually ship the **FP8** CPU-expert path (GLM-5.3 tutorial says "AVX-512 FP8 CPU expert kernel";
+AVX2-Tutorial lists FP8 among supported methods — docs disagree, runtime will decide at load time);
+(b) does sglang-kt's DSA/KDA attention path work on **sm_120** (tutorial claims SM120; the generic
+kt-kernel CUDA matrix lists only SM80–90).
+
+**Lesson:** on a new runtime, the two make-or-break questions (CPU ISA variant + GPU arch support)
+each resolve in under a minute with a throwaway container probe (`kt_kernel.__cpu_variant__`,
+`torch.cuda.get_device_capability`, `import sgl_kernel`) — do those **before** writing a recipe's
+risk section, and before committing to a 305 GB load. A "native support" claim in a model-specific
+tutorial outranks the generic matrix, but still needs a live load probe to retire it.
+
+**P12 note:** user-directed exception (2026-09-30) — the runtime is third-party
+(kvcache-ai/KTransformers, Apache-2.0) but installed from **official PyPI wheels into our own image**
+(`recipe/Dockerfile.glm53-kt`); default weights are vendor-published zai-org FP8 (no conversion, no
+third-party quant). Fallbacks: `KT_METHOD=MOE_INT8` (AMD-BLIS source build, P12-clean — vendor
+weights, KT's own converter) or `KT_METHOD=LLAMAFILE` + unsloth GGUF (**third-party quant — needs
+explicit user OK**). Provenance recorded in `recipe/GLM-53-FLASH-KT-RECIPE.md` §0 and
+`KNOWLEDGE.md` §2.
+
+**Next:** Stage 1 `--smoke` (real 305 GB load, ctx 8192, GPU0, all standing gates: capture+CE watch,
+power-cap readback, exclusivity, drop_caches) — **needs user go/no-go** (P11; biggest fabric event on
+this box to date). Correctness probe (arithmetic + factual + repeat-token) is the gate before any
+throughput reading — this family's saga began with silent garbage, not crashes. On AVX2-FP8
+failure: fall back per §4 of the KT recipe.
+
+---
+
+### R-021
+**2026-09-25 — Qwen/Qwen3.8-Flash-Next-FP8 · stage `tune` (resource-usage inspection, no variable changed)**
+*(Claude Code session, written 2026-09-25 00:59 local. Read-only: the serve was already running —
+started by another session ~00:39 — and a client request was generating throughout. Nothing was
+started, stopped, or reconfigured. Evidence: `mpstat`, `mpstat -P ALL`, `ps -eLo psr`, vLLM
+`/metrics`, `nvidia-smi`, `docker exec` env read.)*
+
+| | |
+|---|---|
+| **Outcome** | **No change made — question answered in the negative.** User asked whether *CPU parallelism* could be raised to improve token generation. It cannot: the CPU is not the constraint and no CPU-side cap exists to lift. |
+| **Duration** | inspection only; serve still running (exit 0, OOMKilled=false) |
+| **Image** | `vllm/vllm-openai:qwen38-flash-next-patched` |
+| **Host** | driver 580.178.04 matched; RAM 751 GB total, 659 GB avail; NUMA 125/251/125/247 GB; booted 2026-09-24 19:11:56; repo 6d87191 |
+| **Changed vs. last attempt** | **Nothing.** Deliberately read-only (P2 not applicable — no variable moved). |
+
+**Config** (as found, unmodified)
+```
+serve /model --tensor-parallel-size 2 --pipeline-parallel-size 1 --max-model-len 262144
+--max-num-seqs 1 --gpu-memory-utilization 0.95 --disable-custom-all-reduce
+--max-parallel-loading-workers 1 --cpu-offload-gb 8
+--speculative-config {"method":"mtp","num_speculative_tokens":4}
+env: NCCL_P2P_DISABLE=1 VLLM_PLE_CPU_OFFLOAD=1 VLLM_QWEN38_PLE_FP8_SCALE=1
+```
+
+**Measured** (30.03 s window, live request in flight, warmup not applicable — steady state)
+
+| Metric | Value |
+|---|---|
+| Generation rate | **24.3 tok/s** (730 tokens / 30.03 s, from `generation_tokens_total`) |
+| CPU, aggregate | **96.84 % idle** (2.53 us / 0.62 sy) of 112 logical cores |
+| CPU, per-core | **2 cores pegged at 100 %** (cpu14, cpu110); cpu54 62 %, cpu110-adj 38 %; remaining ~108 idle |
+| Pegged threads | `VLLM::Worker_TP0` (pid 255532, TID==PID, core 110) and `VLLM::Worker_TP1` (pid 256422, TID==PID, core 14) — **main threads**, i.e. spin-wait, not compute |
+| GPU | 99–100 % util, **0–12 % memory util**, **111–116 W of 300 W**, SM 2.57–2.60 GHz |
+| Threading | `torch.get_num_threads()=56`, `interop=112`; **no `OMP_NUM_THREADS`/`MKL_NUM_THREADS` set** |
+| Spec decode | 1925 accepted / 821 drafts @ 4 spec tokens → **2.34 of 4 accepted (~59 %)** |
+
+**Read:** Reached and held **steady-state serving** — this is not a stage failure but a
+characterisation of a healthy run. The thread-level data rules **in** the comm-bound diagnosis and
+rules **out** every CPU-side explanation: at 97 % idle with 56 torch threads already available and no
+`OMP` cap, there is no CPU parallelism to add. The two pegged cores are the *symptom* of waiting on
+the host-bounced collective path, not evidence of CPU saturation.
+
+**Lesson:** **Aggregate CPU idle hides the signature — check per-core before concluding "CPU is fine".**
+97 % idle and "2 cores at 100 %" are the same measurement, and only the second one tells you the
+workers are spin-waiting. Generalizes to any comm-bound TP run: the spin shows up as a small number of
+fully-pegged cores equal to the TP degree, each a worker *main* thread, while the box looks idle.
+First thread-level confirmation of the NCCL spin-wait signature previously recorded only as
+GPU-side (99 % util / low mem / half power) in KNOWLEDGE §1.
+
+**Next:** Not a CPU variable. The two real levers, both already tracked and both needing a restart
+window: **`PROJECT-TODOS.md` A4.1** — `--max-num-seqs` is **1**, so every collective is amortized over
+a single sequence (drop `--max-model-len` 262144 → 32–64k, raise concurrency to 2–4; est. 2–4×
+aggregate, **P10 estimate, unmeasured**); then **A4.2** — both workers run with `allowed cpus: 0-111`,
+**entirely unpinned across 4 NUMA nodes**, and Worker_TP1 was observed on node1 while its GPU (GPU1)
+is on node0. Per-process buffer placement was **not** confirmed — `/proc/<pid>/numa_maps` needs root.
+
+**Note:** 24.3 tok/s sits at the top of the 20–24 tok/s FP8 band in KNOWLEDGE §1, so this config is
+performing well *for FP8*; the structural ceiling remains the 8.0 GB/s host-bounced all-reduce path
+(R-021 does not change that picture, it explains where the time goes on the CPU side).
+
+---
+
+### R-020
+**2026-09-24 — nvidia/GLM-5.3-Flash-NVFP4 · stage `--serve` (real weights)**
+*(opencode session; entry written from in-session evidence — vLLM `/metrics`, `nvidia-smi`, docker
+engine-log lines, and the in-conversation coherence probe. Per user directive the full container log
+was not re-mined: it carries earlier failed attempts.)*
+
+| | |
+|---|---|
+| **Outcome** | **PASSED — first end-to-end real-weights serve of this model on pensive.** READY after 2637 s (~44 min) ZFS load; HTTP 200 on :8092; correctness probe returned correct reasoning (worked out "capital of France = Paris" and was counting word counts — coherent, no silent garbage). Steady-state serving verified during the user's long generation. No host reset, no OOM. |
+| **Duration** | 2637 s to READY (~44 min: 190 GiB ZFS load + engine init); still serving at entry time |
+| **Image** | `pensive/glm53-flash:nope-sm120-617d0cc` |
+| **Host** | driver 580.178.04 matched; RAM 751 GB total (~251 GB used / ~499 GB avail during serve); NUMA 125/251/125/247 GB (all populated); booted 2026-09-23 23:16:19 (uninterrupted through the run); no `iommu=pt` |
+| **GPUs** | ~67 GB used per card; ~95–102 W draw; **power cap did not apply** (300 W limit, no interactive sudo — known non-issue, less fabric margin) |
+| **Capture** | armed, klog actively writing |
+| **Changed vs. last attempt** | ONE step: stage `dummy` (R-019) → `serve` (real 190 GiB weights). All flags identical to R-019: `BLOCK_SIZE=256`, `KV_CACHE_DTYPE=bfloat16`, `ENFORCE_EAGER=1`, `SPARSE_MLA=1`, TP2, 32 GB/wkr offload, ctx 8192, seqs 1, MTP off. |
+
+**Config** — identical to R-019 minus `--load-format dummy`:
+```
+serve /model --tensor-parallel-size 2 --quantization modelopt --served-model-name nvidia/GLM-5.3-Flash-NVFP4
+  --cpu-offload-gb 32 --max-model-len 8192 --max-num-seqs 1 --gpu-memory-utilization 0.90
+  --kv-cache-dtype bfloat16 --block-size 256 --disable-custom-all-reduce --max-parallel-loading-workers 1
+  --host 0.0.0.0 --enable-auto-tool-choice --tool-call-parser glm47 --reasoning-parser deepseek_r1
+  --enforce-eager
+```
+
+**Read:** deepest stage yet, and the first real-weights pass: 190 GiB ModelOpt-NVFP4 weights loaded
+from ZFS with no trip/OOM/reset (the load event class that reset this host 5× in the DIMM-fault era
+— R-001a). Ported NoPE sparse-MLA + DSA-indexer path executes on real weights; **output is
+coherent** — the "silent garbage" failure mode (MoE input-scale fault 2) did not materialize,
+consistent with the pre-run audit (36,297 serialized `input_scale` tensors + the base image's
+ModelOpt mapping branch). This retires the last "does it actually work on real weights" question;
+what remains open is performance characterization (below) and the Stage-3 levers.
+
+**Measured steady state** (single long generation in flight; docker-log windows 15:52–15:56 +
+`/metrics` + `nvidia-smi`):
+- **~2.4–2.5 tok/s** sustained; mean inter-token latency ~412 ms (2139 s ÷ 5193 tokens)
+- GPUs: 100 % util / 6 % memory-bandwidth util / ~95–102 W of 300 W / 64–66 °C →
+  **NCCL spin-wait signature = comm-bound**, not compute/memory/thermal-bound
+- KV cache 4.5–5.2 % → not KV-bound; SM 2572–2602 MHz (no throttling); MTP off; eager (no CUDA
+  graphs — ported kernel declares CG `NEVER`)
+- Bottleneck rank: (1) TP2 all-reduce over cross-NUMA host bounce (no NVLink,
+  `NCCL_P2P_DISABLE=1`, no `iommu=pt`) — structural floor; (2) eager decode (per-token kernel
+  launch overhead); (3) no MTP spec decode; (4) 32 GB/wkr offload → per-token H2D expert gather
+  (~4.3 GB/tok stream)
+
+**Lesson:** on the same interconnect this box does 20–24 tok/s on Qwen3.8-Flash-Next-FP8 (graphs +
+MTP + 8 GB/wkr) and 2.4 tok/s here — the gap is config levers (CUDA graphs, MTP, offload depth),
+not a hardware regression. And a pre-run input-scale audit correctly predicted the silent-garbage
+fault would not fire on a fully-serialized checkpoint — audit-then-serve beats probe-after-crash
+for the silent-garbage class.
+
+**Next:** Stage 3, one variable — enable MTP:
+`SPEC_CONFIG='{"method":"mtp","num_speculative_tokens":2}'` (arch has 1 nextn layer; the FP8
+sibling crashed at 4, start at 2; expect ~2.5–3× on a comm-bound box per P-J). After that, a
+`VLLM_TORCH_PROFILER_DIR` round to split one decode round into NCCL-wait vs kernel vs H2D-gather
+(settles levers 1–4 without flag roulette).
+
+---
+
+### R-019
+**2026-09-24 00:58 local — nvidia/GLM-5.3-Flash-NVFP4 · stage `--dummy`**
+*(opencode session; launched per user's "let's push"; snapshot via `run-log.sh` at 00:58 while server still up.)*
+
+| | |
+|---|---|
+| **Outcome** | **Passed — server READY after 1537 s (~25.6 min).** HTTP 200 on :8092; `/v1/models` 200; dummy `/v1/completions` round-trips (gibberish output — expected with `--load-format dummy`). Container still running at snapshot time. |
+| **Duration** | still running (exit n/a, OOMKilled=false); READY 1537 s from launch |
+| **Image** | `pensive/glm53-flash:nope-sm120-617d0cc` |
+| **Host** | driver 580.178.04 matched; RAM 751 GB total, 617 GB avail; NUMA nodes 125/251/125/247 GB; booted 2026-09-23 23:16:19; repo 735d6fa |
+| **GPUs** | 0: 67026 MiB, 300 W; 1: 66302 MiB, 300 W — **power cap did not apply** (no interactive sudo; known non-issue, less margin) |
+| **Capture** | armed, klog actively writing throughout |
+| **Changed vs. last attempt** | ONE variable: `BLOCK_SIZE` 16 → 256 (launcher default; exactly R-018's "Next"). `KV_CACHE_DTYPE=bfloat16`, ported image, `ENFORCE_EAGER=1`, `SPARSE_MLA=1` all unchanged from R-018. |
+
+**Config**
+```
+serve /model --tensor-parallel-size 2 --quantization modelopt --served-model-name nvidia/GLM-5.3-Flash-NVFP4
+  --cpu-offload-gb 32 --max-model-len 8192 --max-num-seqs 1 --gpu-memory-utilization 0.90
+  --kv-cache-dtype bfloat16 --block-size 256 --disable-custom-all-reduce --max-parallel-loading-workers 1
+  --host 0.0.0.0 --enable-auto-tool-choice --tool-call-parser glm47 --reasoning-parser deepseek_r1
+  --load-format dummy --enforce-eager
+```
+
+**Signature**
+```
+(no errors) — benign warnings only: max_parallel_loading_workers ignored (parallel.py:959),
+SymmMemCommunicator sm_120 unsupported (expected). Engine READY; HTTP 200; completion generated.
+```
+
+**Read:** deepest stage of any GLM-5.3 attempt on this box, in order: NCCL init (TP2, PYNCCL) →
+**plugin backend selected** (`glm53_sparse_mla` overriding the `FLASHINFER_MLA_SPARSE_SM120` slot) →
+ModelOpt NVFP4 loader (`FLASHINFER_CUTLASS` MoE backend) → dummy weights loaded (~57 GiB/rank) →
+**KV + kpool caches allocated at block 256** → eager decode warmup → **server up**. This retires
+R-018's DeepGEMM `fp8_fp4_paged_mqa_logits` storage-block assert (block 16 → 2176 via the hybrid
+page-alignment rule → storage 544 ≠ 64): at block 256 (storage 64) the entire NoPE sparse-MLA +
+DSA-indexer forward path executes on sm_120. What this does NOT yet prove: real-weight load and
+output **correctness** (Stage 2 + probe) and decode throughput.
+
+**Lesson:** on hybrid-attention models the KV block size is not just a memory-efficiency knob — it
+feeds `storage_block = block // index_kpool`, which the indexer's logits kernel asserts on, and
+vLLM's hybrid "attention page ≥ mamba page" alignment rule **silently inflates the default**
+(16 → 2176 here). Trace the chain block → storage → kernel assert before trusting any default.
+
+**Next:** Stage 2 — `--serve` real weights (190 GiB ZFS load; §3 gates; note power cap not applied
+without interactive sudo, `drop_caches` needs root). Then a **correctness probe** (arithmetic +
+factual + repeated-token check) before trusting throughput.
+
+---
+
+### R-016
+**2026-09-16 23:10 local — nvidia/GLM-5.3-Flash-NVFP4 · port/build (no GPU touched)**
+*(opencode session; ran alongside the live `qwen38-flash-serve` — CPU-only work throughout.)*
+
+| | |
+|---|---|
+| **Outcome** | **Derived image built + `--check` passed (CPU-only).** No GPU stage attempted (GPUs held by the Qwen serve). |
+| **Changed vs. last attempt** | The serving *image*: stock `:glm53-flash` (no NoPE path, R-014) → `pensive/glm53-flash:nope-sm120-617d0cc` with the ported NoPE sparse-MLA plugin. Everything else unchanged. |
+| **Source** | `Libertai/glm53-flash-vllm-gb10` @ `617d0cc` (Apache-2.0), clean clone at `~/Workspace/vendor/`; Dockerfile `recipe/Dockerfile.glm53-flash-nope-sm120`; kernel built `GLM53_ARCHS=120a` **inside** the base image. |
+| **Host** | unchanged from R-015; powertrip-capture + metrics stack up; serve untouched (re-verified by `docker ps` during the session). |
+
+**Read (what `--check` proves without a GPU):** `Glm5Next*` archs + FlashInfer 0.6.17 + modelopt
+loader intact on the derived image; both plugin entry points discoverable via
+`vllm.general_plugins` (so vLLM's `load_general_plugins()` will arm them in every worker); the
+backend override resolves `FLASHINFER_MLA_SPARSE_SM120` → `glm53_sparse_mla.backend` **only** with
+`VLLM_GLM53_CUDA_SPARSE_MLA=1`, and is inert without it; the AOT `_C*.so` loads with no driver
+present. What it does NOT prove: anything about GPU execution — kernel numerics, eager decode
+speed, offload interaction.
+
+**Corrections made during this port (P9/P10):**
+1. LibertAI's README quickstart still says `VLLM_GLM53_MOE_INPUT_SCALE=1.0`; their *own pinned
+   commit* retracts it (1.0 = 632× the calibrated median → e4m3 block-scale underflow →
+   intermittent repetition). We leave the env unset: our nvidia checkpoint is fully serialised
+   (36,297 inline `input_scale` tensors, sampled nonzero) and the base image's `routed_experts.py`
+   has the ModelOpt-NVFP4 mapping branch that loads them. The "0.0 / `torch.empty`" story is a
+   *weight-only-checkpoint* property, not universal.
+2. Their README's capability table (fp8 KV, `UNIFORM_BATCH` graphs) contradicts the shipped
+   `backend.py` (bf16-only, `NEVER`). Code wins: launcher defaults are `KV_CACHE_DTYPE=bfloat16`
+   (settled by R-017), `ENFORCE_EAGER=1`.
+
+**Incidents during the build (both self-inflicted, both recorded as lessons):**
+- `rm -rf /k` on a bind-mounted clone path inside a probe container deleted the host-side `kernel/`
+  tree (EBUSY protects the mountpoint only). Recovered with `git checkout -- kernel`.
+- First image build failed because the in-image *source tree* shadowed the installed package for
+  any process with that cwd, and the package's dev-JIT import fallback probes for a GPU. Fixed in
+  the Dockerfile (install → delete source → verify from `/`). Also: torch 2.13 `CUDAExtension`
+  metadata step imports the parent package — same failure channel.
+
+**Lesson:** a "BLOCKED on hardware/runtime gap" verdict can expire the day someone publishes an
+Apache-2.0 plugin that overrides the backend-enum slot — audit vendor-fork *plugins* (entry points,
+not images) before retiring a model; P12 forbids their container, not their method.
+
+**Next:** when the GPUs free — `bash recipe/serve-glm-53-flash-nvfp4.sh --dummy`
+(bf16 KV, eager, plugin gated on), then `--serve` with the §3 gates, then a **correctness probe**
+(arithmetic + factual prompts, repeated-token check) before trusting throughput — this whole saga
+began with silent garbage, not crashes.
+
+---
 
 ### R-015
 **2026-09-16 00:27 local — nvidia/GLM-5.3-Flash-NVFP4 · stage `--dummy`**

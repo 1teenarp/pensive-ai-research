@@ -659,7 +659,13 @@ Blackwell `sm_120`, **no NVLink, different root complexes / NUMA nodes** (GPU0�
 **Baked-in software workarounds** (all live in the launchers — this is why P3 exists):
 
 1. `NCCL_P2P_DISABLE=1` — cross-NUMA, no NVLink; default P2P/CUMEM channels hang at `all_reduce`.
+   **(2026-10-23: justification GONE — `iommu=pt` fixed the peer path, R-050; the BIOS change alone
+   was not it, R-049. `serve-qwen38-flash-next-fp8.sh` is retired to `NCCL_P2P_DISABLE=0` with an
+   `iommu=pt` preflight and a dummy+serve A/B proof (R-051/R-052); other launchers still carry the
+   guard — retire each through its own ladder before its next serve.)**
 2. `--disable-custom-all-reduce` — CUSTOM all-reduce CUDA error on sm_120 (falls back to PYNCCL).
+   **(R-053 confirmed 2026-10-23: the error reproduces identically with `iommu=pt` — arch-blocked,
+   NOT the IOMMU/peer fault that R-050 fixed. Keep the flag.)**
 3. `--cap-add SYS_PTRACE --security-opt seccomp=unconfined --security-opt apparmor=unconfined` —
    the PLE-offload `pidfd_getfd` handshake.
 4. `VLLM_QWEN38_PLE_FP8_SCALE=1` + patched `ple_layer.py` image — FP8-PLE selector bug (vLLM #54765).

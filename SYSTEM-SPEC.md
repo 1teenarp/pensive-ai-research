@@ -1,9 +1,122 @@
 # System Specifications — build "pensive"
 
-Date: 2026-09-10; RAM/NUMA and driver state re-verified against live hardware **2026-09-15** (RAM
-unchanged: 751 GiB across 4 nodes, ~543 GiB available). Re-verify with `numactl -H` / `free -h` before
-relying on any figure in §3 — the RAM config has changed twice already this week and may change again
-once the 2 bad DIMMs are RMA'd and replacements reinstalled.
+> **STATUS BANNER (updated 2026-12-03).**
+> - **2026-12-03 (live-verified reconciliation snapshot): full 1.0 TiB RAM is back** — RMA
+>   replacement DIMMs + a new board are installed; all 4 NUMA nodes populated at ~254–258 GiB
+>   (~222 GiB available at probe; `free -h` / `numactl -H` to re-verify). Driver 595.99.02 matched
+>   (`/proc/driver/nvidia/version` = `modinfo nvidia`); `iommu=pt` on the cmdline, peer access
+>   live since R-050. **No pensive serve running** — GPUs held by non-pensive containers
+>   (`inkling-vllm` :8000, `inkling-llamacpp` :8001, ~64 GB each); exclusivity gates will refuse a
+>   start until they stop. Current one-command server: **Recipe B** (`serve-qwen38-27b-fp8.sh`,
+>   port 8096 — R-057/R-058 2026-11-15: 22.6–24 tok/s eager, MTP ~2.8×, native 262k ctx).
+> - **2026-11-14: Recipe A (Qwen3.8-Flash-Next-NVFP4) re-proven with the P2P guard retired —
+>   72–74 tok/s, serving now on port 8090** (R-055/R-056; the Sept 39–55 band was measured on the
+>   pre-repair box — new board, all 8 DIMMs, driver 595, P2P large-msg 3.7× are candidates for the
+>   delta; decode small-msg latency flat, so P2P alone doesn't explain it). The NVFP4 launcher was
+>   modernized to the FP8 sibling's standard: `NCCL_P2P_DISABLE` knob (default 0) + `iommu=pt`
+>   preflight + dummy stage + exclusivity/presence/capture gates. `--max-parallel-loading-workers`
+>   confirmed a silent no-op on this image too (KNOWLEDGE §2). Power cap 300 W (250 needs root).
+> - **2026-10-23: P2P BLOCKER FIXED — `iommu=pt` (R-049/R-050).** A same-day BIOS settings change
+>   alone did nothing (boot 08:26: integrity gate still FAILED, identical silent-zeros signature).
+>   Adding `iommu=pt` to the kernel cmdline + reboot 09:13: peer writes CORRECT both directions
+>   (first time recorded here), NCCL selects `P2P/CUMEM` (legacy `P2P/IPC` also works), busbw@256M
+>   **19.7–19.8 GB/s ≈ 3.7–3.8×** the SHM host-bounce path — but **small-message latency is flat
+>   (~48 µs @8K)**, so decode benefit is unproven until a serve A/B. `NCCL_P2P_DISABLE=1` is now
+>   obsolete as a correctness guard — launchers still carry it; retire via `--dummy` → `--serve`
+>   A/B. `--disable-custom-all-reduce` stays (separate sm_120 issue). klog confirms
+>   `Default domain type: Passthrough (set via kernel command line)`. Which BIOS settings changed:
+>   unrecorded. Evidence: `/var/tmp/nccl-bench/20261023-092011/` + the canonical re-run. Follow-ups
+>   same morning: Stage-1 dummy + Stage-2 serve A/B PASSED with P2P on (R-051/R-052) — **decode
+>   unchanged** (22.7–30.1 vs the 20.6–25.2 band → FP8 decode is kernel-bound, not comm-bound);
+>   TTFT ref ~1.7 s @ 4.4k tok. `CUSTOM_ALL_REDUCE=1` still fails on sm_120 (R-053 — NOT the IOMMU
+>   fault); NCCL LL128/LL probes moved nothing (R-054). Launcher now defaults `NCCL_P2P_DISABLE=0`
+>   with an `iommu=pt` preflight.
+> - **2026-10-18: DeepSeek-V4.1-Flash-NVFP4 — the dummy-OOM mystery is solved: the DUMMY loader
+>   accumulates ~700 GB of staged weights (measured live, R-045/R-046); the real-weights loader
+>   has no such path. Stage 2 REAL serve launched 22:55 local (port 8095), sampler
+>   `/var/tmp/v41-s2-memsample.log`. Host fine; this morning's two reboots benign (`0x00200800`
+>   ACPI power transition / `0xCF9` software — not the fabric). Power caps at 300 W default
+>   (250 W needs root). GLM-5.3 on hold per user.**
+> - **2026-10-16: host has NO IPv4 — cabled port is the IPv6-only one (root cause of "can't ping 8.8.8.8").**
+>   `ping 8.8.8.8` → "Network is unreachable": no IPv4 address, no IPv4 default route in any table.
+>   The LAN cable is in `enp66s0f0np0` (port 3 of the USW-Flex-2.5G-8, 192.168.1.x / Comcast
+>   2600:1700::/32 LAN), which the netplan config gives **IPv6-only** (DHCPv6 + SLAAC
+>   `2600:1700:38d0:5b00::30`; the running networkd has *never* acquired a DHCPv4 lease on it —
+>   only the dracut boot-time network did). The other 10G port `enp66s0f1np1` is the one with the
+>   DHCPv4 config (it held 192.168.1.249) but its link went **down 17:19** (cable moved/lost) and
+>   IPv4 disappeared with it. **IPv6 works end-to-end** (DNS via `2600:1700:38d0:5b00::1`,
+>   `curl -6 https://google.com` → 200) and Tailscale is up (100.72.1.84, direct over IPv6).
+>   **Fix (user/root, no passwordless sudo here):** add `dhcp4: true` to the f0np0 stanza in
+>   `/etc/netplan/00-installer-config.yaml` (0600 — unreadable as `praneet`) + `sudo netplan apply`;
+>   or move the cable to port 1; or a tailnet exit node as stopgap. Restoring IPv4 also revives
+>   the docker-bridge DNS (embedded 8.8.8.8) noted 10-12.
+> - **2026-10-12: egress map (measured) + container DNS broken.** Box is on a Tailscale tailnet
+>   (resolver 100.100.100.100). Reachable: `huggingface.co` (API/small files), `hub.docker.com`,
+>   `pypi.org`, `www.reddit.com`. **Blocked (000): `cas-server.xethub.hf.co` + `cas-bridge.xethub.hf.co`
+>   (Xet — where HF's LFS bytes live for 2026-era repos) + `cdn-lfs.huggingface.co` (legacy LFS) +
+>   `github.com`** (blocks HF weight downloads and `git push`). Consequence: new-repo downloads stall
+>   after the small files (R-042, DeepSeek-V4.1-Flash 0/48 shards); retry loop armed. **Docker bridge
+>   DNS is broken post-reinstall** (embedded DNS → 8.8.8.8, unreachable; host stub 127.0.0.53 is not
+>   forwardable): any egress-needing container must run `--network host`; permanent fix =
+>   `/etc/docker/daemon.json` `{"dns":["100.100.100.100"]}` + daemon restart (user/root — bounces
+>   containers).
+> - **2026-10-12: DeepSeek-V4.1-Flash intake started (R-042).** 510 GB, MIT, 763B params (552B +
+>   196B Engram), 1M ctx. vLLM **v0.31.0-cu129** (official, pulled) registers
+>   `DeepseekV41ForCausalLM` + `DSparkV41DraftModel` natively. Download blocked on egress above;
+>   launcher/recipe ready (`recipe/serve-deepseek-v41-flash.sh`, port 8094). Live re-verify also:
+>   RAM = **751 GiB total / 738 GiB available, single node 0, 112 CPUs** (`free`/`numactl`) — ~145 GiB
+>   below the 7×128 nameplate; DIMM detection unverified (root `dmidecode -t memory` open).
+> - **PCIe load-measured 2026-10-11 (R-041 window): both GPUs hold Gen4 x16 under live load** —
+>   the idle-Gen1 reading was downclocking, not a cap; the old-board Gen3 question is superseded on
+>   the new board. P2P integrity re-baseline (A4.4/A7, `nccl-comm-bench.sh`) remains open.
+> - **2026-10-10 02:20: serving `qwen38-fp8-seqs2-serve` (Recipe C + `MAX_NUM_SEQS 2`, port 8092)** —
+>   A4.0 Step 1 proven (R-041): seqs=2 admits 2 concurrent full-ctx requests but aggregate
+>   throughput is flat (capacity-only; P-J corrected). Single-stream workloads: restart with the
+>   proven `serve-qwen38-flash-next-fp8.sh`. Host also survived an accidental reset at 01:09
+>   (reset-pin 0x00010800, clean 2 h journal + klog, no memory-fault evidence — R-041).
+> - **2026-10-09: driver is now 595.99.02 (was 595.91.07).** An unattended apt upgrade at 06:43 moved
+>   the nvidia userspace + dkms while the loaded kernel module stayed 595.91.07 → host `nvidia-smi`
+>   dead and `nvidia-persistenced` (static unit, no auto-start) down → every new `--gpus` container
+>   failed at OCI create (RUN-LOG R-039). Fixed by user reboot 23:13: driver 595.99.02 matched
+>   (module + userspace), persistenced up, GPUs idle, power caps back at 300 W default. **Open: pin
+>   nvidia packages / scope unattended-upgrades (user decision — this is the third driver-mismatch
+>   episode, after R-011 and the 10-05 reinstall).**
+> - **Reboot 2026-10-06 00:51, fans now on the RAM (user).** CE counter reset at boot; first CE on
+>   this boot hit the *same* (csrow1,channel3)/rank11 location as last night — see R-035. Long-term
+>   CE monitor: `/var/tmp/cecc/ce-mon.csv` (30 s cadence, ranks + loadavg + CPU Tctl + GPU power).
+> - **Hardware changed:** new motherboard; RAM now **~898 GiB on a SINGLE NUMA node** (was NPS4 /
+>   ~751 GiB / 4 nodes). Both GPUs report `numa_node=-1` (no PCIe NUMA affinity on the new board).
+>   **DIMM population confirmed 2026-10-05/06: 7 of 8 slots × 128 GiB dual-rank** (user + EDAC boot
+>   log: 8 UMCs, UMC2 empty). All DIMMs pass extended memtest86+ [user-reported], yet the CPU's UMC
+>   reports sustained corrected-ECC (CECC) DRAM errors concentrated on a few (csrow,channel)
+>   locations — facts + decode in RUN-LOG R-035; root cause OPEN (thermal test running).
+> - **Driver: see top bullet (595.99.02 as of 2026-10-09; was 595.91.07).** All 580.x references below
+>   are stale.
+> - **Storage:** `/trunk` ZFS re-mounted (2.3 T, 87 % used) with all model weights intact.
+>   `/buffer` (NVMe) is **gone**. Three `zfs_member` disks (16.4 T × 2, 931 G) are present but their
+>   pools are not imported (needs root `zpool import`) — see PROJECT-TODOS B5.
+> - **Docker:** reinstalled; `praneet` added to the `docker` group 2026-10-05.
+> - **Images rebuilt 2026-10-05 (R-032/R-033):** `vllm/vllm-openai:qwen38-flash-next-patched`
+>   (public base + re-based PLE patch, builder: `recipe/build-qwen38-image.sh`) and
+>   `powertrip-capture:local` (driver mounts now version-agnostic).
+> - **Known deltas to re-baseline:** PCIe link gen/width on the new board unmeasured (idle reading
+>   showed Gen1 x16 — idle downclock, needs a load test); A4.6's Gen3-cap question is open again;
+>   power caps reset to 300 W defaults (apply `sudo nvidia-smi -pl 250` before heavy loads).
+> - **2026-10-06 re-verify + P2P finding (R-037):** PCIe reads **Gen4 x16 at idle** (cap Gen5) — *since
+>   confirmed under load 2026-10-11: Gen4 x16 holds during live generation, idle Gen1 was downclock* —
+>   still load-unmeasured. **Both GPUs on one NUMA node, `topo -m` distance NODE, `nvidia-smi
+>   topo -p2p r/w/wr` = OK** — first time P2P is even nominally available here; NOT yet trusted
+>   (old board showed driver-OK + silent zeros, KNOWLEDGE §1). Acceptance test prepared:
+>   `recipe/nccl-comm-bench.sh` (integrity gate first). IOMMU on, domain **Translated**, no
+>   `iommu=` flag — `iommu=pt` is the fallback proposal if measured P2P bw is weak. CECC still
+>   active this boot (~1760 CE day-window, 0 UE, one channel concentrated; ce-mon not re-armed —
+>   restart `/var/tmp/cecc` monitor). GLM NVFP4 + KT docker images were lost in the reinstall;
+>   rebuild path fully prepared (PROJECT-TODOS A7).
+>
+Date: 2026-09-10; RAM/NUMA and driver state re-verified against live hardware **2026-09-15**, and
+**again 2026-12-03** (RAM: full 1.0 TiB, 8 DIMMs, all 4 nodes ~254–258 GiB — RMA replacements and
+the new board are in). Re-verify with `numactl -H` / `free -h` before
+relying on any figure in §3 — the RAM config has changed three times already.
 Scope: machine hardware/inference-capability assessment that informs what models can run locally on
 this build. The system's actual, live spec snapshot lives in `power-debug-collect.sh` output; this file
 is the curated reference for planning.
@@ -12,12 +125,12 @@ is the curated reference for planning.
 > The isolation testing (see `power-trip-diagnosis.md`, `power-trip-instances.md`) identified **two**
 > faulty sticks, not one: the original channel-G/MM4 suspect (was throwing memtest86+ errors) **and** a
 > second stick found to have physically damaged PCB pads (chipped/missing small components) — silently
-> bad, wouldn't have shown up as a clean memtest failure. Both are now pulled for RMA; the other 6
-> known-good sticks are back in. **All 4 NUMA nodes have memory again** (uneven population — see §3),
-> so the memory-less-GPU-local-node NCCL workaround (§2) no longer triggers on either GPU, though the
-> auto-detecting scripts still carry it harmlessly for whenever DIMMs move again. Total live RAM is now
-> ~751 GiB (6×128 GB), up from the ~499 GiB isolation-testing low point, still short of the 1 TiB
-> nameplate until the 2 RMA replacements arrive and go in.
+> bad, wouldn't have shown up as a clean memtest failure. Both were pulled for RMA; the other 6
+> known-good sticks went back in. **All 4 NUMA nodes had memory again** (uneven population — see §3),
+> so the memory-less-GPU-local-node NCCL workaround (§2) no longer triggered on either GPU, though the
+> auto-detecting scripts still carry it harmlessly for whenever DIMMs move again. Live RAM was
+> ~751 GiB (6×128 GB) through the interim. **UPDATE 2026-12-03: both RMA replacements are in and the
+> board was replaced — full 1 TiB / 8-DIMM config live again, all 4 nodes ~254–258 GiB.**
 >
 > **RESOLVED 2026-09-15 — NVIDIA driver/library version mismatch (found 2026-09-10).** Both sides now
 > read **580.178.04** (`/proc/driver/nvidia/version` and `modinfo nvidia`), so GPU containers launch
@@ -108,24 +221,24 @@ vLLM CPU offload (`--cpu-offload-gb`) can extend VRAM for very large models as a
 ## 3. Memory (host RAM)
 
 **Re-verify live before relying on any number here** (`numactl -H` for per-node size/NUMA-node
-population, `free -h` for total/available) — the config has changed twice this week and will change
-again once the 2 RMA replacement DIMMs arrive and go in.
+population, `free -h` for total/available) — the config has changed three times: 8 → 4 → 6 → 8
+DIMMs. **UPDATE 2026-12-03: full config restored** — both RMA replacement DIMMs are in and the
+board was replaced; all 8 slots populated, all 4 NUMA nodes at ~254–258 GiB.
 
-| Property | Nameplate (original, 8 DIMMs) | 2026-09-08 isolation-testing low point | **Live now (2026-09-10, 6-DIMM interim)** |
+| Property | Nameplate (original, 8 DIMMs) | 2026-09-08 isolation-testing low point | **Live 2026-12-03 (full config restored)** |
 |---|---|---|---|
-| Total | 1.0 TiB (8 × 128 GB Micron DDR4-3200 8-rank RDIMM) | ~499 GiB (4 DIMMs) | **~751 GiB (6 DIMMs)** |
-| NUMA nodes with memory | 4 (0–3) | 2 (nodes 0, 1) | **4 (0–3) — all populated, unevenly** |
-| Per-node size | ~256 GiB each | nodes 0/1 ~250 GiB, nodes 2/3 = 0 | **node0 129 GiB (1 DIMM), node1 258 GiB (2 DIMMs), node2 129 GiB (1 DIMM), node3 254 GiB (2 DIMMs)** |
-| Available | ~925 GiB | ~490 GiB | **~742 GiB (see live `free -h`)** |
+| Total | 1.0 TiB (8 × 128 GB Micron DDR4-3200 8-rank RDIMM) | ~499 GiB (4 DIMMs) | **1.0 TiB (8 DIMMs — RMA replacements + new board installed)** |
+| NUMA nodes with memory | 4 (0–3) | 2 (nodes 0, 1) | **4 (0–3) — all populated, ~even** |
+| Per-node size | ~256 GiB each | nodes 0/1 ~250 GiB, nodes 2/3 = 0 | **node0 257.5 GiB, node1 258.0 GiB, node2 258.0 GiB, node3 253.9 GiB** |
+| Available | ~925 GiB | ~490 GiB | **~222 GiB at the 2026-12-03 probe (heavy page cache in use; see live `free -h`)** |
 
 Plenty of RAM either way — not the capacity constraint for the model sizes this box targets; can
 RAM-offload or use huge KV caches. **Root cause of the recurring fault is now identified as two bad
 DIMMs**, not one: the original channel-G/MM4 suspect (memtest86+ errors) and a second stick found to
 have physically damaged PCB pads (chipped/missing small components) — a silent failure mode memtest
-wouldn't have caught on its own. Both are pulled for RMA; the other 6 known-good sticks are reinstalled
-(the uneven per-node sizes above reflect which of the original 8 slots lost a stick). Plan: RMA the 2
-bad sticks, reinstall the replacements, return to the full 1 TiB / 8-DIMM config. See the hardware-status
-banner at the top of this file and `power-trip-diagnosis.md` for the up-to-date plan.
+wouldn't have caught on its own. Both went out for RMA and are back; the board was replaced too
+(2026-12-03 probe: full 8-DIMM config live, ~even per-node population). See the hardware-status
+banner at the top of this file and `power-trip-diagnosis.md` for the full story.
 
 ## 4. Storage
 

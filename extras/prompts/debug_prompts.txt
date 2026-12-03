@@ -1,0 +1,51 @@
+# Task: find out why `pensive` became unreachable remotely before the manual reboot
+
+Context: Ubuntu server (EPYC 7663, ROMED8-2T, 768GB ECC, 2× RTX PRO 5000, ZFS, Docker/vLLM,
+Tailscale, Prometheus/Loki/Grafana via Alloy). It stopped accepting remote connections and
+was rebooted manually around 2026-10-16 16:09 UTC. System clock and logs are in UTC.
+The current boot is NOT the incident: everything of interest is in the previous boot (`-b -1`).
+Investigate read-only; do not restart services, change config, or reboot without asking.
+
+## 1. Establish the timeline first
+- `journalctl --list-boots | tail -5`; confirm the previous boot's start/end.
+- Find WHEN it became unreachable: look for the gap in Prometheus (`up{instance=~".*pensive.*"}`,
+  node_exporter scrape gaps) and in Loki ingestion. The last scrape/log line before the gap is
+  the incident start. Everything below is checked around that timestamp.
+- `journalctl -b -1 -n 200`: did the boot end abruptly (no shutdown messages) or was it alive
+  until the manual reboot?
+
+## 2. Check each likely cause, in this order
+- Network vs whole machine: was it only SSH/Tailscale that died while the host kept logging?
+  If logs continue through the gap, it is a network/service problem, not a hang.
+  - `journalctl -b -1 -u tailscaled -u ssh -u systemd-networkd -u NetworkManager`
+  - Tailscale was already logging many `magicsock` errors; check if they escalated.
+  - NIC driver (bnxt_en, also the onboard Intel/Broadcom): `journalctl -k -b -1 | grep -i -E 'bnxt|link (is )?down|tx timeout|reset'`
+- Memory pressure: `journalctl -k -b -1 | grep -i -E 'oom|out of memory|killed process'`;
+  Prometheus `node_memory_MemAvailable_bytes`, swap use, PSI memory before the gap. Note: ZFS ARC
+  is not counted as available memory; check ARC size too.
+- Kernel hang: `journalctl -k -b -1 | grep -i -E 'soft lockup|hard lockup|hung_task|blocked for more than|rcu.*stall|watchdog'`.
+  Hung tasks on ZFS or the sdd HDD are plausible.
+- GPU: `journalctl -k -b -1 | grep -i -E 'NVRM|Xid'` (Xid errors can wedge the driver and stall the system).
+- Disk: was `/` or a ZFS pool full? Disk Free (/) had been falling steadily. Check
+  `node_filesystem_avail_bytes` before the gap and `zpool status`.
+- Hardware: `journalctl -k -b -1 | grep -i -E 'mce|hardware error|edac'` and `sudo ipmitool sel elist`.
+  Known: the BMC logged a correctable ECC error on DIMM G1 at 2026-10-16 04:29 UTC. Check whether
+  it lines up with the incident; a correctable error should NOT cause an outage, so treat it
+  as a coincidence unless the timing and logs say otherwise. Any uncorrectable error (UE) matters a lot.
+- Thermal: DIMM/CPU/NIC temps from Prometheus (IPMI exporter) before the gap.
+
+## 3. Report back
+- The incident timeline (UTC and Pacific).
+- The most likely cause with the log lines that support it, and what was ruled out.
+- Anything you could not determine because logs were missing.
+- Suggested fixes, NOT applied.
+
+## Gotchas
+- `journalctl -k` defaults to the current boot; always add `-b -1` (or use `_TRANSPORT=kernel --since/--until`).
+- rasdaemon's DB timestamps are wrong (it shows 2026-07-28 for recent events); use kernel logs and EDAC counters for timing.
+- If the journal is not persistent (`/var/log/journal` missing), say so: the previous boot's logs may be gone.
+
+
+---
+
+

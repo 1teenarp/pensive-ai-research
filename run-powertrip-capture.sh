@@ -19,15 +19,23 @@
 set -u
 NAME=powertrip-capture
 INTERVAL="${INTERVAL:-1}"
-OUTDIR_HOST=/buffer/powertrip
+OUTDIR_HOST="${OUTDIR_HOST:-/buffer/powertrip}"
+
+# Derive the versioned driver library names from the loaded driver — these
+# paths are driver-version specific and break on every driver upgrade (P1/P3:
+# derive at launch, never hardcode). The 2026-10-04 OS reinstall upgraded
+# 580.173.02 -> 595.91.07 and the hardcoded 580 mounts stopped existing.
+DRIVER_VER="$(nvidia-smi --query-gpu=driver_version --format=csv,noheader | head -1)"
+[ -n "$DRIVER_VER" ] || { echo "ERROR: could not read driver version"; exit 1; }
+echo "driver version: $DRIVER_VER"
 
 NV="-v"
 nvidia_mounts=(
   "$NV" "/usr/bin/nvidia-smi:/usr/bin/nvidia-smi:ro"
   "$NV" "/usr/lib/x86_64-linux-gnu/libnvidia-ml.so.1:/usr/lib/x86_64-linux-gnu/libnvidia-ml.so.1:ro"
-  "$NV" "/usr/lib/x86_64-linux-gnu/libnvidia-ml.so.580.173.02:/usr/lib/x86_64-linux-gnu/libnvidia-ml.so.580.173.02:ro"
+  "$NV" "/usr/lib/x86_64-linux-gnu/libnvidia-ml.so.${DRIVER_VER}:/usr/lib/x86_64-linux-gnu/libnvidia-ml.so.${DRIVER_VER}:ro"
   "$NV" "/usr/lib/x86_64-linux-gnu/libcuda.so.1:/usr/lib/x86_64-linux-gnu/libcuda.so.1:ro"
-  "$NV" "/usr/lib/x86_64-linux-gnu/libcuda.so.580.173.02:/usr/lib/x86_64-linux-gnu/libcuda.so.580.173.02:ro"
+  "$NV" "/usr/lib/x86_64-linux-gnu/libcuda.so.${DRIVER_VER}:/usr/lib/x86_64-linux-gnu/libcuda.so.${DRIVER_VER}:ro"
 )
 
 case "${1:-start}" in

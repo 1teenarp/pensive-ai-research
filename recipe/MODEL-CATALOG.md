@@ -11,7 +11,7 @@ settings that are known to work (or worked in the past)** on this box (2× RTX P
 = ~144 GB VRAM, 1 TiB RAM nameplate, EPYC 7663 56c, single socket 4-NUMA (NPS4)).
 
 > Recipe launchers live in the sibling `recipe/` folder. The launch script that reproduces the
-> currently-working server is `recipe/serve-qwen38-flash-next-nvfp4.sh`.
+> currently-working server is `recipe/serve-qwen38-27b-fp8.sh` (Recipe B — since 2026-11-15).
 
 ---
 
@@ -19,14 +19,28 @@ settings that are known to work (or worked in the past)** on this box (2× RTX P
 
 | Model | Format | On-disk | VRAM needs | Status | Settings |
 |---|---|---|---|---|---|
-| **nvidia/Qwen3.8-Flash-Next-NVFP4** | NVFP4 MoE (125B total / 6B act, +51B ngram) | 124 GB | ~54 GB/GPU + KV (PLE to RAM) | ✅ Proven, not running now (superseded by FP8) | See "Recipe A" below |
+| **nvidia/Qwen3.8-Flash-Next-NVFP4** | NVFP4 MoE (125B total / 6B act, +51B ngram) | 124 GB | ~54 GB/GPU + KV (PLE to RAM) | ✅ **Proven — re-proven 2026-11-14 (R-055/R-056) with P2P on: 72–74 tok/s; serving now** | See "Recipe A" below |
+| **Qwen/Qwen3.8-27B-FP8** | FP8 dense (27B, hybrid linear-attn, VLM-capable, in-ckpt MTP) | 29 GB | ~1 GPU (29.3 w + 32.6 KV = 479,960 tok) | ✅ **Proven 2026-11-15 (R-057/R-058): 22.6–24 tok/s eager + MTP ~2.8×; 262k-native ctx; serving now** | See "Recipe B" below |
 | **unsloth/Qwen3.8-27B-NVFP4** | NVFP4 dense (27B) | 22 GB | ~1 GPU comfortable | ✅ **Worked in past** (llama.cpp/vLLM) | See "Recipe B" below |
-| **Qwen/Qwen3.8-Flash-Next-FP8** | FP8 MoE (same arch as Recipe A, heavier weights) | 173 GB | ~60.5 GB/GPU weight (8GB/wkr offloaded) + KV | ✅ **CURRENT — serving, 256K ctx, ~20-24 tok/s** | See "Recipe C" below |
-| **nvidia/GLM-5.3-Flash-NVFP4** | NVFP4 MoE (320B total / 18B active, ModelOpt, FP8 KV) | 190.5 GiB | TP2 + ~60 GiB CPU offload | ❌ **BLOCKED on sm_120** — no NoPE sparse-MLA backend in `:glm53-flash` (upstream implements this shape for SM90 only); no flag fixes it. Public `:nightly` (0.29.1rc1, 2026-09-16) also fails, same assert (R-015). Loader/NCCL/backend-selection all proved good first. | `GLM-53-FLASH-NVFP4-RECIPE.md`, RUN-LOG R-014 + R-015 |
+| **Qwen/Qwen3.8-Flash-Next-FP8** | FP8 MoE (same arch as Recipe A, heavier weights) | 173 GB | ~60.5 GB/GPU weight (8GB/wkr offloaded) + KV | ✅ Proven (was CURRENT; superseded 2026-11-15 by Recipe B for the fast/lean tier), 256K ctx, ~20-24 tok/s | See "Recipe C" below |
+| **nvidia/GLM-5.3-Flash-NVFP4** | NVFP4 MoE (320B total / 18B active, ModelOpt, bf16 KV per ported kernel) | 190.5 GiB | TP2 + 32 GB/wkr CPU offload | 🟠 **Offload tier — PROVEN 2026-09-24 (R-020), serving: ~2.4–2.5 tok/s measured** (eager, no MTP, comm-bound — NCCL spin-wait signature; correctness probe passed, coherent output). sm_120 NoPE block (R-014/R-015) solved in `pensive/glm53-flash:nope-sm120-617d0cc` (vendor-fork base + Apache-2.0 `glm53_sparse_mla` kernel, P12-clean). Kernel limits settled: **bf16 KV (never `auto`), `BLOCK_SIZE=256` (R-017/R-018), eager (CG `NEVER`), 32 heads/rank (=TP2)**. Stage 3 next: MTP. | `GLM-53-FLASH-NVFP4-RECIPE.md`, RUN-LOG R-014 … R-020 |
+| **zai-org/GLM-5.3-Flash (KTransformers)** | FP8 MoE (320B/18B), CPU-expert path | 305 GB on disk; GPU0 attention only | ✅ **Serving since 2026-10-01 (R-029/R-031): ~5.81 tok/s bs=1 (2.4× the vLLM NVFP4 path), full 501,025 ctx, long-prompt layerwise prefill regression-tested.** Concurrency swept (R-028): aggregate 5.83→7.05 tok/s at N=1→4 — sublinear, DRAM-bound. | `GLM-53-FLASH-KT-RECIPE.md`, RUN-LOG R-022 … R-031 |
+| **nvidia/DeepSeek-V4.1-Flash-NVFP4** | NVFP4 MoE 763B (16B act) + mxfp4 Engram (ModelOpt), 1M ctx, DSpark spec | 429 GB on disk | 🔴 **Blocked 2026-10-18 (R-045→R-048): model *construction* ramps host memory ≥672 GiB with no plateau — cannot complete at TP2 in 751 GiB** (UVA offloader during `make_layers`; ~243 GiB pinned unattributed). FP8 variant closed earlier (R-044). Reopen only with more RAM, a KT-style CPU-expert path, or an upstream fix to construction-time pinning. | `DEEPSEEK-V41-FLASH-RECIPE.md`, RUN-LOG R-042 … R-048 |
 
 ---
 
-## Recipe A — Qwen3.8-Flash-Next-NVFP4 (current, native context, CUDA graphs)
+## Recipe A — Qwen3.8-Flash-Next-NVFP4 (native context, CUDA graphs)
+
+> **2026-11-14 (R-055/R-056): re-proven end-to-end with the P2P guard retired — 72–74 tok/s.** The
+> launcher was modernized to match the FP8 sibling: `NCCL_P2P_DISABLE` knob (default **0**) +
+> `iommu=pt` preflight + a `LOAD_FORMAT=dummy` stage + exclusivity/model-present/capture-liveness
+> gates. Proof chain: integrity gate PASSED on the boot (0/1,048,576 mismatches; NCCL `P2P/CUMEM`;
+> 19.76 GB/s @256M) → dummy ~10 min → real 124 GB ~18 min cold-cache → probes 391/Seine ✓ →
+> **74.3/72.5/72.3 tok/s** steady (ITL counters agree). Attribution open (P10): new board, all 8
+> DIMMs, driver 595, P2P large-msg 3.7× — decode small-msg AR latency is flat (~48 µs), so P2P
+> alone does not explain decode. Probe gotcha: answers arrive in `message.reasoning` +
+> `message.content`, and ~43 reasoning tokens precede the answer — `max_tokens` ≤16 reads as an
+> empty/failed response.
 
 **Model:** `nvidia/Qwen3.8-Flash-Next-NVFP4` — `Qwen4ExpForConditionalGeneration`
 (48 layers, hidden 2560, 24 heads / 2 KV heads, 512 experts / 10 per tok, native **262,144** context,
@@ -36,13 +50,20 @@ settings that are known to work (or worked in the past)** on this box (2× RTX P
 **Working settings (launched via `recipe/serve-qwen38-flash-next-nvfp4.sh`):**
 - Image: `vllm/vllm-openai:qwen38-flash-next-patched` (base `qwen38-flash-next`, patched
   `_get_ple_embedding_quant_method` to select the FP8 PLE method under NVFP4).
+  Base is a **public Docker Hub tag** (vllm org, cu130); the patch layer is local and now
+  reproducible via `recipe/build-qwen38-image.sh` (build context in `recipe/qwen38-image-build/`,
+  not `/tmp`). Rebuilt 2026-10-05 after the OS reinstall (R-032/R-033): the September patch was
+  re-based — the env-gated block now inserts BEFORE the `Fp8Config` guard, because upstream
+  `ple_layer.py` gained an `is_checkpoint_fp8_serialized` guard that the old insertion point
+  landed inside. In-image vLLM `0.1.dev20073+g8e685d198` verified identical to the Sept reference.
 - TP2 (`--tensor-parallel-size 2`), `--quantization modelopt`.
 - `--max-model-len 262144 --max-num-seqs 2` (native context; need low concurrency for KV budget).
 - `--gpu-memory-utilization 0.90 --disable-custom-all-reduce`.
 - `--max-parallel-loading-workers 1` (serialize weight-load burst).
 - **CUDA graphs ON** (do NOT pass `--enforce-eager` — gives ~4× decode).
-- Env: `NCCL_P2P_DISABLE=1` (cross-NUMA, no NVLink), `VLLM_PLE_CPU_OFFLOAD=1`,
-  `VLLM_QWEN38_PLE_FP8_SCALE=1`, `VLLM_WORKER_MULTIPROC_METHOD=spawn`,
+- Env: `NCCL_P2P_DISABLE=0` (**retired 2026-11-14, R-055/R-056** — was hardcoded `1` since R-000c;
+  `iommu=pt` fixed peer DMA, R-049/R-050; the launcher preflights the kernel flag and dies loudly
+  without it), `VLLM_PLE_CPU_OFFLOAD=1`, `VLLM_QWEN38_PLE_FP8_SCALE=1`, `VLLM_WORKER_MULTIPROC_METHOD=spawn`,
   `PYTORCH_CUDA_ALLOC_CONF=expandable_segments:True`.
 - Docker opts: `--cap-add SYS_PTRACE`, `--security-opt seccomp=unconfined/apparmor=unconfined`
   (for the PLE-offload `pidfd` handshake).
@@ -53,8 +74,13 @@ settings that are known to work (or worked in the past)** on this box (2× RTX P
   stays correct as DIMMs are added back.
 
 **Measured performance (native context):**
-- **~39–55 tok/s** decode with CUDA graphs (~4× faster than `--enforce-eager` ~12 tok/s).
-- GPU VRAM during serve: ~65 GB/GPU (262k KV), util 85–91% during decode.
+- **2026-09-06 baseline (pre-repair box): ~39–55 tok/s** decode with CUDA graphs (~4× faster than
+  `--enforce-eager` ~12 tok/s).
+- **2026-11-14 re-proof (R-056, new board, all 8 DIMMs, driver 595, P2P on): 72–74 tok/s** steady
+  (3× 256-tok, warmup discarded, ITL counters agree). Treat the old band as machine-state-dependent;
+  re-baseline after hardware changes.
+- GPU VRAM during serve: ~65 GB/GPU — weights 39.8 GiB/rank + KV arena 22.57 GiB
+  (**1,804,670 tokens = 6.88×** concurrency at full 262k ctx).
 
 **Hardware caveat:** this model's heavy both-GPU weight-load + PLE host-RAM offload has triggered the
 **data-fabric sync-flood reset** multiple times (see `power-trip-instances.md` Instances 2/4/5) on the
@@ -63,7 +89,40 @@ keep it stable. Expected final fix = memtest + RAM downclock + GPU→Gen3.
 
 ---
 
-## Recipe B — Qwen3.8-27B (worked in past)
+## Recipe B — Qwen3.8-27B (PROVEN 2026-11-15 — currently serving)
+
+**Launcher:** `recipe/serve-qwen38-27b-fp8.sh` (`--check` → `--dummy` → `--serve` → `--wait`).
+Staged ladder proven in RUN-LOG **R-057** (dummy, 166 s) and **R-058** (real, 302 s). Port **8096**,
+container `qwen38-27b-fp8-serve`.
+
+**Model:** `Qwen/Qwen3.8-27B-FP8` (29 GiB) — `Qwen3_5ForConditionalGeneration`: 27B **dense
+hybrid-attention** — 64 layers, 48 linear-attention + 16 full-attention (`full_attention_interval:
+4`), GQA 4 KV heads × head_dim 256, native **262,144** ctx, vision tower (`outside.safetensors`),
+**in-checkpoint MTP draft head** (`mtp.safetensors`). Block-scaled FP8 e4m3 (128×128);
+`lm_head`/embeddings/visual unquantized. 68 shards (66 `layers-N` + mtp + outside) + index.
+
+**Serving config (all measured 2026-11-15):**
+- Image `vllm/vllm-openai:qwen38` (vLLM 0.1.dev19754, transformers 5.15.0 — vendor recipe requires
+  ≥ 0.17 / transformers ≥ 5.8). **No `--quantization` flag** — block-scaled FP8 auto-detects; on
+  sm_120 vLLM disables DeepGEMM for `qwen3_5_text` and falls back to CUTLASS (vendor-verified on
+  2×5090, confirmed here).
+- TP1 on one 72 GB card: weights 29.3 GiB + KV 32.6 GiB → **479,960 KV tokens**, 1.83× concurrency
+  at full 262k ctx. No PLE, no CPU offload, no TP comm machinery.
+- Backend: FLASH_ATTN (v2) for full-attn layers. `--enforce-eager` (graphs = next lever).
+- MTP: `{"method":"mtp","num_speculative_tokens":3}` — drafter resolved (`Qwen3_5MTP`), emb+lm_head
+  shared with target. **Measured 2.81 tok/round ≈ 2.8× decode** (889 gen / 316 rounds);
+  ~60 %/position acceptance (eager; vendor saw 0.771 on 5090 with graphs).
+- Parsers: `--reasoning-parser qwen3 --tool-call-parser qwen3_coder --enable-auto-tool-choice`
+  (vendor). Plus `--mm-encoder-tp-mode data`, `VLLM_USE_RUST_FRONTEND=1`.
+- **Measured decode: 22.6 / 24.0 tok/s** at bs=1, 256-tok completions, eager (warmup discarded).
+  Expect a solid jump from CUDA graphs (house lever #1, ~4× elsewhere on this box) — untested here.
+
+**What changed vs the old Recipe B note:** the "recommended" command below was a reference snippet
+(violating P3 — no launcher, unverified flags like `--quantization modelopt`, which is wrong for
+this checkpoint — it's block-scaled FP8, not ModelOpt). The staged run replaced it. The old note is
+kept below for history.
+
+<details><summary>Old (pre-launcher) reference note — superseded</summary>
 
 **Model:** `unsloth/Qwen3.8-27B-NVFP4` (22 GB) — `Qwen3_5ForConditionalGeneration`
 (64 layers, hidden 5120, 24 heads / 4 KV heads, native 262,144 context), `compressed-tensors`
@@ -83,10 +142,30 @@ vllm serve /trunk/ai/huggingface/models/unsloth/Qwen3.8-27B-NVFP4 \
   --gpu-memory-utilization 0.90 --enable-auto-tool-choice --tool-call-parser qwen3_xml
 ```
 (For a 27B dense model TP1 is fine — it fits one 72 GB card with headroom; no PLE/offload needed.)
+</details>
 
 ---
 
 ## Recipe C — Qwen3.8-Flash-Next-FP8 (current, native 256K context, spec decode)
+
+> **Re-verified on the reinstalled host 2026-10-05 (R-033/R-034):** images rebuilt (R-032),
+> `--dummy` PASSED ~9 min, real 173 GB load READY ~24 min, coherence probes passed, **20.6 tok/s
+> steady state** (3× 256-tok, warmup discarded) — back in the proven band. Host survived, but
+> **67 CECC corrected machine-check events since boot (several in the load window)**: pre-fault
+> signature — keep telemetry armed (B5) and apply `sudo nvidia-smi -pl 250` before sustained use.
+> Model path now `/trunk/ai/huggingface/models/Qwen/Qwen3.8-Flash-Next-FP8` (launcher default).
+
+> **2026-10-23 (R-051/R-052): P2P enabled — decode unchanged, comm concern retired.** After
+> `iommu=pt` fixed peer DMA (KNOWLEDGE §1, R-050), the launcher's `NCCL_P2P_DISABLE` default
+> flipped 1→0 (with an `iommu=pt` preflight). Stage-1 dummy PASSED (KV readback identical,
+> 578,668 tok); Stage-2 A/B: **22.7–30.1 tok/s vs the 20.6–25.2 P2P-off band — no significant
+> decode change**, as predicted by the bench (small-message AR latency flat ~48 µs @8K; only
+> large-message busbw improved 3.7–3.8×). TTFT reference (same boot, no historical baseline):
+> **~1.7 s @ ~4,400-token prefill** (~3.9k tok/s prefill). Decode on this recipe is now
+> demonstrably **kernel-bound (batch-1 FP8 MoE), not comm-bound**: ~104 ARs/round × ~48 µs ≈ 5 ms
+> comm floor vs ~35–48 ms/round measured. `CUSTOM_ALL_REDUCE=1` retested and still fails
+> (`custom_all_reduce.cuh:164 'invalid argument'`, R-053) — arch-blocked on sm_120 independent of
+> the peer-DMA fix. `NCCL_PROTO=LL128/LL` probes moved nothing (R-054).
 
 **Model:** `Qwen/Qwen3.8-Flash-Next-FP8` — same `Qwen4ExpForConditionalGeneration` architecture as
 Recipe A (48 layers, 512 experts/10-per-tok, native 262,144 ctx, 51B-param n-gram/PLE table), just
@@ -110,7 +189,9 @@ cost of ~2x the GPU-resident weight footprint. Launcher: `recipe/serve-qwen38-fl
   (`QSA ring capacity 12 must divide the attention block size 1616` — the attention block size is
   computed dynamically from mamba/attention page-size alignment, not a simple formula; 4 is the
   tested ceiling, don't assume higher values work without retesting).
-- Env: `NCCL_P2P_DISABLE=1`, `VLLM_PLE_CPU_OFFLOAD=1`, `VLLM_QWEN38_PLE_FP8_SCALE=1`,
+- Env: `NCCL_P2P_DISABLE=0` (default since 2026-10-23, R-050/R-052 — needs `iommu=pt` on the
+  kernel cmdline, which the launcher preflights; was 1 as a correctness guard until the fix),
+  `VLLM_PLE_CPU_OFFLOAD=1`, `VLLM_QWEN38_PLE_FP8_SCALE=1`,
   `VLLM_WORKER_MULTIPROC_METHOD=spawn`, `NCCL_CUMEM_HOST_ENABLE` auto-detected per-launch (as of
   2026-09-10 both GPU-local NUMA nodes have memory again, so this resolves to unset/default — it was
   forced to `0` during the 4-DIMM isolation-testing low point when GPU0's local node was memory-less;
@@ -123,6 +204,21 @@ cost of ~2x the GPU-resident weight footprint. Launcher: `recipe/serve-qwen38-fl
 - **KV-cache CPU offload (`--kv-offloading-size`) doesn't extend a single sequence's live context** —
   it's for cross-request prefix-cache reuse, not paging one request's active KV beyond GPU capacity.
   Didn't help reach 256K context; weight offload (`--cpu-offload-gb`) is the right lever for that.
+- **KV-cache quantization (`--kv-cache-dtype fp8` / int4 / nvfp4 / turboquant) is a dead end for
+  this model** (2026-10-09, R-039) — the QSA attention class (this model's full-attention owner,
+  selected because `indexer_n_heads` is in config.json; no flag/env opt-out) hard-requires the main
+  KV cache to be bf16: `cache_dtype not in ("auto","bfloat16")` →
+  `NotImplementedError: QSA requires a BF16 main KV cache` (`qsa.py:187`), and any
+  `kv_cache_scheme` is rejected too. The build has all those KV dtype paths — the model refuses them.
+  Concurrency at full 262k ctx therefore comes from the bf16 arena ceiling (read back 2.21x =
+  580,063 tok → `--max-num-seqs 2`) or from more weight offload, **not** from KV shrinking.
+- **Concurrent sequences as a *throughput* lever is FALSIFIED on this box** (2026-10-10, R-041,
+  measured): `serve-qwen38-flash-next-fp8-seqs2.sh` (`MAX_NUM_SEQS 1→2`, one variable vs this
+  recipe) benched at full ctx — temp 0, 256-tok gens, warmup discarded: c=1 25.0–25.2 tok/s;
+  c=2 per-req 12.9–14.6, **aggregate 25.8 (flat, +2.8 %)**; 0 preemptions; arena readback 580,063
+  tok = 2.21×. Mechanism: host-bounce all-reduce payload ∝ batch (no NVLink/P2P), so per-token comm
+  cost is invariant under batching (KNOWLEDGE P-J, corrected). The seqs2 clone is kept as an opt-in
+  **capacity** config (2 concurrent 262k-ctx sessions at ~half speed each), not a faster default.
 
 **Measured performance (native 262144 context, real weights, steady-state via vLLM `/metrics`):**
 - **~20-24 tok/s** with CUDA graphs + spec decode (vs. ~8 tok/s eager baseline, ~11.5 tok/s CUDA
@@ -134,6 +230,9 @@ cost of ~2x the GPU-resident weight footprint. Launcher: `recipe/serve-qwen38-fl
   262144-token context needs.
 - Per-user real-world experience ranges ~10-24 tok/s depending on prompt/acceptance; the numbers above
   are vLLM-side steady state. See the bottleneck investigation below for *why* it sits there.
+- **seqs=2 @ full ctx (R-041, 2026-10-10, temp 0):** c=1 steady 25.0–25.2 tok/s (3×256-tok);
+  c=2 per-req 12.9–14.6, **aggregate 25.8 tok/s — throughput-neutral**. So `--max-num-seqs 2`
+  buys concurrency, not speed (see the falsified-lever bullet above).
 
 ### Live runtime memory-location snapshot (2026-09-10 12:54, healthy serve, DRIVER NOW MATCHED)
 
@@ -243,7 +342,7 @@ Sizes are on-disk. "Fit" is based on ~128–135 GB usable VRAM (single process) 
 |---|---|---|---|---|
 | **Qwen/Qwen-AgentWorld-35B-A3B** | 65 GB | MoE 35B/3B | tiny | ✅ Fits 1-2 GPU (fast MoE) |
 | **Qwen/Qwen3.8-27B** | 52 GB | dense 27B BF16 | small | ✅ 1 GPU (tight) |
-| **Qwen/Qwen3.8-27B-FP8** | 29 GB | dense 27B FP8 | small | ✅ 1 GPU comfortable |
+| **Qwen/Qwen3.8-27B-FP8** | 29 GB | dense 27B FP8 | small | ✅ **Proven (Recipe B, 2026-11-15)** — serving now |
 | **unsloth/Qwen3.8-27B-NVFP4** | 22 GB | dense 27B NVFP4 | small | ✅ 1 GPU comfortable (Recipe B) |
 | **unsloth/Qwen3.6-35B-A3B-NVFP4-Fast** | 22 GB | MoE 35B/3B NVFP4 | small | ✅ 1 GPU |
 | **Qwen/Qwen3.5-122B-A10B-FP8** | 115 GB | MoE FP8 | small | ⚠️ 2 GPU (tight) |
@@ -257,11 +356,13 @@ Sizes are on-disk. "Fit" is based on ~128–135 GB usable VRAM (single process) 
 | **Qwen/Qwen3.8-Flash-Next** | 336 GB | MoE BF16 | large | ❌ offload only |
 | **DeepSeek-V4-Flash / -FP variants** | 146–153 GB | MoE | large | ⚠️ 2 GPU (tight) |
 | **nvidia/DeepSeek-V4-Flash-NVFP4** | 150 GB | MoE NVFP4 | large | ⚠️ just fits 2 GPU |
+| **deepseek-ai/DeepSeek-V4.1-Flash** (FP8) | 510 GB | MoE 763B (552B + 196B Engram), FP8-dense+FP4-expert hybrid, 16B active, 1M ctx, CSA2 sparse attn + DSpark spec | huge | 🔴 **closed 2026-10-16 (R-044)** — download complete (48/48, 484 GB) but host OOM at TP2 on clean RAM: 400 GB offload pool + 188.8 GiB Engram pinned (separate from `--cpu-offload-gb`) ≈ 667 GiB peak > 751 GiB RAM (A4/A5; 0 CECC/UECC). Offload floor ≈179/wkr ⇒ no knob fits. |
+| **nvidia/DeepSeek-V4.1-Flash-NVFP4** | 429 GB | MoE 763B, FP8-dense + NVFP4-experts + mxfp4 Engram (ModelOpt), 16B active, 1M ctx, DSpark spec | huge | 🔴 **closed 2026-10-18 (R-045→R-048)** — Stage 2 real serve + instrumented probes: model *construction* ramps host memory ≥672 GiB with **no plateau** (UVA offloader pinning during `make_layers`; ~243 GiB pinned unattributed); kernel OOM at 672 GiB with ARC holding ~51 GB of margin. **NVFP4 TP2 cannot complete construction in 751 GiB.** Launchers + evidence retained; see `DEEPSEEK-V41-FLASH-RECIPE.md` |
 | **deepseek-ai/DeepSeek-V4-Pro** | 786 GB | MoE | huge | ❌ multi-node/offload |
 | **nvidia/DeepSeek-V4-Pro-NVFP4** | 819 GB | MoE NVFP4 | huge | ❌ |
 | **nvidia/GLM-5.2-NVFP4** | 426 GB | MoE NVFP4, sparse-attn | huge | ❌ (no Blackwell sparse-MLA backend) |
-| **zai-org/GLM-5.3-Flash** | 305 GB | MoE 320B/18B FP8, KDA+sparse-MLA, 1M ctx | huge | ⚠️ RAM-offload only (~1–2 tok/s TP2+MTP; needs vllm glm53-flash image) — see `GLM-53-FLASH-RECIPE.md` |
-| **nvidia/GLM-5.3-Flash-NVFP4** | 190 GiB | MoE 320B/18B NVFP4 (ModelOpt), KDA+sparse-MLA, 1M ctx, MTP | huge | ❌ **BLOCKED on sm_120** — no NoPE sparse-MLA backend in `:glm53-flash` (upstream implements this shape for SM90 only); no flag fixes it. Public `:nightly` also fails (R-015). Download complete (33 shards). See `GLM-53-FLASH-NVFP4-RECIPE.md`, RUN-LOG R-014 + R-015 |
+| **zai-org/GLM-5.3-Flash** | 305 GB | MoE 320B/18B FP8, KDA+sparse-MLA, 1M ctx | huge | ✅ **KTransformers CPU-experts — SERVING since 2026-10-01 (R-027/R-029/R-031)** — image `pensive/glm53-kt` (`-devel` base + build-essential + python3-dev + **libnuma1**, the last one added by R-030/031: the layerwise-prefill CPU-expert path lazily dlopen's it), GPU0/TP1, **ctx 501025 (full, Stage 2)**, `MAX_RUNNING_REQUESTS=4`, **~5.81 tok/s measured bs=1** (2.4× the 2.4–2.5 vLLM NVFP4 baseline, R-020); concurrency swept (R-028): aggregate 5.83→6.48→7.05 tok/s at N=1/2/4 — sublinear, DRAM-bound, so concurrency isn't the lever; **long-prompt layerwise CPU prefill regression-tested (R-031: 3442 tok → 200, ~10.6 tok/s prefill first-use)**. vLLM RAM-offload path still ~1–2 tok/s est (needs vllm glm53-flash image). See `GLM-53-FLASH-KT-RECIPE.md` |
+| **nvidia/GLM-5.3-Flash-NVFP4** | 190 GiB | MoE 320B/18B NVFP4 (ModelOpt), KDA+sparse-MLA, 1M ctx, MTP | huge | 🟠 **Offload tier — SERVING since 2026-09-24 (R-020)** — derived image `pensive/glm53-flash:nope-sm120-617d0cc` (ported NoPE sparse-MLA kernel); real-weights serve proven, **~2.4–2.5 tok/s measured** (eager, no MTP, 32 GB/wkr offload, comm-bound). Earlier estimate ~5–10 tok/s was optimistic; the comm floor + eager + no-MTP dominate. Stage 3: MTP next. See `GLM-53-FLASH-NVFP4-RECIPE.md` |
 | **madeby561/GLM-5.2-MXFP8-NVFP4-NF3-Hybrid** | 336 GB | MoE | huge | ❌ |
 | **nvidia/Kimi-K2.7-Code-NVFP4** | 543 GB | MoE | huge | ❌ |
 | **moonshotai/Kimi-K2.7-Code** | 546 GB | MoE | huge | ❌ |

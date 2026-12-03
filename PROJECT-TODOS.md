@@ -26,6 +26,12 @@ direct channels**, which hang on this cross-NUMA/no-NVLink link — `init_proces
 - Result: used TP2 successfully on `Qwen3.8-Flash-Next-NVFP4` (got past distributed init to weight-load).
   See `power-trip-instances.md` Instance 2 (the run then died on the memory power-trip, not NCCL).
 - Confirmed also: SymmMemCommunicator unavailable (sm_120/Blackwell); vLLM falls back to CUSTOM/PYNCCL all-reduce.
+- **Deeper mechanism found 2026-09-24** (KNOWLEDGE §1, `evidence/p2p-probe-2026-09-24/`): the hang is
+  a *symptom*, not the fault. Peer writes on this box are **silently discarded** — `canAccessPeer`
+  returns True, `cudaMemcpyPeer` returns success, and the data arrives as all zeros. NCCL hangs only
+  because the flag it spins on is one of those discarded writes; it is the **loud** failure mode.
+  That makes `NCCL_P2P_DISABLE=1` a **correctness** guard, not a perf workaround — never lift it to
+  test throughput. The migration path noted above is now tracked as A4.5.
 
 ### A3. Keep debugging GLM-5.2 NVFP4 — PENDING
 Get past the SGLang NVFP4 fused-MoE loader shape mismatch (`3072 vs 6144` in `_load_w13`) and/or find a working vLLM sparse-MLA backend on Blackwell.
@@ -40,6 +46,29 @@ KNOWLEDGE §1). Est. gains below are estimates (P10) — measure each. Rules: on
 fork the launcher (`serve-qwen38-flash-next-fp8-<variant>.sh`) instead of mutating the proven one,
 `--check`/`--dummy` first (P7), RUN-LOG entry per attempt (P9).
 
+- **A4.0 · Full-ctx concurrency campaign — IN PROGRESS (opened 2026-10-09, R-039).** Original plan
+  was KV-quant (fp8 → 4 seqs) — **retired the same day**: the model's QSA class hard-requires a bf16
+  main KV cache (`qsa.py:187`, dead-end recorded in R-039 + catalog). Concurrency at full 262k ctx
+  now comes from the bf16 arena ceiling: readback 580,063 tok = 2.21× → **seqs=2 is the ceiling**
+  without further offload.
+  - **Step 1 (PASSED 2026-10-10 02:20, R-041):** `serve-qwen38-flash-next-fp8-seqs2.sh` — ONE
+    variable vs Recipe C: `MAX_NUM_SEQS` 1→2, full ctx, bf16 KV. Stage 2 real load READY (attempt 1
+    interrupted at 77 s by accidental host reset — reset-pin 0x00010800, no memory-fault evidence).
+    KV readback 580,063 tok = 2.21×, 0 preemptions, coherence OK. **Bench: c=1 25.0–25.2 tok/s;
+    c=2 aggregate 25.8 (FLAT), per-req ~13.7 (halved).** → seqs=2 is a concurrency/capacity win,
+    NOT a throughput win; the comm-amortization lever is falsified on this box (KNOWLEDGE P-J,
+    corrected). Keep as opt-in config for concurrent 262k sessions; not a faster default.
+  - **Step 2 (ON HOLD):** `CPU_OFFLOAD_GB` 8→16/worker to grow the arena toward seqs 3–4 — now known
+    to buy only *more concurrent, slower* full-ctx slots (no aggregate gain, P-J corrected) plus
+    slower H2D decode (P10: measure). One variable. **Worth it only if the target workload actually
+    runs ≥3 concurrent 262k sessions — user decision (target workload).**
+  - A4.1 (shorter-ctx concurrency) remains the alternative when 262k isn't actually needed.
+  - **Open (user decision, deferred 2026-10-10):** target-workload question — running config stays
+    seqs=2 on port 8092 (`qwen38-fp8-seqs2-serve`) for now. If the real job turns out to be
+    single-stream, restart the proven `serve-qwen38-flash-next-fp8.sh` (seqs=1) and close A4.0 at
+    Step 1; if it runs concurrent full-ctx sessions, seqs=2 is the config and Step 2 remains an
+    optional capacity buy.
+
 - **A4.1 · Concurrency at shorter ctx — do first (env-only).** `MAX_MODEL_LEN=65536 MAX_NUM_SEQS=4`
   on a restart (needs a window; current server stays as-is until then). Expected 2–4× *aggregate*
   via P-J amortization; KV fits (4×65k ≪ 580k pool). Sweep concurrency 1/2/4 with representative
@@ -51,11 +80,155 @@ fork the launcher (`serve-qwen38-flash-next-fp8-<variant>.sh`) instead of mutati
 - **A4.3 · Newer-vLLM probe.** Does a current build get CUSTOM all-reduce or symm-mem working on
   sm_120 (both fail in today's build — §1)? Retest `SPEC_TOKENS=5` too (§3: ceiling was image-specific).
   `--check` → `--dummy` first; retire the whole path fast if the selector already says no (R-015 rule).
-- **A4.4 · `iommu=pt` host change — biggest lever, needs USER decision + reboot window** (§1).
-  GRUB flag → reboot → `p2pBandwidthLatencyTest`/`nccl-tests` → if P2P now clean, re-run proven config
-  without `NCCL_P2P_DISABLE=1` (prove on dummy first, P7). Est. 1.5–2.5× decode if it works.
+- **A4.4 · `iommu=pt` host change — needs USER decision + reboot window** (§1). Demoted
+  2026-09-24, then **partially reinstated the same day** by the data-integrity probe (KNOWLEDGE §1 +
+  `evidence/p2p-probe-2026-09-24/`). The demotion assumed P2P was *structurally* impossible, but that
+  was **inferred from topology and never tested** — `iommu=pt` has still never been tried on this
+  host. What the probe did establish: peer writes are **silently discarded** (all zeros, no error at
+  any layer), AMD-Vi is in `Translated` mode, and the **root cause was not reached** (ACS / AtomicOp
+  bits need root). So this is **untested lever (a)**, not ruled out.
+  - **Cheap pre-step, no reboot:** `sudo lspci -vvv -s 00:01.1 | grep -E 'ACSCap|ACSCtl|AtomicOp'`
+    (and `c0:03.1`). An `ACSCtl: … RequestRedirect+` / `UpstreamForwarding+` would explain the dropped
+    writes and is what justifies booking the reboot window.
+  - Then: GRUB flag → reboot → `journalctl -k | grep 'Default domain type'` (expect `Passthrough`) →
+    re-run `evidence/p2p-probe-2026-09-24/` and **gate on payload, not bandwidth**.
+  - **Ceiling if it works:** fallback measures **8.0 GB/s** busbw; a working P2P path is bounded by
+    the Gen3 x16 link at ~13–14 GB/s → **~1.7× on comm bandwidth**, and end-to-end decode gain is a
+    *fraction* of that since comm is not the whole round. So the old 1.5–2.5× estimate was optimistic
+    as a decode figure but not absurd as a comm one — treat it as ~1.7× comm, unquantified decode.
+    ⚠️ Do **not** cite the probe's 13.89 GB/s peer-copy figure as evidence of a working path: that
+    measurement was dropped writes moving zero bytes (KNOWLEDGE §1).
+
+- **A4.5 · Re-slot both GPUs onto one root complex — needs USER decision + physical access.**
+  `[new 2026-09-24]` Untested lever (b). Moving both GPUs under one root complex would remove the
+  Infinity-Fabric crossing entirely. **⚠️ CORRECTED 2026-09-25 — this is not a free-slot move.** The
+  first draft of this item claimed `0000:c0` "exposes five x16 root ports (`c1`–`c5`)"; it conflated
+  *PCIe root ports* with *available expansion slots*. All five are populated by onboard devices:
+  `c1`/`c2` = Intel I226-V NICs, `c3`/`c4` = NVMe, `c5` = GPU1. Root complex `0000:00` likewise
+  exposes only `00:01.1` (GPU0). **So there may be no pair of physical x16 slots sharing a root
+  complex on this board at all** — that is a board-layout question, not a configuration one.
+  **Do first (free, no downtime):** read the H12D-8D manual / block diagram and establish whether any
+  two x16 slots share a root complex. If not, this lever is dead and lever (a) + A4.6 are all that
+  remain. If yes: move → `nvidia-smi topo -m` (expect `PHB`/`NODE` instead of `SYS`) → re-run the
+  probe, gating on payload.
+
+- **A4.6 · Lift the PCIe Gen3 cap — BIOS, needs USER decision + reboot window.** `[measured
+  2026-09-24]` Both GPU root ports advertise `max_link_speed` **8.0 GT/s** while the cards advertise
+  32.0 GT/s and EPYC Milan is Gen4-capable — platform-level (BIOS setting or slot/riser wiring),
+  not GPU silicon (KNOWLEDGE §1). This throttles the host-bounced collective path **and** H2D offload
+  — both things every TP2 decode round depends on — so it **pays off even if P2P is never revived**,
+  which makes it the best expected-value of the three host changes. Look for a "PCIe Link Speed" /
+  "Gen Speed" option on the GPU slots; measure `nccl-tests` all_reduce_perf + an H2D benchmark
+  before/after. Resizable BAR is already fully on (BAR1 = 64 GB both cards) — not a factor.
 - **Ruled out — do not re-attempt:** TP2→PP2 (vLLM PLE guard, KNOWLEDGE §2; and batch-1 bubble
   kills it anyway, P-I). CPU side is not a bottleneck (~3 cores of 56).
+
+### A6. Serve GLM-5.3-Flash (zai FP8) via KTransformers CPU-experts — ✅ STAGE 2 SERVING @ 5.81 tok/s, ctx 501025, long-prompt path proven (R-031, 2026-10-01)
+**Why:** R-020's 2.4–2.5 tok/s is structurally comm-bound (TP2 host-bounce collectives + per-token
+H2D expert stream). KTransformers moves the 305 GB of routed experts into host RAM where they
+**execute on the CPU** (kt-kernel, AVX2 variant — this EPYC has no AVX-512/AMX); GPU0 does
+attention/dense/shared; TP1 → zero all-reduces. P10 estimate: 3–12 tok/s.
+- **Done:** image `pensive/glm53-kt:latest` (kt-kernel + sglang-kt 0.7.0.post4 from official PyPI
+  wheels, `recipe/Dockerfile.glm53-kt`); launcher `recipe/serve-glm-53-flash-kt.sh`
+  (`--check` → `--smoke` → `--serve`, port 8093); recipe `GLM-53-FLASH-KT-RECIPE.md`;
+  `--check` PASSED (R-022).
+  - **AVX2 FP8 expert path: RESOLVED** — all 42 layers create `AVX2_FP8_MOE_TP 0..3` pools
+    (R-024/025/026); the tutorial's "AVX-512" line was conservative.
+  - **sm_120 DSA/KDA attention: RESOLVED at init** — sglang-kt logs `GPU profile=blackwell_fp8`,
+    `NSA dispatcher=trtllm … on SM86/SM89/SM120`, `arch=compute_120a`.
+  - **Image toolchain: RESOLVED** — the `-base` image lacked `cc` (R-024), `python3-dev`/`Python.h`
+    (R-025) and `nvcc` (R-026); each died at CUDA-graph capture JIT. Now `devel` base +
+    `build-essential` + `python3-dev`.
+- **Done (R-027):** `--smoke` passed — READY ~27 min, correctness probes pass (arithmetic + factual),
+  **5.81 tok/s steady** (2.4× vLLM baseline).
+- **Done (R-028):** concurrency sweep (N=1/2/4) — per-request 5.81→3.23→1.76 tok/s, aggregate
+  5.83→6.48→7.05 tok/s. Sublinear: shared DRAM expert-stream bound; concurrency not the lever.
+  Container left at `MAX_RUNNING_REQUESTS=4`.
+- **Done (R-029):** Stage 2 `--serve` at CTX=501025 (tutorial-validated full context; ONE variable
+  vs R-028). Fixed user's client `400 Bad Request` (was the 8192 ctx cap on max_tokens). READY
+  ~21 min; probes pass; `max_model_len` 501025 confirmed.
+- **Done (R-030→R-031):** A user's "very long prompt" crashed the R-029 server (exit 137, host fine)
+  with `RuntimeError: KT shared-memory NUMA setup failed`. Root cause was NOT NUMA — the
+  layerwise-prefill CPU-expert path lazily dlopens `libnuma.so.1`, which the image lacked.
+  Fix: `+libnuma1` in `Dockerfile.glm53-kt` (image now `3cf104f7ddcb`) + a 5 s in-image
+  `ctypes.CDLL("libnuma.so.1")` gate in `--check`. Regression-tested the exact crash path:
+  3442-token prompt → HTTP 200, clean prefill+decode (prefill ~10.6 tok/s first-use). A second 400
+  class (client `reasoning_effort:"max"`) documented in KNOWLEDGE §5 — client must use low/medium/high.
+- **Open:** GPU-expert residency for short prompts (raise `KT_GPU_PREFILL_THRESHOLD`), threadpool
+  sweep (`KT_THREADPOOL` 4→8/16, `KT_CPUINFER` 56→48), MOE_INT8 A/B.
+- **Fallbacks:** `KT_METHOD=MOE_INT8` (AMD-BLIS source build + `convert_cpu_weights.py
+  --quant-method moe_int8`; P12-clean) → `KT_METHOD=LLAMAFILE` + unsloth GGUF (**third-party quant —
+  explicit user OK required, P12**).
+- **P12 exception on record:** user-directed 2026-09-30 (third-party runtime, official wheels, our
+  image, vendor weights). Provenance in recipe §0 + KNOWLEDGE.md §2.
+
+### A5. Serve GLM-5.3-Flash-NVFP4 on the ported NoPE image — ✅ SERVED 2026-09-24 (RUN-LOG R-020)
+Blocker R-014/R-015 lifted in software: `pensive/glm53-flash:nope-sm120-617d0cc` (vendor-fork base +
+Apache-2.0 `glm53_sparse_mla` plugin, RUN-LOG R-016, recipe §0). `--check` green. Launcher defaults
+set to the shipped code's limits: `KV_CACHE_DTYPE=bfloat16` (never `auto` — R-017), `BLOCK_SIZE=256`
+(R-018), `ENFORCE_EAGER=1` (CG `NEVER`), plugin gate on. Sequence executed: `--dummy` **PASSED**
+(R-019, READY 1537 s) → `--serve` **PASSED** (R-020, READY 2637 s; correctness probe: coherent
+output, no silent garbage) → measured steady **~2.4–2.5 tok/s, comm-bound** (TP2 host-bounce +
+eager + no MTP + 32 GB/wkr offload).
+- **Open / next:** stage-3 increments — **MTP first** (`SPEC_CONFIG` `num_speculative_tokens=2`,
+  expect ~2.5–3× on a comm-bound box per P-J), then a `VLLM_TORCH_PROFILER_DIR` round to split one
+  decode round (NCCL-wait vs kernel vs H2D-gather); fp8-KV and CUDA-graph support only after the
+  plugin's README-vs-code claims are tested, one variable each.
+
+### A7. GLM-5.3-Flash-NVFP4 on the NEW board: rebuild + P2P re-baseline — OPENED 2026-10-06 (R-037)
+The 2.4–2.5 tok/s baseline was measured with the old board's mandatory host-bounce NCCL path.
+The new board same-NUMAs both GPUs and reports `topo -p2p r/w/wr` OK — but per A2/KNOWLEDGE §1,
+driver-level OK proved compatible with silent data loss last time, so re-validation is gated on the
+integrity probe, not the flag. Steps (recipe §4 "Stage 3-NB", one variable each):
+1. **Rebuild `pensive/glm53-flash:nope-sm120-617d0cc`** (lost in the OS reinstall; CPU-only):
+   vendor tree re-fetched @ `617d0cc` via jsDelivr to `~/Workspace/vendor/glm53-flash-vllm-gb10-617d0cc`
+   (github egress broken 2026-10-06); base tag confirmed live on Docker Hub. Then `--check`.
+2. ~~`bash recipe/nccl-comm-bench.sh both`~~ **DONE 2026-10-23 (R-049/R-050)** — after the user
+   added `iommu=pt`: integrity gate PASSED (first correct peer writes ever recorded here), NCCL
+   selects `P2P/CUMEM`, busbw@256M 19.7–19.8 GB/s ≈ 3.7–3.8× the SHM-off path; legacy `P2P/IPC`
+   also CORRECT. Small-message latency (~48 µs @8K) FLAT → bandwidth-only win. The BIOS settings
+   change alone did NOT fix it (R-049). H2D/PCIe Gen4-vs-Gen5 under load still unmeasured.
+3. ~~`--dummy` with `NCCL_P2P_DISABLE=0` → `--serve` A/B → then `CUSTOM_ALL_REDUCE=1`~~
+   **DONE 2026-10-23 (R-051/R-052/R-053/R-054).** Dummy PASSED (first P2P-on model load, KV
+   readback identical); serve A/B: 22.7–30.1 tok/s vs the 20.6–25.2 band → **decode unchanged —
+   FP8 decode is kernel-bound (batch-1 MoE), not comm-bound** (~104 ARs × ~48 µs ≈ 5 ms floor vs
+   ~35–48 ms/round measured). TTFT ref ~1.7 s @ ~4.4k tok (same-boot reference, no baseline).
+   `CUSTOM_ALL_REDUCE=1` still fails (`custom_all_reduce.cuh:164 'invalid argument'`, R-053) —
+   arch-blocked on sm_120, NOT the IOMMU fault; keep disabled. `NCCL_PROTO=LL128/LL` probes moved
+   nothing (R-054). No stale vLLM p2p-access cache existed (ephemeral containers, no cache mount).
+   **Launcher defaults updated:** `NCCL_P2P_DISABLE=0` + `iommu=pt` preflight (dies loudly without
+   the flag). Old Stage-3 list (MTP etc.) — MTP/4 already on; 5-crash ceiling stands.
+4. ~~Host proposals if P2P measures weak: `iommu=pt`, ACS settings~~ — **`iommu=pt` applied by the
+   user 2026-10-23 and CONFIRMED as the fix (R-050)**; the same-day BIOS settings change alone was
+   not it (R-049). Which BIOS settings changed is unrecorded. Old Stage-3 list (MTP etc.) resumes
+   after the launcher A/B — it re-prices every lever.
+- Also rebuild `pensive/glm53-kt:latest` (same reinstall casualty; `recipe/Dockerfile.glm53-kt`,
+  official PyPI wheels only) if the KT/FP8 path (A6) is needed again.
+
+---
+
+### A8. DeepSeek-V4.1-Flash intake — ✅ CLOSED 2026-10-18 (R-042…R-048): both paths blocked by host RAM
+Most-capable model this box can plausibly serve: 763B total (552B backbone + 196B Engram), 16B
+active, 1M native ctx, MIT, vendor-published (P12-clean). 510 GB on disk (FP8 dense + FP4 experts).
+- **Outcome:** FP8 closed R-044 (structural footprint ≈667 GiB peak, no tuning knob fits); NVFP4
+  closed R-045→R-048 (model *construction* ramps host memory ≥672 GiB with no plateau — the UVA
+  offloader pins during `make_layers`; **cannot complete construction in 751 GiB at TP2**).
+- **Reopen only with:** more RAM, a KTransformers-style CPU-expert path, or an upstream fix to
+  construction-time pinning. Full story: `recipe/DEEPSEEK-V41-FLASH-RECIPE.md`.
+- Original intake notes (kept for the record):
+- **Runtime:** official `vllm/vllm-openai:v0.31.0-cu129` (pulled 2026-10-12) — native
+  `DeepseekV41ForCausalLM` + `DSparkV41DraftModel`; spec method `"dspark"` (`"mtp"` is rejected
+  for v41); P7 gate passed. No patches needed.
+- **BLOCKER: egress** — HF's Xet byte hosts (`cas-server`/`cas-bridge.xethub.hf.co`) + legacy
+  `cdn-lfs.huggingface.co` are unreachable from this box (API host works; 0/48 shards). Options:
+  unblock those hosts, `HF_ENDPOINT` mirror, or stage from another tailnet machine. Bounded retry
+  loop (12 × 10 min) running → `/var/tmp/hf-v41flash-retry.log`.
+- **After weights land:** Stage 0.5 (48 shards + du ≈ 510 GB) → **GPU window** (stop
+  `qwen38-fp8-seqs2-serve` — user call, active clients) → `--dummy` (backend select / KV arena /
+  offload sizing on sm_120) → `--serve` (TP2, offload 200 GB/wkr, ctx 65536, seqs 1, eager, no spec)
+  → stage-3 increments: CUDA graphs → `SPEC_METHOD=dspark` (tokens 3→2) → ctx 131k+ → seqs 2 →
+  offload trim 200→180→160.
+- Artifacts: `recipe/serve-deepseek-v41-flash.sh` (port 8094) + `recipe/DEEPSEEK-V41-FLASH-RECIPE.md`.
 
 ---
 
@@ -63,7 +236,13 @@ fork the launcher (`serve-qwen38-flash-next-fp8-<variant>.sh`) instead of mutati
 
 Root cause of the sudden power-off: **uncorrectable memory error → data-fabric sync-flood reset + CPU internal thermal-limit trip** (reset reason `0x08000a00`). ECC errors concentrated on **channel G / slot MM4** (2,294 of 2,741), with MM2 (H) and MM6 (F) secondary. See `power-trip-diagnosis.md` + `power-debug-collect.sh`.
 
-### B1. Fix the failing memory (slot MM4) — TODO (needs physical/BIOS access)
+### B1. Fix the failing memory (slot MM4) — ✅ RESOLVED (both DIMMs RMA'd + board replaced; full 1.0 TiB live 2026-12-03)
+- **Outcome:** two bad DIMMs identified — the channel-G/MM4 suspect (memtest86+ errors) and a second
+  stick with physically damaged PCB pads (silent). Both went out for RMA and are back; a new board
+  was also installed (the original CPU's marginal memory controller). Live probe 2026-12-03: full
+  8-DIMM config, all 4 NUMA nodes ~254–258 GiB. Details: `power-trip-diagnosis.md`,
+  `power-trip-instances.md`, `SYSTEM-SPEC.md` §3.
+- Original plan (kept for the record):
 - Reseat / swap / replace the DIMM in **slot MM4 (channel G)**; also try **MM2 (H)** and **MM6 (F)**.
 - **Downclock memory** (3200 → 2933/2666) — 8× Micron 128 GB DDR4-3200 8-rank ECC on a single socket is aggressive and is a plausible cause of the CECC/UE.
 - Run **memtest86** on channel G to confirm.
@@ -107,3 +286,26 @@ session (2026-09-08 00:06 and 01:41 local), cause unknown, no capture coverage f
 - `power-debug-collect.sh` — safe, idle evidence collector (reset reason, per-channel ECC tally, CPU/GPU temps, freq/governor, package power, containers, DMI map).
 - `power-trip-diagnosis.md` — findings, DIMM slot↔channel map, and the 5-step runbook (collect → DMI → ECC tally → controlled CPU/RAM/GPU isolation → re-run).
 - Controlled tests done so far: CPU 8/32/112 threads all clean (≤60 °C, no ECC); memory `write64` 24×16 GB clean (no ECC) — short tests do NOT reproduce; the fault needed sustained (hours) heavy load.
+
+### B5. Un-imported ZFS pools (post-reinstall) — TODO (needs root)
+Three `zfs_member` disks (16.4 T × 2, 931 G) are present but their pools are not imported — `sudo zpool import`
+after deciding whether the workbench wants them back. (SYSTEM-SPEC banner refes.)
+
+### B6. CECC (corrected-ECC) root cause — new board (opened 2026-10-06)
+Post-reinstall + motherboard swap, the new board shows sustained **corrected** ECC (0 uncorrected) reported by
+the CPU's UMCs. Boot 2026-10-04: 991 CE, **96 % on UMC1**; boot 2026-10-06 (RAM fans installed, user): 56 CE in
+~80 min, **100 % on UMC3** — the dominant channel moved between boots; all DIMMs passed extended memtest86+ [user].
+Decode + facts: RUN-LOG R-035/R-036. Monitor: `/var/tmp/cecc/ce-mon.csv` (30 s, ranks + Tctl + GPU power).
+- **Open — the DIMM-vs-UMC question.** Candidates: (a) multiple marginal DIMMs, (b) CPU UMC / signal path on
+  those channels. Discriminator = **swap test** (user's physical decision): move the *currently dominant*
+  channel's DIMM into the empty slot (**P0 CHANNEL D** = UMC2), reboot, watch whether CEs follow the DIMM or
+  stay in the slot. Design constraint: the dominant channel differs per boot, so repeat per boot until the
+  pattern holds.
+- **Naming the slots (root-gated):** `sudo dmidecode -t memory` (full SPD + serials) · `sudo rasdaemon` /
+  `ras-mc-decode` (full MCA register decode incl. rank/row) · `sudo ipmitool sdr` + `sel list` (DIMM temps +
+  BMC memory events). Non-root anchors established: UMC2 = P0 CHANNEL D (both EDAC + dmidecode agree on the
+  single empty slot); kernel channel = `(IPID & 0xffffffff) >> 20` [driver source, `umc_get_err_info()`].
+- **Thermal variable in play:** fans installed 2026-10-06; Tctl 44–55 °C; rate dropped ~4× but a ~1/min
+  background persists at idle — need a multi-hour post-fan baseline before calling the thermal hypothesis.
+- The old-board story (MM4/MM2/MM6, `0x08000a00` sync floods, pre-reinstall board) is **historical** —
+  different board, different slot labels (now P0 CHANNEL A–H); do not conflate the two datasets.

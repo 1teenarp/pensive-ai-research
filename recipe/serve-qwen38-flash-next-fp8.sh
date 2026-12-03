@@ -60,8 +60,18 @@
 #   LOAD_FORMAT=auto    set to "dummy" for a fast, low-risk smoke test (no 173 GB ZFS read, no real
 #     weight I/O) before committing to a real load — mirrors recipe/serve-glm-53-flash.sh's --dummy
 #   NCCL_CUMEM_HOST_ENABLE=auto|0|1   same memory-less-NUMA-node guard as the NVFP4/GLM recipes
+#   NCCL_P2P_DISABLE=0|1   0 = ALLOW NCCL P2P (default since 2026-10-23, R-050: `iommu=pt` fixed
+#     peer DMA — integrity gate PASSED, NCCL selects P2P/CUMEM, 19.7-19.8 GB/s busbw@256M = 3.7-3.8x
+#     the SHM host-bounce path; small-message latency flat ~48us @8K). Was hardcoded 1 since R-000c
+#     as a CORRECTNESS guard: without iommu=pt the driver reports P2P OK while peer writes silently
+#     land as zeros. The launcher refuses NCCL_P2P_DISABLE=0 without iommu=pt in /proc/cmdline
+#     (KNOWLEDGE §1 hard requirement — a kernel/GRUB change can silently remove the flag).
+#   CUSTOM_ALL_REDUCE=0|1  0 = keep --disable-custom-all-reduce (default; "CUSTOM all-reduce CUDA
+#     error on sm_120" predates the iommu=pt fix and may have been the same peer-DMA fault —
+#     testable again as its own increment). 1 = allow vLLM custom all-reduce (low-latency small-msg
+#     TP2 AR — the decode lever NCCL P2P did NOT move).
 #   TP=2 PP=1   tensor- vs pipeline-parallel split across the 2 GPUs (TP*PP must be 2). No NVLink/P2P
-#     on this box (NCCL_P2P_DISABLE=1 always set) — TP needs an all-reduce at ~2 sync points per layer
+#     on this box (P2P available since 2026-10-23, R-050) — TP needs an all-reduce at ~2 sync points per layer
 #     (~96 round-trips/token over the slow socket fallback); PP needs only 1-2 handoffs/token. Set
 #     TP=1 PP=2 to try pipeline parallelism instead. Confirmed 2026-09-09: the nvidia/model.py backend
 #     properly declares SupportsPP and threads get_pp_group() through the forward pass — not a stub.
@@ -78,7 +88,10 @@
 set -u
 
 REPO_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
-MODEL="${MODEL:-/buffer/cache/models/Qwen3.8-Flash-Next-FP8}"
+# 2026-10-05 (post-reinstall): /buffer no longer exists; the 173 GB FP8
+# checkpoint lives at /trunk/ai/huggingface/models/Qwen/Qwen3.8-Flash-Next-FP8
+# (verified 2026-10-04: 131/131 shards, 173 GB). Override with MODEL= if moved.
+MODEL="${MODEL:-/trunk/ai/huggingface/models/Qwen/Qwen3.8-Flash-Next-FP8}"
 IMAGE="${IMAGE:-vllm/vllm-openai:qwen38-flash-next-patched}"
 NAME="${NAME:-qwen38-flash-fp8-serve}"
 PORT="${PORT:-8092}"
@@ -93,6 +106,8 @@ KV_OFFLOADING_BACKEND="${KV_OFFLOADING_BACKEND:-native}"
 LOAD_FORMAT="${LOAD_FORMAT:-auto}"
 GPU_MEM_UTIL="${GPU_MEM_UTIL:-0.95}"
 NCCL_CUMEM_HOST_ENABLE="${NCCL_CUMEM_HOST_ENABLE:-auto}"
+NCCL_P2P_DISABLE="${NCCL_P2P_DISABLE:-0}"       # 0 = P2P allowed (valid 2026-10-23, R-050; needs iommu=pt, checked below); 1 = old correctness guard
+CUSTOM_ALL_REDUCE="${CUSTOM_ALL_REDUCE:-0}"     # 0 = keep --disable-custom-all-reduce (default); 1 = allow vLLM custom AR (retest post-iommu=pt)
 TP="${TP:-2}"
 PP="${PP:-1}"                                   # PP>1 is a dead end here — see header note (PLE offload guard)
 SPEC_METHOD="${SPEC_METHOD:-mtp}"               # confirmed working; set empty to disable
@@ -107,8 +122,15 @@ log(){ echo "[qwen-fp8] $*"; }
 die(){ log "ERROR: $*"; exit 1; }
 
 check_image(){
-  docker image inspect "$IMAGE" >/dev/null 2>&1 \
-    || die "image $IMAGE missing (should already be pulled for the NVFP4 recipe): docker pull $IMAGE"
+  if docker image inspect "$IMAGE" >/dev/null 2>&1; then
+    return 0
+  fi
+  # The -patched image is a LOCAL build (base is the public
+  # vllm/vllm-openai:qwen38-flash-next + the FP8-PLE selector patch from
+  # vLLM #54765) — it is NOT pullable. Build it explicitly:
+  log "image $IMAGE missing — building via recipe/build-qwen38-image.sh"
+  bash "$REPO_DIR/recipe/build-qwen38-image.sh" --vllm \
+    || die "patched-image build failed; see recipe/build-qwen38-image.sh"
 }
 
 require_gpus_free(){
@@ -167,6 +189,18 @@ check_capture_alive(){
   else
     log "capture alive: $latest updated ${age}s ago"
   fi
+}
+
+check_p2p_prereq(){
+  # KNOWLEDGE §1 (2026-10-23, R-049/R-050): NCCL P2P works ONLY with iommu=pt on the kernel cmdline.
+  # Without it the driver reports P2P OK while every peer write silently lands as zeros — and a new
+  # kernel install or update-grub can remove the flag without any warning. Fail loudly here instead
+  # of serving silently-corrupted collectives.
+  [ "$NCCL_P2P_DISABLE" = "0" ] || { log "NCCL_P2P_DISABLE=1 — old correctness guard active (P2P off)"; return 0; }
+  if ! grep -q 'iommu=pt' /proc/cmdline; then
+    die "NCCL_P2P_DISABLE=0 but 'iommu=pt' is missing from /proc/cmdline — peer writes will silently corrupt (KNOWLEDGE §1, R-049/R-050). Add iommu=pt to GRUB and reboot, or run with NCCL_P2P_DISABLE=1."
+  fi
+  log "iommu=pt present in /proc/cmdline — P2P allowed (NCCL_P2P_DISABLE=0)"
 }
 
 check_numa_topology(){
@@ -247,6 +281,11 @@ start_serve(){
   if [ -n "$SPEC_METHOD" ]; then
     spec_args+=(--speculative-config "{\"method\":\"${SPEC_METHOD}\",\"num_speculative_tokens\":${SPEC_TOKENS}}")
   fi
+  # Custom all-reduce: disabled by default (sm_120 CUDA-error history). With iommu=pt (R-050) the
+  # underlying peer-DMA fault is gone, so CUSTOM_ALL_REDUCE=1 drops the flag and lets vLLM's
+  # gpu_p2p_access_check (a real transfer) decide.
+  local car_args=()
+  [ "$CUSTOM_ALL_REDUCE" = "1" ] || car_args+=(--disable-custom-all-reduce)
   local api_args=()
   [ -n "$API_KEY" ] && api_args+=(--api-key "$API_KEY")
   local publish="$PORT:8000"
@@ -257,7 +296,7 @@ start_serve(){
     --gpus all --shm-size 16g --ipc=host \
     --cap-add SYS_PTRACE --security-opt seccomp=unconfined --security-opt apparmor=unconfined \
     -v "$MODEL":/model:ro -p "$publish" \
-    -e NCCL_P2P_DISABLE=1 -e VLLM_PLE_CPU_OFFLOAD=1 -e VLLM_QWEN38_PLE_FP8_SCALE=1 \
+    -e NCCL_P2P_DISABLE="$NCCL_P2P_DISABLE" -e VLLM_PLE_CPU_OFFLOAD=1 -e VLLM_QWEN38_PLE_FP8_SCALE=1 \
     -e VLLM_WORKER_MULTIPROC_METHOD=spawn \
     "${alloc_conf_env[@]}" \
     "${cumem_env[@]}" \
@@ -265,7 +304,7 @@ start_serve(){
     /model --tensor-parallel-size "$TP" --pipeline-parallel-size "$PP" \
     --served-model-name "$SERVED_MODEL" \
     --max-model-len "$MAX_MODEL_LEN" --max-num-seqs "$MAX_NUM_SEQS" \
-    --gpu-memory-utilization "$GPU_MEM_UTIL" --disable-custom-all-reduce \
+    --gpu-memory-utilization "$GPU_MEM_UTIL" "${car_args[@]}" \
     --max-parallel-loading-workers 1 \
     --host 0.0.0.0 \
     "${api_args[@]}" \
@@ -285,14 +324,19 @@ status(){
 ACTION="${1:---restart}"
 SKIP_CAP=""
 SKIP_EDAC=""
-case "$ACTION" in
-  *--no-capture*) ACTION="--restart"; SKIP_CAP="--no-capture" ;;
-  *--no-edac*)    ACTION="--restart"; SKIP_EDAC="--no-edac" ;;
-esac
+# Scan ALL args (not just $1) so `--start --no-capture` works as documented.
+# 2026-10-05 fix: the old case only matched $1, so a modifier after the action
+# (e.g. `--start --no-capture`) was silently ignored and capture got armed.
+for a in "$@"; do
+  case "$a" in
+    --no-capture) SKIP_CAP="--no-capture" ;;
+    --no-edac)    SKIP_EDAC="--no-edac" ;;
+  esac
+done
 
 case "$ACTION" in
   --start|--restart)
-    check_image; require_gpus_free
+    check_image; require_gpus_free; check_p2p_prereq
     arm_capture "$SKIP_CAP"; arm_edac_watch "$SKIP_EDAC"
     apply_power_cap; check_capture_alive; check_numa_topology
     [ "$LOAD_FORMAT" = "auto" ] && drop_caches
