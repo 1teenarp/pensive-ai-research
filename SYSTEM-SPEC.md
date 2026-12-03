@@ -1,6 +1,14 @@
 # System Specifications — build "pensive"
 
-> **STATUS BANNER (updated 2026-11-14).**
+> **STATUS BANNER (updated 2026-12-03).**
+> - **2026-12-03 (live-verified reconciliation snapshot): full 1.0 TiB RAM is back** — RMA
+>   replacement DIMMs + a new board are installed; all 4 NUMA nodes populated at ~254–258 GiB
+>   (~222 GiB available at probe; `free -h` / `numactl -H` to re-verify). Driver 595.99.02 matched
+>   (`/proc/driver/nvidia/version` = `modinfo nvidia`); `iommu=pt` on the cmdline, peer access
+>   live since R-050. **No pensive serve running** — GPUs held by non-pensive containers
+>   (`inkling-vllm` :8000, `inkling-llamacpp` :8001, ~64 GB each); exclusivity gates will refuse a
+>   start until they stop. Current one-command server: **Recipe B** (`serve-qwen38-27b-fp8.sh`,
+>   port 8096 — R-057/R-058 2026-11-15: 22.6–24 tok/s eager, MTP ~2.8×, native 262k ctx).
 > - **2026-11-14: Recipe A (Qwen3.8-Flash-Next-NVFP4) re-proven with the P2P guard retired —
 >   72–74 tok/s, serving now on port 8090** (R-055/R-056; the Sept 39–55 band was measured on the
 >   pre-repair box — new board, all 8 DIMMs, driver 595, P2P large-msg 3.7× are candidates for the
@@ -105,10 +113,10 @@
 >   restart `/var/tmp/cecc` monitor). GLM NVFP4 + KT docker images were lost in the reinstall;
 >   rebuild path fully prepared (PROJECT-TODOS A7).
 >
-Date: 2026-09-10; RAM/NUMA and driver state re-verified against live hardware **2026-09-15** (RAM
-unchanged: 751 GiB across 4 nodes, ~543 GiB available). Re-verify with `numactl -H` / `free -h` before
-relying on any figure in §3 — the RAM config has changed twice already this week and may change again
-once the 2 bad DIMMs are RMA'd and replacements reinstalled.
+Date: 2026-09-10; RAM/NUMA and driver state re-verified against live hardware **2026-09-15**, and
+**again 2026-12-03** (RAM: full 1.0 TiB, 8 DIMMs, all 4 nodes ~254–258 GiB — RMA replacements and
+the new board are in). Re-verify with `numactl -H` / `free -h` before
+relying on any figure in §3 — the RAM config has changed three times already.
 Scope: machine hardware/inference-capability assessment that informs what models can run locally on
 this build. The system's actual, live spec snapshot lives in `power-debug-collect.sh` output; this file
 is the curated reference for planning.
@@ -117,12 +125,12 @@ is the curated reference for planning.
 > The isolation testing (see `power-trip-diagnosis.md`, `power-trip-instances.md`) identified **two**
 > faulty sticks, not one: the original channel-G/MM4 suspect (was throwing memtest86+ errors) **and** a
 > second stick found to have physically damaged PCB pads (chipped/missing small components) — silently
-> bad, wouldn't have shown up as a clean memtest failure. Both are now pulled for RMA; the other 6
-> known-good sticks are back in. **All 4 NUMA nodes have memory again** (uneven population — see §3),
-> so the memory-less-GPU-local-node NCCL workaround (§2) no longer triggers on either GPU, though the
-> auto-detecting scripts still carry it harmlessly for whenever DIMMs move again. Total live RAM is now
-> ~751 GiB (6×128 GB), up from the ~499 GiB isolation-testing low point, still short of the 1 TiB
-> nameplate until the 2 RMA replacements arrive and go in.
+> bad, wouldn't have shown up as a clean memtest failure. Both were pulled for RMA; the other 6
+> known-good sticks went back in. **All 4 NUMA nodes had memory again** (uneven population — see §3),
+> so the memory-less-GPU-local-node NCCL workaround (§2) no longer triggered on either GPU, though the
+> auto-detecting scripts still carry it harmlessly for whenever DIMMs move again. Live RAM was
+> ~751 GiB (6×128 GB) through the interim. **UPDATE 2026-12-03: both RMA replacements are in and the
+> board was replaced — full 1 TiB / 8-DIMM config live again, all 4 nodes ~254–258 GiB.**
 >
 > **RESOLVED 2026-09-15 — NVIDIA driver/library version mismatch (found 2026-09-10).** Both sides now
 > read **580.178.04** (`/proc/driver/nvidia/version` and `modinfo nvidia`), so GPU containers launch
@@ -213,24 +221,24 @@ vLLM CPU offload (`--cpu-offload-gb`) can extend VRAM for very large models as a
 ## 3. Memory (host RAM)
 
 **Re-verify live before relying on any number here** (`numactl -H` for per-node size/NUMA-node
-population, `free -h` for total/available) — the config has changed twice this week and will change
-again once the 2 RMA replacement DIMMs arrive and go in.
+population, `free -h` for total/available) — the config has changed three times: 8 → 4 → 6 → 8
+DIMMs. **UPDATE 2026-12-03: full config restored** — both RMA replacement DIMMs are in and the
+board was replaced; all 8 slots populated, all 4 NUMA nodes at ~254–258 GiB.
 
-| Property | Nameplate (original, 8 DIMMs) | 2026-09-08 isolation-testing low point | **Live now (2026-09-10, 6-DIMM interim)** |
+| Property | Nameplate (original, 8 DIMMs) | 2026-09-08 isolation-testing low point | **Live 2026-12-03 (full config restored)** |
 |---|---|---|---|
-| Total | 1.0 TiB (8 × 128 GB Micron DDR4-3200 8-rank RDIMM) | ~499 GiB (4 DIMMs) | **~751 GiB (6 DIMMs)** |
-| NUMA nodes with memory | 4 (0–3) | 2 (nodes 0, 1) | **4 (0–3) — all populated, unevenly** |
-| Per-node size | ~256 GiB each | nodes 0/1 ~250 GiB, nodes 2/3 = 0 | **node0 129 GiB (1 DIMM), node1 258 GiB (2 DIMMs), node2 129 GiB (1 DIMM), node3 254 GiB (2 DIMMs)** |
-| Available | ~925 GiB | ~490 GiB | **~742 GiB (see live `free -h`)** |
+| Total | 1.0 TiB (8 × 128 GB Micron DDR4-3200 8-rank RDIMM) | ~499 GiB (4 DIMMs) | **1.0 TiB (8 DIMMs — RMA replacements + new board installed)** |
+| NUMA nodes with memory | 4 (0–3) | 2 (nodes 0, 1) | **4 (0–3) — all populated, ~even** |
+| Per-node size | ~256 GiB each | nodes 0/1 ~250 GiB, nodes 2/3 = 0 | **node0 257.5 GiB, node1 258.0 GiB, node2 258.0 GiB, node3 253.9 GiB** |
+| Available | ~925 GiB | ~490 GiB | **~222 GiB at the 2026-12-03 probe (heavy page cache in use; see live `free -h`)** |
 
 Plenty of RAM either way — not the capacity constraint for the model sizes this box targets; can
 RAM-offload or use huge KV caches. **Root cause of the recurring fault is now identified as two bad
 DIMMs**, not one: the original channel-G/MM4 suspect (memtest86+ errors) and a second stick found to
 have physically damaged PCB pads (chipped/missing small components) — a silent failure mode memtest
-wouldn't have caught on its own. Both are pulled for RMA; the other 6 known-good sticks are reinstalled
-(the uneven per-node sizes above reflect which of the original 8 slots lost a stick). Plan: RMA the 2
-bad sticks, reinstall the replacements, return to the full 1 TiB / 8-DIMM config. See the hardware-status
-banner at the top of this file and `power-trip-diagnosis.md` for the up-to-date plan.
+wouldn't have caught on its own. Both went out for RMA and are back; the board was replaced too
+(2026-12-03 probe: full 8-DIMM config live, ~even per-node population). See the hardware-status
+banner at the top of this file and `power-trip-diagnosis.md` for the full story.
 
 ## 4. Storage
 

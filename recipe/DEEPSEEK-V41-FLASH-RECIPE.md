@@ -1,6 +1,13 @@
 # DeepSeek-V4.1-Flash on "pensive" — recipe
 
-Date: 2026-10-12 (intake); updated 2026-10-17 00:55. Status: **FP8 path closed as a dead end (R-044): A4 + A5 both OOM'd the 751 GiB host even with clean RAM + no concurrent download — structural footprint ~589 GiB + ~78 GiB overhead > RAM, no tuning knob fixes it.** **Active path: NVFP4** (`nvidia/DeepSeek-V4.1-Flash-NVFP4`) — download complete 48/48 (429 GB = 399.5 GiB), Stage 0 PASS (2026-10-17 00:55); **next: Stage 1 `--dummy`** on the new launcher. FP8 download complete (48/48, 484 GB) but unservable here.
+Date: 2026-10-12 (intake); updated 2026-10-18. Status: **both paths closed.** FP8 closed as a dead
+end (R-044): structural footprint ~589 GiB + ~78 GiB overhead > 751 GiB RAM, no tuning knob fits.
+NVFP4 closed 2026-10-18 (R-045→R-048): Stage 2 real serve + instrumented py-spy probes show model
+*construction* ramping host memory ≥672 GiB with **no plateau** (UVA offloader pinning during
+`make_layers`, ~2 GiB/s; ~243 GiB pinned unattributed) — **NVFP4 TP2 cannot complete construction
+in 751 GiB**. Downloads complete (FP8 484 GB, NVFP4 429 GB); launchers and evidence retained.
+Reopen only with more RAM, a KTransformers-style CPU-expert path, or an upstream fix to
+construction-time pinning.
 Launcher (NVFP4, active): `recipe/serve-deepseek-v41-flash-nvfp4.sh` (port 8095) — `--check` → `--dummy` → `--serve` → `--wait`/`--status`.
 The FP8 launcher `recipe/serve-deepseek-v41-flash.sh` (port 8094) is retained for reference; its path is closed (R-044).
 Image: `vllm/vllm-openai:v0.31.0-cu129-tcfix` (derived 2026-10-13 from the official `v0.31.0-cu129`; `recipe/build-v41flash-image.sh` — P12-clean, see below).
@@ -23,7 +30,10 @@ Image: `vllm/vllm-openai:v0.31.0-cu129-tcfix` (derived 2026-10-13 from the offic
   index *tensor entries* 188,245 instead of distinct *files* 48 — caught at the gate on the first
   `--serve` attempt); `glm53-nvfp4-serve` added to PEERS. **Stage 2 real serve launched
   2026-10-18 ~22:55** (conservative flags; sampler `/var/tmp/v41-s2-memsample.log`; klog capture
-  + EDAC watch armed; power caps 300 W — 250 W still needs root).
+  + EDAC watch armed; power caps 300 W — 250 W still needs root). **Outcome (R-047/R-048): OOM at
+  the same ~672 GiB as the dummy — the ramp is the real-load path too (`sharded_rdt_engine.py`
+  materializes layers); instrumented probes found no plateau. Verdict: NVFP4 TP2 cannot complete
+  construction in 751 GiB. Path closed.**
 
 - **2026-10-16→17 (R-044 + NVFP4 pivot):** FP8 closed — A4 (16:41) and A5 (17:01) both
   host-OOM'd on clean RAM, no download: measured structural footprint ≈ 589 GiB

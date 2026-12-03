@@ -41,7 +41,7 @@ to be **software or capacity**, and that is where most of the work went.
 | **GPU** | 2× NVIDIA RTX PRO 5000 72 GB Blackwell (`sm_120`) — ~147 GB VRAM, **~128–135 GB usable** for a single serving process. Native FP8 **and NVFP4**. |
 | **Interconnect** | **No NVLink**; the two cards sit on different root complexes / NUMA nodes (`SYS` in `topo -m`). This single fact shapes almost every recipe here. |
 | **CPU** | AMD EPYC 7663 — 56c/112t, 1 socket, **NPS4 (4 NUMA nodes)** |
-| **RAM** | 1 TiB nameplate (8× 128 GB DDR4-3200 RDIMM); **~751 GiB live** across all 4 nodes (2 sticks out for RMA) |
+| **RAM** | 1.0 TiB (8× 128 GB DDR4-3200 RDIMM) — **full config live again** (RMA replacements + new board installed; re-verify with `free -h`) |
 | **Host→GPU** | **~8.6 GB/s pageable, ~10.2 GB/s pinned** (measured) — the hard ceiling on every offloaded model |
 | **Storage** | `/trunk/ai` ZFS 17 T (~175 MB/s, model library) · `/buffer` NVMe 1 T (images, telemetry) · root NVMe 512 G |
 | **Software** | Docker + vLLM (incl. a patched image) + SGLang + llama.cpp, NVIDIA Container Toolkit |
@@ -55,16 +55,23 @@ Full detail, with a "currently broken" banner at the top: [`SYSTEM-SPEC.md`](SYS
 | Model | Format / size | Config | Measured | Recipe |
 |---|---|---|---|---|
 | **Qwen3.8-Flash-Next-FP8** | FP8 MoE, 125B/6B, 173 GB | TP2, 8 GB/wkr weight offload, **native 262,144 ctx**, CUDA graphs + MTP spec decode (4) | **~20–24 tok/s** steady state (vs ~11.5 graphs-only, ~8 eager); 54.5 GiB/rank resident | Recipe C |
-| **Qwen3.8-Flash-Next-NVFP4** | NVFP4 MoE, 125B/6B, 124 GB | TP2, native 262,144 ctx, CUDA graphs, PLE offloaded to RAM | **~39–55 tok/s** (~4× the eager baseline) | Recipe A |
-| **Qwen3.8-27B-NVFP4** | NVFP4 dense, 22 GB | single GPU | comfortable; the fast/lean tier | Recipe B |
+| **Qwen3.8-Flash-Next-NVFP4** | NVFP4 MoE, 125B/6B, 124 GB | TP2, native 262,144 ctx, CUDA graphs, PLE offloaded to RAM, P2P on | **72–74 tok/s** re-proven 2026-11-14 on the new board (R-055/R-056; Sept band was 39–55) | Recipe A |
+| **Qwen3.8-27B-FP8** | FP8 dense, 27B, 29 GB | single GPU, native 262,144 ctx, in-checkpoint MTP | **22.6–24 tok/s** eager, MTP ~2.8× — proven 2026-11-15 (R-057/R-058) | Recipe B |
+| **Qwen3.8-27B-NVFP4** | NVFP4 dense, 22 GB | single GPU | comfortable; the fast/lean tier (worked in past) | — |
+| **GLM-5.3-Flash (KTransformers)** | FP8 MoE, 320B/18B, 305 GB | GPU0 attention + CPU experts, full 501k ctx | **~5.81 tok/s** bs=1 (2.4× the vLLM path) — serving since 2026-10-01 (R-031) | GLM KT recipe |
+| **GLM-5.3-Flash-NVFP4** | NVFP4 MoE, 320B/18B, 190.5 GiB | TP2 + 32 GB/wkr offload, NoPE image, eager | **~2.4–2.5 tok/s** (comm-bound) — proven 2026-09-24 (R-020) | GLM NVFP4 recipe |
 | **Qwen3.5-397B-A17B-NVFP4** | NVFP4 MoE, 223 GB | TP1 + 200 GB host-RAM weight offload | **~1.0 tok/s** — and we can tell you exactly why (see below) | offload research |
 
 Recipes A/B/C with the complete flag sets, the rejected alternatives, and the bottleneck forensics:
 [`recipe/MODEL-CATALOG.md`](recipe/MODEL-CATALOG.md).
 
-**In flight:** `nvidia/GLM-5.3-Flash-NVFP4` (320B/18B MoE, NVFP4, 1M context) — 190 GiB, 33 shards,
-**download completed 2026-09-14**; staged plan and launcher ready, Stage 0 is the next action.
-→ [`recipe/GLM-53-FLASH-NVFP4-RECIPE.md`](recipe/GLM-53-FLASH-NVFP4-RECIPE.md)
+**Latest proven (2026-11-15):** Recipe B — `Qwen/Qwen3.8-27B-FP8`, port 8096, single GPU, native
+262k context, in-checkpoint MTP (~2.8×) at 22.6–24 tok/s eager. → `RESUME-NOTE.md`
+
+**Closed:** `nvidia/DeepSeek-V4.1-Flash-NVFP4` (429 GB) — model *construction* ramps host memory
+≥672 GiB with no plateau; it cannot complete at TP2 in 751 GiB (R-045→R-048). The FP8 variant
+closed earlier (R-044: no tuning knob fits). Both post-mortems are thorough —
+→ [`recipe/DEEPSEEK-V41-FLASH-RECIPE.md`](recipe/DEEPSEEK-V41-FLASH-RECIPE.md)
 
 ---
 
@@ -125,7 +132,10 @@ The transferable results — the parts that would still be true on someone else'
 ### Interconnect and parallelism
 - **Cross-NUMA, no-NVLink GPUs hang NCCL.** Default P2P/CUMEM channels complete
   `init_process_group` and then never finish `all_reduce`. Reproducible on **both vLLM and SGLang**.
-  Fix: `NCCL_P2P_DISABLE=1` (falls back to the socket path). → `PROJECT-TODOS.md` A2
+  Interim fix was `NCCL_P2P_DISABLE=1`; the deeper root cause (peer writes silently discarded) was
+  **fixed 2026-10-23 by `iommu=pt`** (R-049/R-050) — peer access restored both directions, NCCL
+  selects `P2P/CUMEM` at 3.7× large-message busbw, and the disable-guard is retired (launchers
+  default it to 0 with an `iommu=pt` preflight). → `PROJECT-TODOS.md` A2, `KNOWLEDGE.md` §1
 - **TP is not free when the wire is slow.** With collectives bouncing through host RAM, one decode
   round is ~104 *blocking* all-reduces — the GPUs sit at 99 % "utilization" drawing 100 W of 300 W
   with 9 % memory throughput. That signature is **NCCL spin-wait, not work**, and it put a
@@ -174,8 +184,11 @@ spec-decode path makes them wildly unrepresentative.
 - An apt upgrade can update the NVIDIA userspace libraries while leaving the **old kernel module
   loaded** — breaking `nvidia-smi` and every GPU container host-wide, with an error that looks
   model-specific but isn't. Always compare `/proc/driver/nvidia/version` against `modinfo nvidia`.
-- `iommu=pt` is absent on this host and is the leading suspect for the historic P2P hangs — the
-  largest untaken architectural lever here. → `recipe/MODEL-CATALOG.md`, bottleneck investigation
+- `iommu=pt` was absent on this host and was the leading suspect for the historic P2P hangs —
+  **taken 2026-10-23 (R-049/R-050)**: peer writes correct in both directions, NCCL selects
+  `P2P/CUMEM`, large-message busbw 3.7–3.8×. Decode speed did not move (FP8 decode is
+  kernel-bound, not comm-bound) — the fix bought correctness and large-transfer bandwidth, not
+  small-message latency. → `recipe/MODEL-CATALOG.md`, bottleneck investigation
 
 ---
 
@@ -202,7 +215,8 @@ Full table with sizes, types and per-model verdicts: [`recipe/MODEL-CATALOG.md`]
 The box used to hard-reset under heavy memory load. That investigation ran across **nine documented
 failure instances** and ended in a root cause: **two bad DIMMs** — the channel-G/MM4 suspect that
 threw memtest86+ errors, and a second stick with physically damaged PCB pads that memtest alone would
-never have caught. Both are out for RMA; all four NUMA nodes are populated again at ~751 GiB.
+never have caught. Both went out for RMA and are back; the board was replaced too, and the full
+1.0 TiB / 8-DIMM config is live again (live probe 2026-12-03).
 
 What makes it worth reading even if your hardware is fine:
 
@@ -247,7 +261,9 @@ host; it isn't documented in this repo yet.
 | [`AGENTS.md`](AGENTS.md) | **Operating manual** — read first. Method, staged ladder, launcher contract, triage, templates. |
 | [`SYSTEM-SPEC.md`](SYSTEM-SPEC.md) | Hardware/software spec + live status banner of anything currently broken. |
 | [`recipe/MODEL-CATALOG.md`](recipe/MODEL-CATALOG.md) | Every model on disk, fit verdicts, Recipes A/B/C with measured numbers and bottleneck forensics. |
-| [`recipe/GLM-53-FLASH-RECIPE.md`](recipe/GLM-53-FLASH-RECIPE.md) · [`-NVFP4-`](recipe/GLM-53-FLASH-NVFP4-RECIPE.md) | Staged per-model recipes for the 320B GLM-5.3-Flash pair (FP8 and NVFP4). |
+| [`recipe/GLM-53-FLASH-RECIPE.md`](recipe/GLM-53-FLASH-RECIPE.md) · [`-NVFP4-`](recipe/GLM-53-FLASH-NVFP4-RECIPE.md) · [`-KT-`](recipe/GLM-53-FLASH-KT-RECIPE.md) | Staged per-model recipes for the GLM-5.3-Flash paths: FP8, NVFP4 (offload tier), and KTransformers CPU-experts (fastest). |
+| [`recipe/DEEPSEEK-V41-FLASH-RECIPE.md`](recipe/DEEPSEEK-V41-FLASH-RECIPE.md) | DeepSeek-V4.1-Flash — intake, the FP8 dead end (R-044), and the NVFP4 construction-OOM close-out (R-045→R-048). Both paths closed; kept as the host-memory forensics reference. |
+| [`kvcache.md`](kvcache.md) | KV-cache research: quantization options and the A4.0 stepped campaign for Qwen3.8-Flash-Next (seqs=2 verdict). |
 | [`README-ramoffload-research.md`](README-ramoffload-research.md) | Serving models larger than VRAM: theory, provider comparison, empirical results, bottleneck benchmark. |
 | [`README-3gpu.md`](README-3gpu.md) | What a third GPU would unlock (~220 GB VRAM) — speculative capability assessment. |
 | [`why-databric-syncflood-not-interceptable.md`](why-databric-syncflood-not-interceptable.md) | Educational deep-dive: CE vs. UE, fabric floods, why software can't catch it. |
@@ -263,26 +279,27 @@ host; it isn't documented in this repo yet.
 
 ---
 
-## Status snapshot — 2026-09-15 (live-verified)
+## Status snapshot — 2026-12-03 (live-verified)
 
-- **Host healthy.** NVIDIA driver matched again at 580.178.04 (the 2026-09-10 module/library mismatch
-  that blocked every GPU container is resolved). All 4 NUMA nodes populated: 129 / 258 / 129 / 254 GB,
-  **751 GiB total, ~543 GiB available**.
-- **No server currently running**; `powertrip-capture` is armed. Recipe C
-  (`serve-qwen38-flash-next-fp8.sh --restart`) is the one-command path back to a serving box.
-- **`nvidia/GLM-5.3-Flash-NVFP4` — blocked, and now understood.** Stage 1 (`--dummy`) ran tonight and
-  died at KV-cache init (`pe_dim must be 64 for fp8_ds_mla`). Reading the image's backend selector
-  showed the wall is structural: on **sm_120** the only surviving MLA backend requires `fp8_ds_mla`,
-  whose kernel assumes the DeepSeek rope shape, while this model is **NoPE** (`qk_rope_head_dim: 0`).
-  Upstream implements exactly this shape — for **SM90/Hopper only**. No flag bridges it. Everything
-  upstream of attention proved out: the ModelOpt-NVFP4 loader works, TP2 NCCL is clean, backend
-  selection succeeds. Forward paths: newer vLLM, SGLang, or Hopper.
-  → [`RUN-LOG.md`](RUN-LOG.md) R-014, generalized as [`KNOWLEDGE.md`](KNOWLEDGE.md) P-H
-- **Open questions, in priority order:** can any runtime serve GLM-5.3-Flash on sm_120 (newer vLLM or
-  SGLang); does Instance 8's `0xCF9` software reset reproduce on a non-FP8 MoE finalize path; would
-  `iommu=pt` restore PCIe P2P and lift the TP2 latency floor.
-- **Outstanding hardware:** 2 DIMMs out for RMA; back to the full 1 TiB / 8-DIMM config when the
-  replacements land.
+- **Host healthy.** Driver matched at 595.99.02 (`/proc/driver/nvidia/version` = `modinfo nvidia`).
+  **Full 1.0 TiB RAM is back** — RMA replacement DIMMs plus a new board are installed; all 4 NUMA
+  nodes populated at ~254–258 GiB (~222 GiB available at probe). `iommu=pt` is on the kernel cmdline
+  and GPU peer access works (R-050).
+- **No pensive serve is running.** The GPUs are currently held by non-pensive containers
+  (`inkling-vllm` :8000, `inkling-llamacpp` :8001, ~64 GB each) — the launchers' exclusivity gate
+  will refuse to start until those stop. One-command path back: Recipe B
+  (`bash recipe/serve-qwen38-27b-fp8.sh --serve`, port 8096).
+- **Proven stack:** Recipe A NVFP4 **72–74 tok/s** (R-055/R-056, 2026-11-14) · Recipe B FP8
+  **22.6–24 tok/s** + MTP ~2.8× (R-057/R-058, 2026-11-15) · GLM-5.3-Flash via KTransformers
+  **~5.8 tok/s** at full 501k ctx (R-031) and via vLLM NVFP4 offload **~2.4–2.5 tok/s** (R-020).
+- **Blocked:** DeepSeek-V4.1-Flash — FP8 closed (R-044, no knob fits), NVFP4 closed at model
+  construction (R-045→R-048: ≥672 GiB ramp, no plateau, cannot complete in 751 GiB at TP2).
+  A KTransformers-style CPU-expert approach is the untested alternative.
+- **Open questions, in priority order:** GLM-5.3-Flash-NVFP4 Stage 3 (MTP on the offload tier);
+  attribution of Recipe A's 39–55 → 72–74 tok/s jump (board vs DIMMs vs driver vs P2P); whether
+  DeepSeek-V4.1 is reachable at all on 2 GPUs.
+- **Outstanding hardware: none.** Both RMA DIMMs are back and the board was replaced;
+  `SYSTEM-SPEC.md` §3 reflects the 2026-12-03 live probe.
 
 ---
 

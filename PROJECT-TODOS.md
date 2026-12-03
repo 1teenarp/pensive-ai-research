@@ -207,9 +207,15 @@ integrity probe, not the flag. Steps (recipe §4 "Stage 3-NB", one variable each
 
 ---
 
-### A8. DeepSeek-V4.1-Flash intake — OPENED 2026-10-12 (R-042)
+### A8. DeepSeek-V4.1-Flash intake — ✅ CLOSED 2026-10-18 (R-042…R-048): both paths blocked by host RAM
 Most-capable model this box can plausibly serve: 763B total (552B backbone + 196B Engram), 16B
 active, 1M native ctx, MIT, vendor-published (P12-clean). 510 GB on disk (FP8 dense + FP4 experts).
+- **Outcome:** FP8 closed R-044 (structural footprint ≈667 GiB peak, no tuning knob fits); NVFP4
+  closed R-045→R-048 (model *construction* ramps host memory ≥672 GiB with no plateau — the UVA
+  offloader pins during `make_layers`; **cannot complete construction in 751 GiB at TP2**).
+- **Reopen only with:** more RAM, a KTransformers-style CPU-expert path, or an upstream fix to
+  construction-time pinning. Full story: `recipe/DEEPSEEK-V41-FLASH-RECIPE.md`.
+- Original intake notes (kept for the record):
 - **Runtime:** official `vllm/vllm-openai:v0.31.0-cu129` (pulled 2026-10-12) — native
   `DeepseekV41ForCausalLM` + `DSparkV41DraftModel`; spec method `"dspark"` (`"mtp"` is rejected
   for v41); P7 gate passed. No patches needed.
@@ -230,7 +236,13 @@ active, 1M native ctx, MIT, vendor-published (P12-clean). 510 GB on disk (FP8 de
 
 Root cause of the sudden power-off: **uncorrectable memory error → data-fabric sync-flood reset + CPU internal thermal-limit trip** (reset reason `0x08000a00`). ECC errors concentrated on **channel G / slot MM4** (2,294 of 2,741), with MM2 (H) and MM6 (F) secondary. See `power-trip-diagnosis.md` + `power-debug-collect.sh`.
 
-### B1. Fix the failing memory (slot MM4) — TODO (needs physical/BIOS access)
+### B1. Fix the failing memory (slot MM4) — ✅ RESOLVED (both DIMMs RMA'd + board replaced; full 1.0 TiB live 2026-12-03)
+- **Outcome:** two bad DIMMs identified — the channel-G/MM4 suspect (memtest86+ errors) and a second
+  stick with physically damaged PCB pads (silent). Both went out for RMA and are back; a new board
+  was also installed (the original CPU's marginal memory controller). Live probe 2026-12-03: full
+  8-DIMM config, all 4 NUMA nodes ~254–258 GiB. Details: `power-trip-diagnosis.md`,
+  `power-trip-instances.md`, `SYSTEM-SPEC.md` §3.
+- Original plan (kept for the record):
 - Reseat / swap / replace the DIMM in **slot MM4 (channel G)**; also try **MM2 (H)** and **MM6 (F)**.
 - **Downclock memory** (3200 → 2933/2666) — 8× Micron 128 GB DDR4-3200 8-rank ECC on a single socket is aggressive and is a plausible cause of the CECC/UE.
 - Run **memtest86** on channel G to confirm.
