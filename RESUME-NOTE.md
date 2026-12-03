@@ -1,4 +1,26 @@
-# RESUME NOTE — Qwen3.8-Flash-Next-NVFP4 serving + power-trip capture
+# RESUME NOTE — Qwen3.8-27B-FP8 serving (current) + power-trip capture
+Last updated: 2026-11-15 (Recipe B proven and serving)
+
+## One-line status
+✅ **`qwen38-27b-fp8-serve` (Qwen/Qwen3.8-27B-FP8, port 8096) is the CURRENT server** — proven
+2026-11-15 (RUN-LOG R-057/R-058): TP1, native 262,144 ctx, in-checkpoint MTP (2.8×), 22.6–24 tok/s
+eager. 29 GiB weights on GPU0; GPU1 idle.
+
+## Bring the current server back up
+```bash
+bash recipe/serve-qwen38-27b-fp8.sh --serve     # arms safety, loads real weights (~5 min)
+bash recipe/serve-qwen38-27b-fp8.sh --wait      # poll until READY / dead / timeout
+bash recipe/serve-qwen38-27b-fp8.sh --status    # container + GPUs + HTTP + log tail
+bash recipe/serve-qwen38-27b-fp8.sh --stop      # idempotent
+```
+See `recipe/MODEL-CATALOG.md` "Recipe B" for the measured config and env overrides
+(MAX_MODEL_LEN, SPEC_CONFIG, KV_CACHE_DTYPE, ENFORCE_EAGER, BIND_HOST, API_KEY, …).
+
+---
+
+# HISTORICAL — Qwen3.8-Flash-Next-NVFP4 serving (superseded 2026-11-15; kept for the
+# PLE/offload/CUDA-graph findings that Recipe A/C still rely on)
+
 Last updated: 2026-09-06 (manual-only serve decision)
 
 ## One-line status

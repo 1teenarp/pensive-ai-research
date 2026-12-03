@@ -134,7 +134,25 @@ exists on this board).
   trusts `canAccessPeer` and writes peer memory directly gets **zeros and no error**. vLLM's
   `gpu_p2p_access_check` does a real data transfer and correctly returns False both ways, which is
   why `--disable-custom-all-reduce` has held — that guard is load-bearing, not belt-and-braces.
+  **⚠️ UPDATE 2026-10-23 (R-049/R-050): the guard's justification is GONE — `iommu=pt` fixed the
+  peer path; the 2026-09-24 gate now PASSES and NCCL selects `P2P/CUMEM` (✅ RESOLVED note in the
+  R-038 entry below). Retire the guard from launchers via the staged ladder.
+  `--disable-custom-all-reduce` is a SEPARATE sm_120 issue and still holds (confirmed R-053).**
   → `evidence/p2p-probe-2026-09-24/`
+
+**`iommu=pt` is a HARD REQUIREMENT for GPU peer access on this box.** `[measured 2026-10-23,
+R-049/R-050]` Boot A (BIOS settings changed, cmdline **without** `iommu=pt`): the 2026-09-24 gate
+FAILED with the identical silent-zeros signature. Boot B (same machine, ONLY `iommu=pt` added):
+gate PASSED, NCCL `P2P/CUMEM`, 19.7–19.8 GB/s busbw@256M. Before/after proof: R-049 (zeros — the
+08:39 run under `/var/tmp/nccl-bench/`) vs R-050 (`/var/tmp/nccl-bench/20261023-092011/` + the
+canonical `nccl-comm-bench.sh on` re-run). The flag lives in the GRUB config, so a new kernel
+install, an `update-grub`, or a hand-edited cmdline can **silently** remove it and bring the
+silent zeros back — driver-level OK gives no warning (P4).
+**Use:** treat `grep -o 'iommu=pt' /proc/cmdline` as a serving preflight whenever peer access
+matters (launchers refuse `NCCL_P2P_DISABLE=0` without it); if it's missing, re-run the integrity
+gate (`evidence/p2p-probe-2026-09-24/scripts/verify.py`) before trusting peer access — and expect
+it to fail. Trade-off, accepted for a dedicated inference box: default-domain passthrough removes
+IOMMU DMA isolation for host devices.
   **⚠️ SCOPE CHANGE 2026-10-06 (new motherboard): this entry describes the OLD board and must be
   re-measured before its `Use:` line is trusted again.** Every input it cited — cross-NUMA GPU
   placement, SYS topology distance, Gen3-capped root ports — is gone: the new board reports both
@@ -150,9 +168,25 @@ exists on this board).
   untried lever, now doubly motivated: `iommu=pt` (AMD-Vi is in Translated mode on both boards).
   Host-bounce baseline on the new board: NCCL 2.30.7 all 4 channels `SHM/direct`, 6.7–8.6 GB/s
   busbw (1→256 MB), CORRECT — evidence `/var/tmp/nccl-bench/`.
+  **✅ RESOLVED 2026-10-23 (R-049/R-050): `iommu=pt` FIXED it.** The user added `iommu=pt` to the
+  kernel cmdline (+ a BIOS settings change, which alone did nothing — R-049's gate FAILED on the
+  08:26 boot with the identical silent-zeros signature). On the 09:13 boot (klog: `Default domain
+  type: Passthrough (set via kernel command line)`), the 2026-09-24 gate PASSED for the first time
+  (0 mismatches both directions, expected payloads), NCCL selects `P2P/CUMEM` (legacy `P2P/IPC`
+  also works), busbw@256M **19.7–19.8 GB/s ≈ 3.7–3.8×** the SHM host-bounce path.
+  Small-message latency (~48 µs @8K) is FLAT vs SHM — a bandwidth-only win; decode benefit is
+  unproven until a serve A/B. **Use:** `NCCL_P2P_DISABLE=1` is no longer a correctness guard —
+  retire it from launchers via the staged ladder (`--dummy` P2P-on, then `--serve` A/B);
+  `--disable-custom-all-reduce` is a SEPARATE sm_120 issue and stays — **confirmed by experiment
+  (R-053): the custom-AR `invalid argument` reproduces identically with `iommu=pt`**, so it is an
+  arch/kernel-feature incompatibility, not the peer-DMA fault. Evidence:
+  `/var/tmp/nccl-bench/20261023-092011/` + the canonical re-run.
 
 **"P2P is structurally impossible here" is not established — two levers are untried.** `[inferred
-2026-09-24]` The probe proves peer access is unusable *today*; it does not reach a root cause, and
+2026-09-24]` **→ RESOLVED 2026-10-23 (R-050): lever (a) `iommu=pt` TRIED and it WORKS — peer writes
+correct both directions, NCCL selects `P2P/CUMEM`, 19.7–19.8 GB/s busbw@256M (3.7–3.8× SHM). Lever
+(b) is moot — the board swap superseded it. See the ✅ RESOLVED note in the R-038 entry above.**
+The probe proved peer access was unusable *then*; it does not reach a root cause, and
 reading the ACS / AtomicOp control bits needs root (a non-root process gets only the first 64 bytes
 of PCI config space). Untested, in cost order: **(a) `iommu=pt`** — AMD-Vi is in `Translated` mode,
 and if ACS `RequestRedirect`/`UpstreamForwarding` is set on the root ports, peer TLPs are forced up
@@ -290,9 +324,10 @@ a large cold load from ZFS (190 GiB at ~175 MB/s is well past it).
 **Use:** raise it for any big first load; the GLM NVFP4 launcher exposes it as
 `ENGINE_READY_TIMEOUT_S`. A load killed at exactly ~10 min with no kernel error is this, not the model.
 
-**`:glm53-flash` silently ignores `--max-parallel-loading-workers`** —
-`WARNING [parallel.py:959] ... is currently not supported and will be ignored`. `[measured]`
-**Use:** serialized loading is one of the standing burst-reduction gates; on this image it is **not
+**`--max-parallel-loading-workers` is silently ignored** — `WARNING [parallel.py:9xx] ... is currently
+not supported and will be ignored`. Seen on **two** images now: `:glm53-flash` (measured 2026-09-16)
+and `:qwen38-flash-next-patched`, vLLM 0.1.dev20073 (re-measured 2026-11-14, R-055/R-056). `[measured]`
+**Use:** serialized loading is one of the standing burst-reduction gates; on these images it is **not
 in effect**. Rely on `spawn` and the slow load path instead, and don't report the gate as armed.
 
 **`vllm/vllm-openai:qwen38-flash-next-patched`** carries the FP8-PLE-selector patch (vLLM #54765) and
@@ -402,7 +437,35 @@ MTP head. `[measured]`
   concurrency at full ctx is bounded by the bf16 arena (580,063 tok ≈ 2.21× 262k → seqs=2 ceiling),
   or trade context / grow the arena via `--cpu-offload-gb`.
 
+### Qwen3.8-27B dense — `Qwen3_5ForConditionalGeneration`
+*(Qwen/Qwen3.8-27B-FP8 29 GiB · unsloth NVFP4 22 GiB · Qwen BF16 52 GiB — same arch string, different
+quant. First served here 2026-11-15, R-057/R-058, image `vllm/vllm-openai:qwen38`.)*
+
+27B **dense hybrid-attention**: 64 layers, 48 linear-attention + 16 full-attention
+(`full_attention_interval: 4`), GQA 4 KV heads × head_dim 256, native 262,144 ctx, vision tower,
+**in-checkpoint MTP head** (`mtp.safetensors`, `Qwen3_5MTP`).
+
+- **Block-scaled FP8 (`weight_block_size` 128×128) loads unaided on sm_120 — pass NO
+  `--quantization` flag.** vLLM auto-disables DeepGEMM for `model_type=qwen3_5_text` on Blackwell
+  and falls back to CUTLASS. `[measured here + vendor-verified on 2×5090]` Passing
+  `--quantization modelopt` (as the old catalog note suggested) is wrong for this checkpoint and is
+  how you'd break it. **Use:** serve these checkpoints with the quant config auto-detected.
+- **KV is cheap — the hybrid family rule confirmed by measurement.** 16 full-attn layers only:
+  32.62 GiB pool = **479,960 tokens** beside 29.3 GiB weights on one 72 GB card = **1.83×
+  concurrency at full 262k ctx**. Do not size with the dense formula. `[measured]`
+- **The in-checkpoint MTP head works and pays: ~2.8× decode** (889 gen / 316 rounds = 2.81
+  tok/round at `num_speculative_tokens=3`; 573/316 accepted ≈ 60 %/position in eager mode; vendor
+  measured 0.771 with graphs on 5090). Drafter resolved automatically, emb+lm_head shared with
+  target. `[measured]` **Use:** leave MTP on; the draft head ships in the checkpoint — no draft
+  model to download.
+- Backend selected on sm_120: **FLASH_ATTN v2** out of {FLASH_ATTN, FLASHINFER, TRITON_ATTN,
+  FLEX_ATTENTION}; FlashInfer used for top-p/top-k sampling. `[measured]`
+- 262k-native ctx + MTP fit one 72 GB card at 0.90 util with room to spare — **TP1, no offload, no
+  PLE** — unlike the Flash-Next MoE sibling. Eager decode measured **22.6–24.0 tok/s** at bs=1;
+  CUDA graphs are the untested next lever (~4× elsewhere on this box). `[measured]`
+
 ### GLM-5.3-Flash — `Glm5NextForConditionalGeneration`
+
 *(zai-org FP8 305 GB · nvidia NVFP4 190.5 GiB — natively multimodal)*
 
 320B total / 18B active · 45 layers (3 dense + 42 sparse) · 288 routed experts / 8 per token + 1
@@ -590,6 +653,18 @@ speed/width, a faster ISA). Leave the server at the highest `--max-running-reque
 bs=1 users are unaffected (their graph is unchanged) and multi-user traffic batches instead of
 queues.
 *Generalized from the GLM-5.3-Flash KT concurrency sweep (R-028).*
+
+**P-M · A `--gpus device=N` pin under `--privileged` doesn't pin.** Privileged mode exposes ALL
+host devices and the NVIDIA runtime injects `NVIDIA_VISIBLE_DEVICES=all`, silently overriding the
+DeviceRequests the `--gpus` flag created — the engine lands on CUDA's first device (usually the
+card the operator meant to keep free). `[measured 2026-11-15, R-059: user command with
+device=1 + --privileged; inside the container 2 devices were visible and the engine took
+physical GPU0, leaving the requested GPU1 idle]`
+**Use:** never combine `--privileged` with a device pin — and privileged is not needed for serving
+(`SYS_PTRACE` + unconfined seccomp/apparmor covers the PLE handshake). After ANY launch, verify
+placement with `nvidia-smi --query-compute-apps` (P4: verify the effect, not the invocation);
+a placement mistake on this box means two servers can silently share one 72 GB card and OOM
+mid-load.
 
 ---
 

@@ -1,6 +1,66 @@
 # System Specifications — build "pensive"
 
-> **STATUS BANNER (updated 2026-10-10).**
+> **STATUS BANNER (updated 2026-11-14).**
+> - **2026-11-14: Recipe A (Qwen3.8-Flash-Next-NVFP4) re-proven with the P2P guard retired —
+>   72–74 tok/s, serving now on port 8090** (R-055/R-056; the Sept 39–55 band was measured on the
+>   pre-repair box — new board, all 8 DIMMs, driver 595, P2P large-msg 3.7× are candidates for the
+>   delta; decode small-msg latency flat, so P2P alone doesn't explain it). The NVFP4 launcher was
+>   modernized to the FP8 sibling's standard: `NCCL_P2P_DISABLE` knob (default 0) + `iommu=pt`
+>   preflight + dummy stage + exclusivity/presence/capture gates. `--max-parallel-loading-workers`
+>   confirmed a silent no-op on this image too (KNOWLEDGE §2). Power cap 300 W (250 needs root).
+> - **2026-10-23: P2P BLOCKER FIXED — `iommu=pt` (R-049/R-050).** A same-day BIOS settings change
+>   alone did nothing (boot 08:26: integrity gate still FAILED, identical silent-zeros signature).
+>   Adding `iommu=pt` to the kernel cmdline + reboot 09:13: peer writes CORRECT both directions
+>   (first time recorded here), NCCL selects `P2P/CUMEM` (legacy `P2P/IPC` also works), busbw@256M
+>   **19.7–19.8 GB/s ≈ 3.7–3.8×** the SHM host-bounce path — but **small-message latency is flat
+>   (~48 µs @8K)**, so decode benefit is unproven until a serve A/B. `NCCL_P2P_DISABLE=1` is now
+>   obsolete as a correctness guard — launchers still carry it; retire via `--dummy` → `--serve`
+>   A/B. `--disable-custom-all-reduce` stays (separate sm_120 issue). klog confirms
+>   `Default domain type: Passthrough (set via kernel command line)`. Which BIOS settings changed:
+>   unrecorded. Evidence: `/var/tmp/nccl-bench/20261023-092011/` + the canonical re-run. Follow-ups
+>   same morning: Stage-1 dummy + Stage-2 serve A/B PASSED with P2P on (R-051/R-052) — **decode
+>   unchanged** (22.7–30.1 vs the 20.6–25.2 band → FP8 decode is kernel-bound, not comm-bound);
+>   TTFT ref ~1.7 s @ 4.4k tok. `CUSTOM_ALL_REDUCE=1` still fails on sm_120 (R-053 — NOT the IOMMU
+>   fault); NCCL LL128/LL probes moved nothing (R-054). Launcher now defaults `NCCL_P2P_DISABLE=0`
+>   with an `iommu=pt` preflight.
+> - **2026-10-18: DeepSeek-V4.1-Flash-NVFP4 — the dummy-OOM mystery is solved: the DUMMY loader
+>   accumulates ~700 GB of staged weights (measured live, R-045/R-046); the real-weights loader
+>   has no such path. Stage 2 REAL serve launched 22:55 local (port 8095), sampler
+>   `/var/tmp/v41-s2-memsample.log`. Host fine; this morning's two reboots benign (`0x00200800`
+>   ACPI power transition / `0xCF9` software — not the fabric). Power caps at 300 W default
+>   (250 W needs root). GLM-5.3 on hold per user.**
+> - **2026-10-16: host has NO IPv4 — cabled port is the IPv6-only one (root cause of "can't ping 8.8.8.8").**
+>   `ping 8.8.8.8` → "Network is unreachable": no IPv4 address, no IPv4 default route in any table.
+>   The LAN cable is in `enp66s0f0np0` (port 3 of the USW-Flex-2.5G-8, 192.168.1.x / Comcast
+>   2600:1700::/32 LAN), which the netplan config gives **IPv6-only** (DHCPv6 + SLAAC
+>   `2600:1700:38d0:5b00::30`; the running networkd has *never* acquired a DHCPv4 lease on it —
+>   only the dracut boot-time network did). The other 10G port `enp66s0f1np1` is the one with the
+>   DHCPv4 config (it held 192.168.1.249) but its link went **down 17:19** (cable moved/lost) and
+>   IPv4 disappeared with it. **IPv6 works end-to-end** (DNS via `2600:1700:38d0:5b00::1`,
+>   `curl -6 https://google.com` → 200) and Tailscale is up (100.72.1.84, direct over IPv6).
+>   **Fix (user/root, no passwordless sudo here):** add `dhcp4: true` to the f0np0 stanza in
+>   `/etc/netplan/00-installer-config.yaml` (0600 — unreadable as `praneet`) + `sudo netplan apply`;
+>   or move the cable to port 1; or a tailnet exit node as stopgap. Restoring IPv4 also revives
+>   the docker-bridge DNS (embedded 8.8.8.8) noted 10-12.
+> - **2026-10-12: egress map (measured) + container DNS broken.** Box is on a Tailscale tailnet
+>   (resolver 100.100.100.100). Reachable: `huggingface.co` (API/small files), `hub.docker.com`,
+>   `pypi.org`, `www.reddit.com`. **Blocked (000): `cas-server.xethub.hf.co` + `cas-bridge.xethub.hf.co`
+>   (Xet — where HF's LFS bytes live for 2026-era repos) + `cdn-lfs.huggingface.co` (legacy LFS) +
+>   `github.com`** (blocks HF weight downloads and `git push`). Consequence: new-repo downloads stall
+>   after the small files (R-042, DeepSeek-V4.1-Flash 0/48 shards); retry loop armed. **Docker bridge
+>   DNS is broken post-reinstall** (embedded DNS → 8.8.8.8, unreachable; host stub 127.0.0.53 is not
+>   forwardable): any egress-needing container must run `--network host`; permanent fix =
+>   `/etc/docker/daemon.json` `{"dns":["100.100.100.100"]}` + daemon restart (user/root — bounces
+>   containers).
+> - **2026-10-12: DeepSeek-V4.1-Flash intake started (R-042).** 510 GB, MIT, 763B params (552B +
+>   196B Engram), 1M ctx. vLLM **v0.31.0-cu129** (official, pulled) registers
+>   `DeepseekV41ForCausalLM` + `DSparkV41DraftModel` natively. Download blocked on egress above;
+>   launcher/recipe ready (`recipe/serve-deepseek-v41-flash.sh`, port 8094). Live re-verify also:
+>   RAM = **751 GiB total / 738 GiB available, single node 0, 112 CPUs** (`free`/`numactl`) — ~145 GiB
+>   below the 7×128 nameplate; DIMM detection unverified (root `dmidecode -t memory` open).
+> - **PCIe load-measured 2026-10-11 (R-041 window): both GPUs hold Gen4 x16 under live load** —
+>   the idle-Gen1 reading was downclocking, not a cap; the old-board Gen3 question is superseded on
+>   the new board. P2P integrity re-baseline (A4.4/A7, `nccl-comm-bench.sh`) remains open.
 > - **2026-10-10 02:20: serving `qwen38-fp8-seqs2-serve` (Recipe C + `MAX_NUM_SEQS 2`, port 8092)** —
 >   A4.0 Step 1 proven (R-041): seqs=2 admits 2 concurrent full-ctx requests but aggregate
 >   throughput is flat (capacity-only; P-J corrected). Single-stream workloads: restart with the
@@ -34,7 +94,8 @@
 > - **Known deltas to re-baseline:** PCIe link gen/width on the new board unmeasured (idle reading
 >   showed Gen1 x16 — idle downclock, needs a load test); A4.6's Gen3-cap question is open again;
 >   power caps reset to 300 W defaults (apply `sudo nvidia-smi -pl 250` before heavy loads).
-> - **2026-10-06 re-verify + P2P finding (R-037):** PCIe reads **Gen4 x16 at idle** (cap Gen5) —
+> - **2026-10-06 re-verify + P2P finding (R-037):** PCIe reads **Gen4 x16 at idle** (cap Gen5) — *since
+>   confirmed under load 2026-10-11: Gen4 x16 holds during live generation, idle Gen1 was downclock* —
 >   still load-unmeasured. **Both GPUs on one NUMA node, `topo -m` distance NODE, `nvidia-smi
 >   topo -p2p r/w/wr` = OK** — first time P2P is even nominally available here; NOT yet trusted
 >   (old board showed driver-OK + silent zeros, KNOWLEDGE §1). Acceptance test prepared:

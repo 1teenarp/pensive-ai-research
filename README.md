@@ -95,9 +95,9 @@ launcher contract, benchmarking, failure triage, and the documentation templates
 
 ```bash
 # Bring up the current server (arms telemetry + watchers + power cap, then serves)
-bash recipe/serve-qwen38-flash-next-fp8.sh --restart
-bash recipe/serve-qwen38-flash-next-fp8.sh --status
-bash recipe/serve-qwen38-flash-next-fp8.sh --stop
+bash recipe/serve-qwen38-27b-fp8.sh --serve     # Recipe B: Qwen3.8-27B-FP8, port 8096
+bash recipe/serve-qwen38-27b-fp8.sh --status
+bash recipe/serve-qwen38-27b-fp8.sh --stop
 
 # Take a new model up the ladder (cheap stage first — --check needs no GPU at all)
 bash recipe/serve-glm-53-flash-nvfp4.sh --check

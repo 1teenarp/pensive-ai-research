@@ -37,6 +37,14 @@
 #   SPEC_CONFIG='{"method":"mtp","num_speculative_tokens":2}'   # stage-3 only
 #   EP=1  adds --enable-expert-parallel --enable-ep-weight-filter (stage-3; untested at TP2)
 #   NCCL_CUMEM_HOST_ENABLE=auto|0|1   auto probes per-GPU NUMA node memory (memory-less node => force 0)
+#   NCCL_P2P_DISABLE=1    default 1 = proven-safe (old board: cross-NUMA P2P hung NCCL, R-000c).
+#                         NEW BOARD 2026-10-06: both GPUs same NUMA node, topo=NODE, `nvidia-smi
+#                         topo -p2p r|w` report OK. Set 0 to A/B-test P2P comms (load the comm
+#                         bench first; see recipe §4 Stage-3 "new-board" block). One variable.
+#   CUSTOM_ALL_REDUCE=0   default 0 = keep --disable-custom-all-reduce (stock flag on this box).
+#                         vLLM's custom all-reduce REQUIRES working GPU P2P; it never had a chance
+#                         to work while P2P was disabled/unavailable. Only test 1 AFTER
+#                         NCCL_P2P_DISABLE=0 measures good (P2: one variable per attempt).
 #   SERVE_LOG=/var/tmp/serve-glm53-nvfp4.log
 #   BIND_HOST=""    where to PUBLISH the port on the host: "" = all interfaces (legacy default);
 #                   100.70.5.43 = tailscale0 only; 127.0.0.1 = localhost only. The engine still binds
@@ -86,6 +94,8 @@ ENFORCE_EAGER="${ENFORCE_EAGER:-1}"                 # shipped plugin declares CG
 SPEC_CONFIG="${SPEC_CONFIG:-}"                    # e.g. '{"method":"mtp","num_speculative_tokens":2}'
 EP="${EP:-0}"                                     # 1 = --enable-expert-parallel --enable-ep-weight-filter
 NCCL_CUMEM_HOST_ENABLE="${NCCL_CUMEM_HOST_ENABLE:-auto}"
+NCCL_P2P_DISABLE="${NCCL_P2P_DISABLE:-1}"           # 1 = proven-safe (old board hang R-000c); new board reports P2P OK — A/B at 0 after measuring (header note 2026-10-06)
+CUSTOM_ALL_REDUCE="${CUSTOM_ALL_REDUCE:-0}"         # 1 = drop --disable-custom-all-reduce; needs P2P proven (NCCL_P2P_DISABLE=0 measured) first
 SERVE_LOG="${SERVE_LOG:-/var/tmp/serve-glm53-nvfp4.log}"
 BIND_HOST="${BIND_HOST:-}"                        # "" = publish on all interfaces; IP = tailscale0/LAN bind only
 API_KEY="${API_KEY:-}"                            # "" = no auth; else vLLM --api-key (Bearer token)
@@ -299,13 +309,18 @@ launch(){   # $1 = "dummy" | "real"
   local plugin_env=(-e "VLLM_GLM53_CUDA_SPARSE_MLA=$SPARSE_MLA")
   [ -n "$MOE_INPUT_SCALE" ] && plugin_env+=(-e "VLLM_GLM53_MOE_INPUT_SCALE=$MOE_INPUT_SCALE") \
     && log "WARNING: MOE_INPUT_SCALE=$MOE_INPUT_SCALE set — only correct for weight-only NVFP4 checkpoints; this one is fully serialised"
+  local ar_args=(--disable-custom-all-reduce)
+  if [ "$CUSTOM_ALL_REDUCE" = "1" ]; then
+    ar_args=()
+    log "NOTE: CUSTOM_ALL_REDUCE=1 -> vLLM custom all-reduce enabled (unproven on this box; requires working P2P)"
+  fi
   docker rm -f "$NAME" >/dev/null 2>&1
-  log "launching $NAME mode=$mode TP=$TP offload=${CPU_OFFLOAD_GB}GB/wkr ctx=$MAX_MODEL_LEN seqs=$MAX_NUM_SEQS mem_util=$GPU_MEM_UTIL kv=$KV_CACHE_DTYPE block=$BLOCK_SIZE eager=$ENFORCE_EAGER sparse_mla=$SPARSE_MLA NCCL_CUMEM_HOST_ENABLE=${RESOLVED_CUMEM_HOST_ENABLE:-<default>} publish=${BIND_HOST:-<all-ifaces>}:${PORT} auth=$([ -n "$API_KEY" ] && echo on || echo off)"
+  log "launching $NAME mode=$mode TP=$TP offload=${CPU_OFFLOAD_GB}GB/wkr ctx=$MAX_MODEL_LEN seqs=$MAX_NUM_SEQS mem_util=$GPU_MEM_UTIL kv=$KV_CACHE_DTYPE block=$BLOCK_SIZE eager=$ENFORCE_EAGER sparse_mla=$SPARSE_MLA NCCL_CUMEM_HOST_ENABLE=${RESOLVED_CUMEM_HOST_ENABLE:-<default>} NCCL_P2P_DISABLE=$NCCL_P2P_DISABLE custom_ar=$CUSTOM_ALL_REDUCE publish=${BIND_HOST:-<all-ifaces>}:${PORT} auth=$([ -n "$API_KEY" ] && echo on || echo off)"
   nohup docker run -d --name "$NAME" \
     --gpus all --shm-size 16g --ipc=host \
     --cap-add SYS_PTRACE --security-opt seccomp=unconfined --security-opt apparmor=unconfined \
     -v "$MODEL":/model:ro -p "$publish" \
-    -e NCCL_P2P_DISABLE=1 -e VLLM_PLE_CPU_OFFLOAD=1 \
+    -e "NCCL_P2P_DISABLE=$NCCL_P2P_DISABLE" -e VLLM_PLE_CPU_OFFLOAD=1 \
     -e VLLM_WORKER_MULTIPROC_METHOD=spawn \
     -e VLLM_ENGINE_READY_TIMEOUT_S="$ENGINE_READY_TIMEOUT_S" \
     -e PYTORCH_CUDA_ALLOC_CONF=expandable_segments:True \
@@ -317,7 +332,7 @@ launch(){   # $1 = "dummy" | "real"
     --cpu-offload-gb "$CPU_OFFLOAD_GB" \
     --max-model-len "$MAX_MODEL_LEN" --max-num-seqs "$MAX_NUM_SEQS" \
     --gpu-memory-utilization "$GPU_MEM_UTIL" --kv-cache-dtype "$KV_CACHE_DTYPE" --block-size "$BLOCK_SIZE" \
-    --disable-custom-all-reduce --max-parallel-loading-workers 1 \
+    "${ar_args[@]}" --max-parallel-loading-workers 1 \
     --host 0.0.0.0 \
     "${api_args[@]}" \
     --enable-auto-tool-choice --tool-call-parser glm47 --reasoning-parser deepseek_r1 \
@@ -379,7 +394,8 @@ usage: $0 --check | --dummy | --serve | --wait | --logs | --stop | --status
   --logs    follow the real vLLM output (SERVE_LOG holds only the container id)
 env: MODEL IMAGE NAME PORT TP CPU_OFFLOAD_GB MAX_MODEL_LEN MAX_NUM_SEQS GPU_MEM_UTIL
        GPU_POWER_CAP KV_CACHE_DTYPE BLOCK_SIZE ENGINE_READY_TIMEOUT_S ENFORCE_EAGER SPEC_CONFIG EP
-       SPARSE_MLA MOE_INPUT_SCALE NCCL_CUMEM_HOST_ENABLE SERVE_LOG WAIT_TIMEOUT BIND_HOST API_KEY
+       SPARSE_MLA MOE_INPUT_SCALE NCCL_CUMEM_HOST_ENABLE NCCL_P2P_DISABLE CUSTOM_ALL_REDUCE
+       SERVE_LOG WAIT_TIMEOUT BIND_HOST API_KEY
 see recipe/GLM-53-FLASH-NVFP4-RECIPE.md for the staged plan and risk gates
 EOF
   ;;

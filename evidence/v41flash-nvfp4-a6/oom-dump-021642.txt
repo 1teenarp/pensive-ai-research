@@ -1,0 +1,760 @@
+Oct 17 02:16:42 pensive kernel: Tainted: [P]=PROPRIETARY_MODULE, [O]=OOT_MODULE, [E]=UNSIGNED_MODULE
+Oct 17 02:16:42 pensive kernel: Hardware name: To Be Filled By O.E.M. ROMED8-2T/BCM/ROMED8-2T/BCM, BIOS P4.10 06/05/2025
+Oct 17 02:16:42 pensive kernel: Call Trace:
+Oct 17 02:16:42 pensive kernel:  <TASK>
+Oct 17 02:16:42 pensive kernel:  show_stack+0x49/0x60
+Oct 17 02:16:42 pensive kernel:  dump_stack_lvl+0x5f/0x90
+Oct 17 02:16:42 pensive kernel:  dump_stack+0x10/0x18
+Oct 17 02:16:42 pensive kernel:  dump_header+0x48/0x1c7
+Oct 17 02:16:42 pensive kernel:  oom_kill_process.cold+0x8/0xac
+Oct 17 02:16:42 pensive kernel:  ? srso_alias_return_thunk+0x5/0xfbef5
+Oct 17 02:16:42 pensive kernel:  out_of_memory+0xff/0x2b0
+Oct 17 02:16:42 pensive kernel:  __alloc_pages_may_oom+0x10a/0x1d0
+Oct 17 02:16:42 pensive kernel:  __alloc_pages_slowpath.constprop.0+0x3e0/0x9b0
+Oct 17 02:16:42 pensive kernel:  __alloc_frozen_pages_noprof+0x327/0x360
+Oct 17 02:16:42 pensive kernel:  alloc_pages_mpol+0x88/0x1b0
+Oct 17 02:16:42 pensive kernel:  alloc_pages_noprof+0x59/0xe0
+Oct 17 02:16:42 pensive kernel:  ? srso_alias_return_thunk+0x5/0xfbef5
+Oct 17 02:16:42 pensive kernel:  ? add_wait_queue+0xa5/0xd0
+Oct 17 02:16:42 pensive kernel:  ? srso_alias_return_thunk+0x5/0xfbef5
+Oct 17 02:16:42 pensive kernel:  get_free_pages_noprof+0x11/0x50
+Oct 17 02:16:42 pensive kernel:  __pollwait+0xba/0x150
+Oct 17 02:16:42 pensive kernel:  pipe_poll+0x124/0x220
+Oct 17 02:16:42 pensive kernel:  do_poll.constprop.0+0x114/0x340
+Oct 17 02:16:42 pensive kernel:  do_sys_poll+0x1e5/0x290
+Oct 17 02:16:42 pensive kernel:  ? __pfx___pollwait+0x10/0x10
+Oct 17 02:16:42 pensive kernel:  ? __pfx_pollwake+0x10/0x10
+Oct 17 02:16:42 pensive kernel:  ? __pfx_pollwake+0x10/0x10
+Oct 17 02:16:42 pensive kernel:  ? __pfx_pollwake+0x10/0x10
+Oct 17 02:16:42 pensive kernel:  ? __pfx_pollwake+0x10/0x10
+Oct 17 02:16:42 pensive kernel:  ? __pfx_pollwake+0x10/0x10
+Oct 17 02:16:42 pensive kernel:  ? __pfx_pollwake+0x10/0x10
+Oct 17 02:16:42 pensive kernel:  ? __pfx_pollwake+0x10/0x10
+Oct 17 02:16:42 pensive kernel:  ? __pfx_pollwake+0x10/0x10
+Oct 17 02:16:42 pensive kernel:  ? __pfx_pollwake+0x10/0x10
+Oct 17 02:16:42 pensive kernel:  ? srso_alias_return_thunk+0x5/0xfbef5
+Oct 17 02:16:42 pensive kernel:  __x64_sys_poll+0xcb/0x190
+Oct 17 02:16:42 pensive kernel:  x64_sys_call+0xbe8/0x2390
+Oct 17 02:16:42 pensive kernel:  do_syscall_64+0x105/0x5a0
+Oct 17 02:16:42 pensive kernel:  ? srso_alias_return_thunk+0x5/0xfbef5
+Oct 17 02:16:42 pensive kernel:  ? arch_exit_to_user_mode_prepare.isra.0+0xc3/0x100
+Oct 17 02:16:42 pensive kernel:  ? srso_alias_return_thunk+0x5/0xfbef5
+Oct 17 02:16:42 pensive kernel:  ? irqentry_exit+0x97/0x6f0
+Oct 17 02:16:42 pensive kernel:  ? srso_alias_return_thunk+0x5/0xfbef5
+Oct 17 02:16:42 pensive kernel:  ? exc_page_fault+0x94/0x1e0
+Oct 17 02:16:42 pensive kernel:  ? common_interrupt+0x61/0xe0
+Oct 17 02:16:42 pensive kernel:  entry_SYSCALL_64_after_hwframe+0x76/0x7e
+Oct 17 02:16:42 pensive kernel: RIP: 0033:0x78dfe375379d
+Oct 17 02:16:42 pensive kernel: Code: Unable to access opcode bytes at 0x78dfe3753773.
+Oct 17 02:16:42 pensive kernel: RSP: 002b:000078d989cdad40 EFLAGS: 00000293 ORIG_RAX: 0000000000000007
+Oct 17 02:16:42 pensive kernel: RAX: ffffffffffffffda RBX: 0000000000000000 RCX: 000078dfe375379d
+Oct 17 02:16:42 pensive kernel: RDX: 0000000000000064 RSI: 000000000000000a RDI: 000078d984000c20
+Oct 17 02:16:42 pensive kernel: RBP: 000078d989cdad60 R08: 0000000000000000 R09: 0000000000000000
+Oct 17 02:16:42 pensive kernel: R10: 0000000000000000 R11: 0000000000000293 R12: 0000000000000000
+Oct 17 02:16:42 pensive kernel: R13: 000000002e1a66e0 R14: 000078d984000c20 R15: 000000002e23fd40
+Oct 17 02:16:42 pensive kernel:  </TASK>
+Oct 17 02:16:42 pensive kernel: Mem-Info:
+Oct 17 02:16:42 pensive kernel: active_anon:1512912 inactive_anon:168257667 isolated_anon:354
+                                 active_file:515 inactive_file:3367 isolated_file:0
+                                 unevictable:13447 dirty:0 writeback:0
+                                 slab_reclaimable:443957 slab_unreclaimable:326746
+                                 mapped:4841362 shmem:168709375 pagetables:359931
+                                 sec_pagetables:333281 bounce:0
+                                 kernel_misc_reclaimable:0
+                                 free:14609885 free_pcp:105 free_cma:14211724
+Oct 17 02:16:42 pensive kernel: Node 0 active_anon:6051648kB inactive_anon:673030668kB active_file:2060kB inactive_file:13468kB unevictable:53788kB isolated(anon):1416kB isolated(file):0kB mapped:19365448kB dirty:0kB writeback:0kB shmem:674837500kB shmem_thp:0kB shmem_pmdmapped:0kB anon_thp:0kB kernel_stack:49664kB pagetables:1439724kB sec_pagetables:1333124kB all_unreclaimable? no Balloon:0kB gpu_active:0kB gpu_reclaim:0kB
+Oct 17 02:16:42 pensive kernel: Node 0 DMA free:11264kB boost:0kB min:0kB low:12kB high:24kB reserved_highatomic:0KB free_highatomic:0KB active_anon:0kB inactive_anon:0kB active_file:0kB inactive_file:0kB unevictable:0kB writepending:0kB zspages:0kB present:15996kB managed:15360kB mlocked:0kB bounce:0kB free_pcp:0kB local_pcp:0kB free_cma:0kB
+Oct 17 02:16:42 pensive kernel: lowmem_reserve[]: 0 2359 769096 769096 769096
+Oct 17 02:16:42 pensive kernel: Node 0 DMA32 free:2409896kB boost:0kB min:192kB low:1508kB high:2824kB reserved_highatomic:0KB free_highatomic:0KB active_anon:0kB inactive_anon:0kB active_file:0kB inactive_file:0kB unevictable:0kB writepending:0kB zspages:0kB present:2745956kB managed:2416040kB mlocked:0kB bounce:0kB free_pcp:0kB local_pcp:0kB free_cma:952320kB
+Oct 17 02:16:42 pensive kernel: lowmem_reserve[]: 0 0 766737 766737 766737
+Oct 17 02:16:42 pensive kernel: Node 0 Normal free:56018380kB boost:32768kB min:140352kB low:865268kB high:1590184kB reserved_highatomic:0KB free_highatomic:0KB active_anon:6052656kB inactive_anon:673030164kB active_file:2184kB inactive_file:13468kB unevictable:53788kB writepending:0kB zspages:0kB present:802405376kB managed:785139256kB mlocked:53788kB bounce:0kB free_pcp:388kB local_pcp:0kB free_cma:55894576kB
+Oct 17 02:16:42 pensive kernel: lowmem_reserve[]: 0 0 0 0 0
+Oct 17 02:16:42 pensive kernel: Node 0 DMA: 0*4kB 0*8kB 0*16kB 0*32kB 0*64kB 0*128kB 0*256kB 0*512kB 1*1024kB (U) 1*2048kB (M) 2*4096kB (M) = 11264kB
+Oct 17 02:16:42 pensive kernel: Node 0 DMA32: 8*4kB (UM) 5*8kB (M) 4*16kB (UM) 5*32kB (M) 6*64kB (UM) 4*128kB (UM) 5*256kB (UM) 8*512kB (UM) 3*1024kB (UM) 6*2048kB (UMC) 583*4096kB (MC) = 2409896kB
+Oct 17 02:16:42 pensive kernel: Node 0 Normal: 6142*4kB (UMEC) 1664*8kB (EC) 536*16kB (UEC) 139*32kB (EC) 395*64kB (EC) 411*128kB (EC) 3*256kB (EC) 985*512kB (MEC) 807*1024kB (C) 572*2048kB (C) 13034*4096kB (C) = 56018968kB
+Oct 17 02:16:42 pensive kernel: Node 0 hugepages_total=0 hugepages_free=0 hugepages_surp=0 hugepages_size=1048576kB
+Oct 17 02:16:42 pensive kernel: Node 0 hugepages_total=0 hugepages_free=0 hugepages_surp=0 hugepages_size=2048kB
+Oct 17 02:16:42 pensive kernel: 168723416 total pagecache pages
+Oct 17 02:16:42 pensive kernel: 6436 pages in swap cache
+Oct 17 02:16:42 pensive kernel: Free swap  = 4kB
+Oct 17 02:16:42 pensive kernel: Total swap = 8388604kB
+Oct 17 02:16:42 pensive kernel: 201291832 pages RAM
+Oct 17 02:16:42 pensive kernel: 0 pages HighMem/MovableOnly
+Oct 17 02:16:42 pensive kernel: 4399168 pages reserved
+Oct 17 02:16:42 pensive kernel: 0 pages cma reserved
+Oct 17 02:16:42 pensive kernel: 0 pages hwpoisoned
+Oct 17 02:16:42 pensive kernel: Memory cgroup min protection 0kB -- low protection 0kB
+Oct 17 02:16:42 pensive kernel: Tasks state (memory values in pages):
+Oct 17 02:16:42 pensive kernel: [  pid  ]   uid  tgid total_vm      rss rss_anon rss_file rss_shmem pgtables_bytes swapents oom_score_adj name
+Oct 17 02:16:42 pensive kernel: [   1925]     0  1925    16814      808      128      678         2   163840      227          -250 systemd-journal
+Oct 17 02:16:42 pensive kernel: [   1963]     0  1963    69873     2324      539     1785         0    77824        0         -1000 multipathd
+Oct 17 02:16:42 pensive kernel: [   1982]   990  1982     5777      930      248      682         0    90112      530             0 systemd-resolve
+Oct 17 02:16:42 pensive kernel: [   1986]     0  1986    10862     2837     2037      800         0   106496       37         -1000 systemd-udevd
+Oct 17 02:16:42 pensive kernel: [   4904]     0  4904      722      437        2      435         0    45056       27             0 chronyd-starter
+Oct 17 02:16:42 pensive kernel: [   4906]   996  4906     2343     1157      316      841         0    61440      126          -900 dbus-daemon
+Oct 17 02:16:42 pensive kernel: [   4916]     0  4916    11746     2480     1335     1145         0   131072     2512             0 networkd-dispat
+Oct 17 02:16:42 pensive kernel: [   4924]   988  4924    77070     1675      504     1171         0   106496      132             0 polkitd
+Oct 17 02:16:42 pensive kernel: [   4926]   105  4926      853      424       24      400         0    45056       20             0 nvidia-persiste
+Oct 17 02:16:42 pensive kernel: [   4928]     0  4928     2673     1238      597      641         0    57344      581             0 rasdaemon
+Oct 17 02:16:42 pensive kernel: [   4934]     0  4934     4755     1003      224      779         0    77824      182             0 systemd-logind
+Oct 17 02:16:42 pensive kernel: [   4935]   998  4935     6236     1120      202      918         0    90112      400             0 systemd-network
+Oct 17 02:16:42 pensive kernel: [   4938]     0  4938   477617     2407     2188      219         0  1228800    19147             0 tailscaled
+Oct 17 02:16:42 pensive kernel: [   4945]     0  4945   135994     1588      370     1218         0   159744      441             0 udisksd
+Oct 17 02:16:42 pensive kernel: [   4961]     0  4961    60924      996      271      725         0   110592      151             0 zed
+Oct 17 02:16:42 pensive kernel: [   5109]     0  5109      695      346       24      322         0    49152        6             0 atopacctd
+Oct 17 02:16:42 pensive kernel: [   5120]   102  5120    55137     1159      370      789         0    90112       93             0 rsyslogd
+Oct 17 02:16:42 pensive kernel: [   5194]   989  5194     6027     1495      783      712         0    90112      321             0 chronyd
+Oct 17 02:16:42 pensive kernel: [   5208]   989  5208     3024      394       44      350         0    73728      116             0 chronyd
+Oct 17 02:16:42 pensive kernel: [   5259]     0  5259    97902     1579      431     1148         0   131072      132             0 ModemManager
+Oct 17 02:16:42 pensive kernel: [   5357]     0  5357    31528     3670     2493     1177         0   155648     1161             0 unattended-upgr
+Oct 17 02:16:42 pensive kernel: [   5442]     0  5442  1251422     3555     3099      456         0   819200     8077          -999 containerd
+Oct 17 02:16:42 pensive kernel: [   5642]     0  5642  1411268     8388     7690      698         0   991232     7298          -500 dockerd
+Oct 17 02:16:42 pensive kernel: [   5646]     0  5646     1765      661       51      610         0    61440       10             0 cron
+Oct 17 02:16:42 pensive kernel: [   5708]     0  5708     2122      628       33      595         0    57344       13             0 agetty
+Oct 17 02:16:42 pensive kernel: [   6139]     0  6139   317153      852      850        2         0   122880      197          -998 containerd-shim
+Oct 17 02:16:42 pensive kernel: [   6140]     0  6140   317153      769      767        2         0   126976      184          -998 containerd-shim
+Oct 17 02:16:42 pensive kernel: [   6141]     0  6141   317153      815      813        2         0   122880      184          -998 containerd-shim
+Oct 17 02:16:42 pensive kernel: [   6161]     0  6161   317153      778      776        2         0   122880      219          -998 containerd-shim
+Oct 17 02:16:42 pensive kernel: [   6187]     0  6187   317217      805      803        2         0   122880      170          -998 containerd-shim
+Oct 17 02:16:42 pensive kernel: [   6267]     0  6267    26033      950      933       17         0   106496     1830             0 python
+Oct 17 02:16:42 pensive kernel: [   6269]     0  6269  2876883     9382     9041      341         0  2068480    19059             0 alloy
+Oct 17 02:16:42 pensive kernel: [   6277]     0  6277  1286467     2530     2455       75         0  1114112    45085             0 dcgm-exporter
+Oct 17 02:16:42 pensive kernel: [   6286]     0  6286    26895     1028     1013       15         0   118784     2269             0 python
+Oct 17 02:16:42 pensive kernel: [   6292] 65534  6292   335864     3653     3651        2         0   176128      636             0 node_exporter
+Oct 17 02:16:42 pensive kernel: [   6419]     0  6419   436875      460       10      450         0   176128      744          -500 docker-proxy
+Oct 17 02:16:42 pensive kernel: [   6429]     0  6429   418442      454        3      451         0   167936      704          -500 docker-proxy
+Oct 17 02:16:42 pensive kernel: [   8202]     0  8202     2686      801      246      555         0    65536       49         -1000 sshd
+Oct 17 02:16:42 pensive kernel: [   9891]     0  9891   125777     3203     1970     1233         0   274432      647             0 fwupd
+Oct 17 02:16:42 pensive kernel: [   9912]     0  9912    79911     1659      480     1179         0   135168      246             0 upowerd
+Oct 17 02:16:42 pensive kernel: [  13612]     0 13612   317153      722      720        2         0   122880      281          -998 containerd-shim
+Oct 17 02:16:42 pensive kernel: [  13637]     0 13637     1246      384      111      273         0    45056      128             0 powertrip-captu
+Oct 17 02:16:42 pensive kernel: [  13655]     0 13655     1117      311       43      268         0    45056       46             0 powertrip-captu
+Oct 17 02:16:42 pensive kernel: [  13656]     0 13656     1117       23       23        0         0    45056       65             0 powertrip-captu
+Oct 17 02:16:42 pensive kernel: [ 136497]  1000 136497     5685     1418      615      803         0    86016       98           100 systemd
+Oct 17 02:16:42 pensive kernel: [ 136501]  1000 136501     5753      692      446      246         0    81920       56           100 (sd-pam)
+Oct 17 02:16:42 pensive kernel: [ 137583]  1000 137583  2040367    92199    91682      517         0 11923456   848890             0 tmux: server
+Oct 17 02:16:42 pensive kernel: [ 137667]  1000 137667     2836      732        1      731         0    65536      586             0 zsh
+Oct 17 02:16:42 pensive kernel: [ 137669]  1000 137669     2139      909       70      839         0    61440       23           200 dbus-daemon
+Oct 17 02:16:42 pensive kernel: [ 138767]  1000 138767  4148850    21622    20090     1525         7  2408448    57282             0 opencode
+Oct 17 02:16:42 pensive kernel: [ 638923]  1000 638923     3655      728        1      727         0    69632      655             0 zsh
+Oct 17 02:16:42 pensive kernel: [ 640830]  1000 640830     3659     1224      494      730         0    61440      171             0 zsh
+Oct 17 02:16:42 pensive kernel: [ 645797]  1000 645797  2846132    26325    25442      811        72  1335296    16678             0 opencode
+Oct 17 02:16:42 pensive kernel: [ 667909]  1000 667909  2849524    14073    12567     1364       142  1388544    44377             0 opencode
+Oct 17 02:16:42 pensive kernel: [ 690813]  1000 690813     3651     1258      527      731         0    73728      122             0 zsh
+Oct 17 02:16:42 pensive kernel: [ 693605]  1000 693605     1796      880      294      586         0    57344        6             0 watch
+Oct 17 02:16:42 pensive kernel: [1313332]  1000 1313332     2832     1072      341      731         0    65536      244             0 zsh
+Oct 17 02:16:42 pensive kernel: [1314818]  1000 1314818    52791     4490     3524      966         0   176128     1336             0 nvtop
+Oct 17 02:16:42 pensive kernel: [1315168]  1000 1315168     2835     1120      438      682         0    73728      151             0 zsh
+Oct 17 02:16:42 pensive kernel: [1812828]     0 1812828    12275    12175    10644     1531         0   139264        0          -999 atop
+Oct 17 02:16:42 pensive kernel: [2035063]     0 2035063     4631     1230      458      772         0    77824       23             0 sshd-session
+Oct 17 02:16:42 pensive kernel: [2037295]  1000 2037295     4671      960      524      436         0    77824       48             0 sshd-session
+Oct 17 02:16:42 pensive kernel: [2037296]  1000 2037296     2904     1202      471      731         0    65536      164             0 zsh
+Oct 17 02:16:42 pensive kernel: [2039264]  1000 2039264     5928      888      167      721         0    90112       60             0 tmux: client
+Oct 17 02:16:42 pensive kernel: [2517227]  1000 2517227     1917      512        7      505         0    53248       80             0 bash
+Oct 17 02:16:42 pensive kernel: [2519489]     0 2519489   317169      735      733        2         0   122880      176          -998 containerd-shim
+Oct 17 02:16:42 pensive kernel: [2519513]     0 2519513  8415413      144      135        9         0  5894144   213445             0 vllm
+Oct 17 02:16:42 pensive kernel: [2519637]     0 2519637   418442      479       28      451         0   176128      670          -500 docker-proxy
+Oct 17 02:16:42 pensive kernel: [2519645]     0 2519645   436875      454        3      451         0   172032      789          -500 docker-proxy
+Oct 17 02:16:42 pensive kernel: [2523079]     0 2523079     4272        3        1        2         0    73728     1449             0 python3
+Oct 17 02:16:42 pensive kernel: [2523080]     0 2523080  6591660        3        1        2         0  4599808   152140             0 VLLM::EngineCor
+Oct 17 02:16:42 pensive kernel: [2524258]     0 2524258 212636745  3172208   283052    39075   2850081 691544064   321384             0 VLLM::Worker_TP
+Oct 17 02:16:42 pensive kernel: [2524259]     0 2524259 212370369  2598235   564112    39054   1995074 682336256   316005             0 VLLM::Worker_TP
+Oct 17 02:16:42 pensive kernel: [2596373]  1000 2596373     4413      712        0      712         0    73728      315             0 sleep
+Oct 17 02:16:42 pensive kernel: [2597227]     0 2597227      677        2        1        1         0    49152       22             0 sleep
+Oct 17 02:16:42 pensive kernel: oom-kill:constraint=CONSTRAINT_NONE,nodemask=(null),cpuset=docker-0bdd7be6d8b4e20cfadbd67b0743d457cbfcbccaf1f83846376f2f5b6bdc39e2.scope,mems_allowed=0,global_oom,task_memcg=/user.slice/user-1000.slice/user@1000.service/session.slice/dbus.service,task=dbus-daemon,pid=137669,uid=1000
+Oct 17 02:16:42 pensive kernel: Out of memory: Killed process 137669 (dbus-daemon) total-vm:8556kB, anon-rss:280kB, file-rss:3356kB, shmem-rss:0kB, UID:1000 pgtables:60kB oom_score_adj:200
+Oct 17 02:16:42 pensive kernel: powertrip-captu invoked oom-killer: gfp_mask=0x102dc2(GFP_HIGHUSER|__GFP_ZERO|__GFP_NOWARN), order=0, oom_score_adj=0
+Oct 17 02:16:42 pensive kernel: CPU: 1 UID: 0 PID: 13637 Comm: powertrip-captu Tainted: P           OE       7.0.0-38-generic #38-Ubuntu PREEMPT(lazy) 
+Oct 17 02:16:42 pensive kernel: Tainted: [P]=PROPRIETARY_MODULE, [O]=OOT_MODULE, [E]=UNSIGNED_MODULE
+Oct 17 02:16:42 pensive kernel: Hardware name: To Be Filled By O.E.M. ROMED8-2T/BCM/ROMED8-2T/BCM, BIOS P4.10 06/05/2025
+Oct 17 02:16:42 pensive kernel: Call Trace:
+Oct 17 02:16:42 pensive kernel:  <TASK>
+Oct 17 02:16:42 pensive kernel:  show_stack+0x49/0x60
+Oct 17 02:16:42 pensive kernel:  dump_stack_lvl+0x5f/0x90
+Oct 17 02:16:42 pensive kernel:  dump_stack+0x10/0x18
+Oct 17 02:16:42 pensive kernel:  dump_header+0x48/0x1c7
+Oct 17 02:16:42 pensive kernel:  oom_kill_process.cold+0x8/0xac
+Oct 17 02:16:42 pensive kernel:  ? srso_alias_return_thunk+0x5/0xfbef5
+Oct 17 02:16:42 pensive kernel:  out_of_memory+0xff/0x2b0
+Oct 17 02:16:42 pensive kernel:  __alloc_pages_may_oom+0x10a/0x1d0
+Oct 17 02:16:42 pensive kernel:  __alloc_pages_slowpath.constprop.0+0x3e0/0x9b0
+Oct 17 02:16:42 pensive kernel:  __alloc_frozen_pages_noprof+0x327/0x360
+Oct 17 02:16:42 pensive kernel:  alloc_pages_bulk_noprof+0x386/0x6f0
+Oct 17 02:16:42 pensive kernel:  alloc_pages_bulk_mempolicy_noprof+0xb6/0x280
+Oct 17 02:16:42 pensive kernel:  vm_area_alloc_pages+0x1d5/0x3c0
+Oct 17 02:16:42 pensive kernel:  __vmalloc_area_node+0xd1/0x350
+Oct 17 02:16:42 pensive kernel:  __vmalloc_node_range_noprof+0xd9/0x210
+Oct 17 02:16:42 pensive kernel:  __vmalloc_node_noprof+0x4b/0x70
+Oct 17 02:16:42 pensive kernel:  ? copy_process+0x1ef/0x1770
+Oct 17 02:16:42 pensive kernel:  alloc_thread_stack_node+0x99/0x180
+Oct 17 02:16:42 pensive kernel:  copy_process+0x1ef/0x1770
+Oct 17 02:16:42 pensive kernel:  ? srso_alias_return_thunk+0x5/0xfbef5
+Oct 17 02:16:42 pensive kernel:  kernel_clone+0xb6/0x4c0
+Oct 17 02:16:42 pensive kernel:  __do_sys_clone+0x68/0xa0
+Oct 17 02:16:42 pensive kernel:  __x64_sys_clone+0x25/0x40
+Oct 17 02:16:42 pensive kernel:  x64_sys_call+0x139b/0x2390
+Oct 17 02:16:42 pensive kernel:  do_syscall_64+0x105/0x5a0
+Oct 17 02:16:42 pensive kernel:  ? srso_alias_return_thunk+0x5/0xfbef5
+Oct 17 02:16:42 pensive kernel:  ? count_memcg_events+0x103/0x250
+Oct 17 02:16:42 pensive kernel:  ? srso_alias_return_thunk+0x5/0xfbef5
+Oct 17 02:16:42 pensive kernel:  ? handle_mm_fault+0x1be/0x2e0
+Oct 17 02:16:42 pensive kernel:  ? srso_alias_return_thunk+0x5/0xfbef5
+Oct 17 02:16:42 pensive kernel:  ? arch_exit_to_user_mode_prepare.isra.0+0xd/0x100
+Oct 17 02:16:42 pensive kernel:  ? srso_alias_return_thunk+0x5/0xfbef5
+Oct 17 02:16:42 pensive kernel:  ? irqentry_exit+0x97/0x6f0
+Oct 17 02:16:42 pensive kernel:  ? srso_alias_return_thunk+0x5/0xfbef5
+Oct 17 02:16:42 pensive kernel:  ? exc_page_fault+0x94/0x1e0
+Oct 17 02:16:42 pensive kernel:  ? srso_alias_return_thunk+0x5/0xfbef5
+Oct 17 02:16:42 pensive kernel:  entry_SYSCALL_64_after_hwframe+0x76/0x7e
+Oct 17 02:16:42 pensive kernel: RIP: 0033:0x76b2e51c72a7
+Oct 17 02:16:42 pensive kernel: Code: Unable to access opcode bytes at 0x76b2e51c727d.
+Oct 17 02:16:42 pensive kernel: RSP: 002b:00007ffce9559c98 EFLAGS: 00000246 ORIG_RAX: 0000000000000038
+Oct 17 02:16:42 pensive kernel: RAX: ffffffffffffffda RBX: 0000000000000000 RCX: 000076b2e51c72a7
+Oct 17 02:16:42 pensive kernel: RDX: 0000000000000000 RSI: 0000000000000000 RDI: 0000000001200011
+Oct 17 02:16:42 pensive kernel: RBP: 00007ffce9559da0 R08: 0000000000000000 R09: 0000000000000007
+Oct 17 02:16:42 pensive kernel: R10: 000076b2e50d6a10 R11: 0000000000000246 R12: 0000000000000000
+Oct 17 02:16:42 pensive kernel: R13: 0000000000000001 R14: 00007ffce9559df0 R15: 000000000027a0e4
+Oct 17 02:16:42 pensive kernel:  </TASK>
+Oct 17 02:16:42 pensive kernel: Mem-Info:
+Oct 17 02:16:42 pensive kernel: active_anon:155701765 inactive_anon:14068963 isolated_anon:354
+                                 active_file:1576 inactive_file:3145 isolated_file:0
+                                 unevictable:13447 dirty:19 writeback:0
+                                 slab_reclaimable:443957 slab_unreclaimable:326746
+                                 mapped:4841340 shmem:168709375 pagetables:359931
+                                 sec_pagetables:333281 bounce:0
+                                 kernel_misc_reclaimable:0
+                                 free:14609207 free_pcp:337 free_cma:14211045
+Oct 17 02:16:42 pensive kernel: Node 0 active_anon:622807060kB inactive_anon:56275852kB active_file:6304kB inactive_file:12580kB unevictable:53788kB isolated(anon):1416kB isolated(file):0kB mapped:19365360kB dirty:76kB writeback:0kB shmem:674837500kB shmem_thp:0kB shmem_pmdmapped:0kB anon_thp:0kB kernel_stack:49664kB pagetables:1439724kB sec_pagetables:1333124kB all_unreclaimable? no Balloon:0kB gpu_active:0kB gpu_reclaim:0kB
+Oct 17 02:16:42 pensive kernel: Node 0 DMA free:11264kB boost:0kB min:0kB low:12kB high:24kB reserved_highatomic:0KB free_highatomic:0KB active_anon:0kB inactive_anon:0kB active_file:0kB inactive_file:0kB unevictable:0kB writepending:0kB zspages:0kB present:15996kB managed:15360kB mlocked:0kB bounce:0kB free_pcp:0kB local_pcp:0kB free_cma:0kB
+Oct 17 02:16:42 pensive kernel: lowmem_reserve[]: 0 2359 769096 769096 769096
+Oct 17 02:16:42 pensive kernel: Node 0 DMA32 free:2409896kB boost:0kB min:192kB low:1508kB high:2824kB reserved_highatomic:0KB free_highatomic:0KB active_anon:0kB inactive_anon:0kB active_file:0kB inactive_file:0kB unevictable:0kB writepending:0kB zspages:0kB present:2745956kB managed:2416040kB mlocked:0kB bounce:0kB free_pcp:0kB local_pcp:0kB free_cma:952320kB
+Oct 17 02:16:42 pensive kernel: lowmem_reserve[]: 0 0 766737 766737 766737
+Oct 17 02:16:42 pensive kernel: Node 0 Normal free:56015668kB boost:49152kB min:156736kB low:881652kB high:1606568kB reserved_highatomic:0KB free_highatomic:0KB active_anon:622807060kB inactive_anon:56275852kB active_file:6304kB inactive_file:12580kB unevictable:53788kB writepending:76kB zspages:0kB present:802405376kB managed:785139256kB mlocked:53788kB bounce:0kB free_pcp:1216kB local_pcp:0kB free_cma:55891860kB
+Oct 17 02:16:42 pensive kernel: lowmem_reserve[]: 0 0 0 0 0
+Oct 17 02:16:42 pensive kernel: Node 0 DMA: 0*4kB 0*8kB 0*16kB 0*32kB 0*64kB 0*128kB 0*256kB 0*512kB 1*1024kB (U) 1*2048kB (M) 2*4096kB (M) = 11264kB
+Oct 17 02:16:42 pensive kernel: Node 0 DMA32: 8*4kB (UM) 5*8kB (M) 4*16kB (UM) 5*32kB (M) 6*64kB (UM) 4*128kB (UM) 5*256kB (UM) 8*512kB (UM) 3*1024kB (UM) 6*2048kB (UMC) 583*4096kB (MC) = 2409896kB
+Oct 17 02:16:42 pensive kernel: Node 0 Normal: 5160*4kB (UMEC) 1682*8kB (MEC) 536*16kB (UEC) 139*32kB (EC) 395*64kB (EC) 411*128kB (EC) 3*256kB (EC) 985*512kB (MEC) 807*1024kB (C) 572*2048kB (C) 13034*4096kB (C) = 56015184kB
+Oct 17 02:16:42 pensive kernel: Node 0 hugepages_total=0 hugepages_free=0 hugepages_surp=0 hugepages_size=1048576kB
+Oct 17 02:16:42 pensive kernel: Node 0 hugepages_total=0 hugepages_free=0 hugepages_surp=0 hugepages_size=2048kB
+Oct 17 02:16:42 pensive kernel: 168724172 total pagecache pages
+Oct 17 02:16:42 pensive kernel: 6441 pages in swap cache
+Oct 17 02:16:42 pensive kernel: Free swap  = 0kB
+Oct 17 02:16:42 pensive kernel: Total swap = 8388604kB
+Oct 17 02:16:42 pensive kernel: 201291832 pages RAM
+Oct 17 02:16:42 pensive kernel: 0 pages HighMem/MovableOnly
+Oct 17 02:16:42 pensive kernel: 4399168 pages reserved
+Oct 17 02:16:42 pensive kernel: 0 pages cma reserved
+Oct 17 02:16:42 pensive kernel: 0 pages hwpoisoned
+Oct 17 02:16:42 pensive kernel: Memory cgroup min protection 0kB -- low protection 0kB
+Oct 17 02:16:42 pensive kernel: Tasks state (memory values in pages):
+Oct 17 02:16:42 pensive kernel: [  pid  ]   uid  tgid total_vm      rss rss_anon rss_file rss_shmem pgtables_bytes swapents oom_score_adj name
+Oct 17 02:16:42 pensive kernel: [   1925]     0  1925    16814     1162      128     1032         2   163840      227          -250 systemd-journal
+Oct 17 02:16:42 pensive kernel: [   1963]     0  1963    69873     2324      539     1785         0    77824        0         -1000 multipathd
+Oct 17 02:16:42 pensive kernel: [   1982]   990  1982     5777      930      248      682         0    90112      530             0 systemd-resolve
+Oct 17 02:16:42 pensive kernel: [   1986]     0  1986    10862     2837     2037      800         0   106496       37         -1000 systemd-udevd
+Oct 17 02:16:42 pensive kernel: [   4904]     0  4904      722      437        2      435         0    45056       27             0 chronyd-starter
+Oct 17 02:16:42 pensive kernel: [   4906]   996  4906     2343     1157      316      841         0    61440      126          -900 dbus-daemon
+Oct 17 02:16:42 pensive kernel: [   4916]     0  4916    11746     2480     1335     1145         0   131072     2512             0 networkd-dispat
+Oct 17 02:16:42 pensive kernel: [   4924]   988  4924    77070     1675      504     1171         0   106496      132             0 polkitd
+Oct 17 02:16:42 pensive kernel: [   4926]   105  4926      853      424       24      400         0    45056       20             0 nvidia-persiste
+Oct 17 02:16:42 pensive kernel: [   4928]     0  4928     2673     1238      597      641         0    57344      581             0 rasdaemon
+Oct 17 02:16:42 pensive kernel: [   4934]     0  4934     4755     1003      224      779         0    77824      182             0 systemd-logind
+Oct 17 02:16:42 pensive kernel: [   4935]   998  4935     6236     1120      202      918         0    90112      400             0 systemd-network
+Oct 17 02:16:42 pensive kernel: [   4938]     0  4938   477617     2397     2188      209         0  1228800    19147             0 tailscaled
+Oct 17 02:16:42 pensive kernel: [   4945]     0  4945   135994     1588      370     1218         0   159744      441             0 udisksd
+Oct 17 02:16:42 pensive kernel: [   4961]     0  4961    60924      996      271      725         0   110592      151             0 zed
+Oct 17 02:16:42 pensive kernel: [   5109]     0  5109      695      346       24      322         0    49152        6             0 atopacctd
+Oct 17 02:16:42 pensive kernel: [   5120]   102  5120    55137     1311      387      924         0    90112       76             0 rsyslogd
+Oct 17 02:16:42 pensive kernel: [   5194]   989  5194     6027     1495      783      712         0    90112      321             0 chronyd
+Oct 17 02:16:42 pensive kernel: [   5208]   989  5208     3024      394       44      350         0    73728      116             0 chronyd
+Oct 17 02:16:42 pensive kernel: [   5259]     0  5259    97902     1579      431     1148         0   131072      132             0 ModemManager
+Oct 17 02:16:42 pensive kernel: [   5357]     0  5357    31528     3670     2493     1177         0   155648     1161             0 unattended-upgr
+Oct 17 02:16:42 pensive kernel: [   5442]     0  5442  1251422     3555     3099      456         0   819200     8077          -999 containerd
+Oct 17 02:16:42 pensive kernel: [   5642]     0  5642  1411268     8388     7690      698         0   991232     7298          -500 dockerd
+Oct 17 02:16:42 pensive kernel: [   5646]     0  5646     1765      661       51      610         0    61440       10             0 cron
+Oct 17 02:16:42 pensive kernel: [   5708]     0  5708     2122      628       33      595         0    57344       13             0 agetty
+Oct 17 02:16:42 pensive kernel: [   6139]     0  6139   317153      852      850        2         0   122880      197          -998 containerd-shim
+Oct 17 02:16:42 pensive kernel: [   6140]     0  6140   317153      769      767        2         0   126976      184          -998 containerd-shim
+Oct 17 02:16:42 pensive kernel: [   6141]     0  6141   317153      815      813        2         0   122880      184          -998 containerd-shim
+Oct 17 02:16:42 pensive kernel: [   6161]     0  6161   317153      778      776        2         0   122880      219          -998 containerd-shim
+Oct 17 02:16:42 pensive kernel: [   6187]     0  6187   317217      805      803        2         0   122880      170          -998 containerd-shim
+Oct 17 02:16:42 pensive kernel: [   6267]     0  6267    26033      950      933       17         0   106496     1830             0 python
+Oct 17 02:16:42 pensive kernel: [   6269]     0  6269  2876883     9289     9041      248         0  2068480    19059             0 alloy
+Oct 17 02:16:42 pensive kernel: [   6277]     0  6277  1286467     2530     2455       75         0  1114112    45085             0 dcgm-exporter
+Oct 17 02:16:42 pensive kernel: [   6286]     0  6286    26895     1028     1013       15         0   118784     2269             0 python
+Oct 17 02:16:42 pensive kernel: [   6292] 65534  6292   335864     3779     3651      128         0   176128      636             0 node_exporter
+Oct 17 02:16:42 pensive kernel: [   6419]     0  6419   436875      460       10      450         0   176128      744          -500 docker-proxy
+Oct 17 02:16:42 pensive kernel: [   6429]     0  6429   418442      454        3      451         0   167936      704          -500 docker-proxy
+Oct 17 02:16:42 pensive kernel: [   8202]     0  8202     2686      801      246      555         0    65536       49         -1000 sshd
+Oct 17 02:16:42 pensive kernel: [   9891]     0  9891   125777     3203     1970     1233         0   274432      647             0 fwupd
+Oct 17 02:16:42 pensive kernel: [   9912]     0  9912    79911     1659      480     1179         0   135168      246             0 upowerd
+Oct 17 02:16:42 pensive kernel: [  13612]     0 13612   317153      722      720        2         0   122880      281          -998 containerd-shim
+Oct 17 02:16:42 pensive kernel: [  13637]     0 13637     1246      366      111      255         0    45056      128             0 powertrip-captu
+Oct 17 02:16:42 pensive kernel: [  13655]     0 13655     1117      293       43      250         0    45056       46             0 powertrip-captu
+Oct 17 02:16:42 pensive kernel: [  13656]     0 13656     1117       23       23        0         0    45056       65             0 powertrip-captu
+Oct 17 02:16:42 pensive kernel: [ 136497]  1000 136497     5685     1707      618     1089         0    86016       95           100 systemd
+Oct 17 02:16:42 pensive kernel: [ 136501]  1000 136501     5753      692      446      246         0    81920       56           100 (sd-pam)
+Oct 17 02:16:42 pensive kernel: [ 137583]  1000 137583  2040367    92199    91682      517         0 11923456   848890             0 tmux: server
+Oct 17 02:16:42 pensive kernel: [ 137667]  1000 137667     2836      732        1      731         0    65536      586             0 zsh
+Oct 17 02:16:42 pensive kernel: [ 138767]  1000 138767  4148850    21569    20099     1463         7  2408448    57273             0 opencode
+Oct 17 02:16:42 pensive kernel: [ 638923]  1000 638923     3655      728        1      727         0    69632      655             0 zsh
+Oct 17 02:16:42 pensive kernel: [ 640830]  1000 640830     3659     1224      494      730         0    61440      171             0 zsh
+Oct 17 02:16:42 pensive kernel: [ 645797]  1000 645797  2846132    26325    25442      811        72  1335296    16678             0 opencode
+Oct 17 02:16:42 pensive kernel: [ 667909]  1000 667909  2849524    13992    12567     1283       142  1388544    44377             0 opencode
+Oct 17 02:16:42 pensive kernel: [ 690813]  1000 690813     3651     1258      527      731         0    73728      122             0 zsh
+Oct 17 02:16:42 pensive kernel: [ 693605]  1000 693605     1796      880      294      586         0    57344        6             0 watch
+Oct 17 02:16:42 pensive kernel: [1313332]  1000 1313332     2832     1072      341      731         0    65536      244             0 zsh
+Oct 17 02:16:42 pensive kernel: [1314818]  1000 1314818    52791     4490     3524      966         0   176128     1336             0 nvtop
+Oct 17 02:16:42 pensive kernel: [1315168]  1000 1315168     2835     1120      438      682         0    73728      151             0 zsh
+Oct 17 02:16:42 pensive kernel: [1812828]     0 1812828    12275    12175    10644     1531         0   139264        0          -999 atop
+Oct 17 02:16:42 pensive kernel: [2035063]     0 2035063     4631     1230      458      772         0    77824       23             0 sshd-session
+Oct 17 02:16:42 pensive kernel: [2037295]  1000 2037295     4671      960      524      436         0    77824       48             0 sshd-session
+Oct 17 02:16:42 pensive kernel: [2037296]  1000 2037296     2904     1202      471      731         0    65536      164             0 zsh
+Oct 17 02:16:42 pensive kernel: [2039264]  1000 2039264     5928      888      167      721         0    90112       60             0 tmux: client
+Oct 17 02:16:42 pensive kernel: [2517227]  1000 2517227     1917      512        7      505         0    53248       80             0 bash
+Oct 17 02:16:42 pensive kernel: [2519489]     0 2519489   317169      735      733        2         0   122880      176          -998 containerd-shim
+Oct 17 02:16:42 pensive kernel: [2519513]     0 2519513  8415413      144      135        9         0  5894144   213445             0 vllm
+Oct 17 02:16:42 pensive kernel: [2519637]     0 2519637   418442      479       28      451         0   176128      670          -500 docker-proxy
+Oct 17 02:16:42 pensive kernel: [2519645]     0 2519645   436875      454        3      451         0   172032      789          -500 docker-proxy
+Oct 17 02:16:42 pensive kernel: [2523079]     0 2523079     4272        3        1        2         0    73728     1449             0 python3
+Oct 17 02:16:42 pensive kernel: [2523080]     0 2523080  6591660        3        1        2         0  4599808   152140             0 VLLM::EngineCor
+Oct 17 02:16:42 pensive kernel: [2524258]     0 2524258 212636745  3171876   283052    39117   2849707 691544064   321384             0 VLLM::Worker_TP
+Oct 17 02:16:42 pensive kernel: [2524259]     0 2524259 212370369  2598014   564056    39054   1994904 682336256   316061             0 VLLM::Worker_TP
+Oct 17 02:16:42 pensive kernel: [2596373]  1000 2596373     4413      712        0      712         0    73728      315             0 sleep
+Oct 17 02:16:42 pensive kernel: [2597227]     0 2597227      677        2        1        1         0    49152       22             0 sleep
+Oct 17 02:16:42 pensive kernel: oom-kill:constraint=CONSTRAINT_NONE,nodemask=(null),cpuset=docker-25cb46f6c007aea04073e1c31e85c18f58d1a0719522e69745d01c9b8616e254.scope,mems_allowed=0,global_oom,task_memcg=/user.slice/user-1000.slice/user@1000.service/init.scope,task=systemd,pid=136497,uid=1000
+Oct 17 02:16:42 pensive kernel: Out of memory: Killed process 136497 (systemd) total-vm:22740kB, anon-rss:2484kB, file-rss:4892kB, shmem-rss:0kB, UID:1000 pgtables:84kB oom_score_adj:100
+Oct 17 02:16:42 pensive kernel: cuda-EvtHandlr invoked oom-killer: gfp_mask=0xcc0(GFP_KERNEL), order=0, oom_score_adj=0
+Oct 17 02:16:42 pensive kernel: CPU: 75 UID: 0 PID: 2525937 Comm: cuda-EvtHandlr Tainted: P           OE       7.0.0-38-generic #38-Ubuntu PREEMPT(lazy) 
+Oct 17 02:16:42 pensive kernel: Tainted: [P]=PROPRIETARY_MODULE, [O]=OOT_MODULE, [E]=UNSIGNED_MODULE
+Oct 17 02:16:42 pensive kernel: Hardware name: To Be Filled By O.E.M. ROMED8-2T/BCM/ROMED8-2T/BCM, BIOS P4.10 06/05/2025
+Oct 17 02:16:42 pensive kernel: Call Trace:
+Oct 17 02:16:42 pensive kernel:  <TASK>
+Oct 17 02:16:42 pensive kernel:  show_stack+0x49/0x60
+Oct 17 02:16:42 pensive kernel:  dump_stack_lvl+0x5f/0x90
+Oct 17 02:16:42 pensive kernel:  dump_stack+0x10/0x18
+Oct 17 02:16:42 pensive kernel:  dump_header+0x48/0x1c7
+Oct 17 02:16:42 pensive kernel:  oom_kill_process.cold+0x8/0xac
+Oct 17 02:16:42 pensive kernel:  ? srso_alias_return_thunk+0x5/0xfbef5
+Oct 17 02:16:42 pensive kernel:  out_of_memory+0xff/0x2b0
+Oct 17 02:16:42 pensive kernel:  __alloc_pages_may_oom+0x10a/0x1d0
+Oct 17 02:16:42 pensive kernel:  __alloc_pages_slowpath.constprop.0+0x3e0/0x9b0
+Oct 17 02:16:42 pensive kernel:  __alloc_frozen_pages_noprof+0x327/0x360
+Oct 17 02:16:42 pensive kernel:  alloc_pages_mpol+0x88/0x1b0
+Oct 17 02:16:42 pensive kernel:  alloc_pages_noprof+0x59/0xe0
+Oct 17 02:16:42 pensive kernel:  ? srso_alias_return_thunk+0x5/0xfbef5
+Oct 17 02:16:42 pensive kernel:  ? add_wait_queue+0xa5/0xd0
+Oct 17 02:16:42 pensive kernel:  ? srso_alias_return_thunk+0x5/0xfbef5
+Oct 17 02:16:42 pensive kernel:  get_free_pages_noprof+0x11/0x50
+Oct 17 02:16:42 pensive kernel:  __pollwait+0xba/0x150
+Oct 17 02:16:42 pensive kernel:  pipe_poll+0x124/0x220
+Oct 17 02:16:42 pensive kernel:  do_poll.constprop.0+0x114/0x340
+Oct 17 02:16:42 pensive kernel:  do_sys_poll+0x1e5/0x290
+Oct 17 02:16:42 pensive kernel:  ? srso_alias_return_thunk+0x5/0xfbef5
+Oct 17 02:16:42 pensive kernel:  ? __pfx___pollwait+0x10/0x10
+Oct 17 02:16:42 pensive kernel:  ? __pfx_pollwake+0x10/0x10
+Oct 17 02:16:42 pensive kernel:  ? __pfx_pollwake+0x10/0x10
+Oct 17 02:16:42 pensive kernel:  ? __pfx_pollwake+0x10/0x10
+Oct 17 02:16:42 pensive kernel:  ? __pfx_pollwake+0x10/0x10
+Oct 17 02:16:42 pensive kernel:  ? __pfx_pollwake+0x10/0x10
+Oct 17 02:16:42 pensive kernel:  ? __pfx_pollwake+0x10/0x10
+Oct 17 02:16:42 pensive kernel:  ? __pfx_pollwake+0x10/0x10
+Oct 17 02:16:42 pensive kernel:  ? __pfx_pollwake+0x10/0x10
+Oct 17 02:16:42 pensive kernel:  ? __pfx_pollwake+0x10/0x10
+Oct 17 02:16:42 pensive kernel:  ? srso_alias_return_thunk+0x5/0xfbef5
+Oct 17 02:16:42 pensive kernel:  __x64_sys_poll+0xcb/0x190
+Oct 17 02:16:42 pensive kernel:  x64_sys_call+0xbe8/0x2390
+Oct 17 02:16:42 pensive kernel:  do_syscall_64+0x105/0x5a0
+Oct 17 02:16:42 pensive kernel:  ? srso_alias_return_thunk+0x5/0xfbef5
+Oct 17 02:16:42 pensive kernel:  ? arch_exit_to_user_mode_prepare.isra.0+0xc3/0x100
+Oct 17 02:16:42 pensive kernel:  ? srso_alias_return_thunk+0x5/0xfbef5
+Oct 17 02:16:42 pensive kernel:  ? irqentry_exit+0x97/0x6f0
+Oct 17 02:16:42 pensive kernel:  ? srso_alias_return_thunk+0x5/0xfbef5
+Oct 17 02:16:42 pensive kernel:  ? exc_page_fault+0x94/0x1e0
+Oct 17 02:16:42 pensive kernel:  ? srso_alias_return_thunk+0x5/0xfbef5
+Oct 17 02:16:42 pensive kernel:  entry_SYSCALL_64_after_hwframe+0x76/0x7e
+Oct 17 02:16:42 pensive kernel: RIP: 0033:0x70d6f376979d
+Oct 17 02:16:42 pensive kernel: Code: Unable to access opcode bytes at 0x70d6f3769773.
+Oct 17 02:16:42 pensive kernel: RSP: 002b:000070d0cdbbcd40 EFLAGS: 00000293 ORIG_RAX: 0000000000000007
+Oct 17 02:16:42 pensive kernel: RAX: ffffffffffffffda RBX: 0000000000000000 RCX: 000070d6f376979d
+Oct 17 02:16:42 pensive kernel: RDX: 0000000000000064 RSI: 000000000000000a RDI: 000070d0c8000c20
+Oct 17 02:16:42 pensive kernel: RBP: 000070d0cdbbcd60 R08: 0000000000000000 R09: 0000000000000000
+Oct 17 02:16:42 pensive kernel: R10: 0000000000000000 R11: 0000000000000293 R12: 0000000000000000
+Oct 17 02:16:42 pensive kernel: R13: 00000000310f96d0 R14: 000070d0c8000c20 R15: 000000003113a530
+Oct 17 02:16:42 pensive kernel:  </TASK>
+Oct 17 02:16:42 pensive kernel: Mem-Info:
+Oct 17 02:16:42 pensive kernel: active_anon:168255147 inactive_anon:1514940 isolated_anon:102
+                                 active_file:464 inactive_file:4555 isolated_file:0
+                                 unevictable:13447 dirty:19 writeback:0
+                                 slab_reclaimable:443957 slab_unreclaimable:326746
+                                 mapped:4840730 shmem:168709375 pagetables:359931
+                                 sec_pagetables:333281 bounce:0
+                                 kernel_misc_reclaimable:0
+                                 free:14609338 free_pcp:477 free_cma:14211050
+Oct 17 02:16:42 pensive kernel: Node 0 active_anon:673021092kB inactive_anon:6059760kB active_file:1856kB inactive_file:18220kB unevictable:53788kB isolated(anon):408kB isolated(file):0kB mapped:19362920kB dirty:76kB writeback:0kB shmem:674837500kB shmem_thp:0kB shmem_pmdmapped:0kB anon_thp:0kB kernel_stack:49680kB pagetables:1439724kB sec_pagetables:1333124kB all_unreclaimable? no Balloon:0kB gpu_active:0kB gpu_reclaim:0kB
+Oct 17 02:16:42 pensive kernel: Node 0 DMA free:11264kB boost:0kB min:0kB low:12kB high:24kB reserved_highatomic:0KB free_highatomic:0KB active_anon:0kB inactive_anon:0kB active_file:0kB inactive_file:0kB unevictable:0kB writepending:0kB zspages:0kB present:15996kB managed:15360kB mlocked:0kB bounce:0kB free_pcp:0kB local_pcp:0kB free_cma:0kB
+Oct 17 02:16:42 pensive kernel: lowmem_reserve[]: 0 2359 769096 769096 769096
+Oct 17 02:16:42 pensive kernel: Node 0 DMA32 free:2409896kB boost:0kB min:192kB low:1508kB high:2824kB reserved_highatomic:0KB free_highatomic:0KB active_anon:0kB inactive_anon:0kB active_file:0kB inactive_file:0kB unevictable:0kB writepending:0kB zspages:0kB present:2745956kB managed:2416040kB mlocked:0kB bounce:0kB free_pcp:0kB local_pcp:0kB free_cma:952320kB
+Oct 17 02:16:42 pensive kernel: lowmem_reserve[]: 0 0 766737 766737 766737
+Oct 17 02:16:42 pensive kernel: Node 0 Normal free:56016192kB boost:98304kB min:205888kB low:930804kB high:1655720kB reserved_highatomic:0KB free_highatomic:0KB active_anon:673021596kB inactive_anon:6058752kB active_file:1856kB inactive_file:18220kB unevictable:53788kB writepending:76kB zspages:0kB present:802405376kB managed:785139256kB mlocked:53788kB bounce:0kB free_pcp:1884kB local_pcp:0kB free_cma:55891880kB
+Oct 17 02:16:42 pensive kernel: lowmem_reserve[]: 0 0 0 0 0
+Oct 17 02:16:42 pensive kernel: Node 0 DMA: 0*4kB 0*8kB 0*16kB 0*32kB 0*64kB 0*128kB 0*256kB 0*512kB 1*1024kB (U) 1*2048kB (M) 2*4096kB (M) = 11264kB
+Oct 17 02:16:42 pensive kernel: Node 0 DMA32: 8*4kB (UM) 5*8kB (M) 4*16kB (UM) 5*32kB (M) 6*64kB (UM) 4*128kB (UM) 5*256kB (UM) 8*512kB (UM) 3*1024kB (UM) 6*2048kB (UMC) 583*4096kB (MC) = 2409896kB
+Oct 17 02:16:42 pensive kernel: Node 0 Normal: 4497*4kB (UMEC) 1735*8kB (MEC) 526*16kB (UEC) 139*32kB (EC) 395*64kB (EC) 411*128kB (EC) 3*256kB (EC) 985*512kB (MEC) 807*1024kB (C) 572*2048kB (C) 13034*4096kB (C) = 56012796kB
+Oct 17 02:16:42 pensive kernel: Node 0 hugepages_total=0 hugepages_free=0 hugepages_surp=0 hugepages_size=1048576kB
+Oct 17 02:16:42 pensive kernel: Node 0 hugepages_total=0 hugepages_free=0 hugepages_surp=0 hugepages_size=2048kB
+Oct 17 02:16:42 pensive kernel: 168724701 total pagecache pages
+Oct 17 02:16:42 pensive kernel: 6458 pages in swap cache
+Oct 17 02:16:42 pensive kernel: Free swap  = 0kB
+Oct 17 02:16:42 pensive kernel: Total swap = 8388604kB
+Oct 17 02:16:42 pensive kernel: 201291832 pages RAM
+Oct 17 02:16:42 pensive kernel: 0 pages HighMem/MovableOnly
+Oct 17 02:16:42 pensive kernel: 4399168 pages reserved
+Oct 17 02:16:42 pensive kernel: 0 pages cma reserved
+Oct 17 02:16:42 pensive kernel: 0 pages hwpoisoned
+Oct 17 02:16:42 pensive kernel: Memory cgroup min protection 0kB -- low protection 0kB
+Oct 17 02:16:42 pensive kernel: Tasks state (memory values in pages):
+Oct 17 02:16:42 pensive kernel: [  pid  ]   uid  tgid total_vm      rss rss_anon rss_file rss_shmem pgtables_bytes swapents oom_score_adj name
+Oct 17 02:16:42 pensive kernel: [   1925]     0  1925    16814     1483      128     1353         2   163840      227          -250 systemd-journal
+Oct 17 02:16:42 pensive kernel: [   1963]     0  1963    69873     2324      539     1785         0    77824        0         -1000 multipathd
+Oct 17 02:16:42 pensive kernel: [   1982]   990  1982     5777      930      248      682         0    90112      530             0 systemd-resolve
+Oct 17 02:16:42 pensive kernel: [   1986]     0  1986    10862     2837     2037      800         0   106496       37         -1000 systemd-udevd
+Oct 17 02:16:42 pensive kernel: [   4904]     0  4904      722      437        2      435         0    45056       27             0 chronyd-starter
+Oct 17 02:16:42 pensive kernel: [   4906]   996  4906     2343     1157      316      841         0    61440      126          -900 dbus-daemon
+Oct 17 02:16:42 pensive kernel: [   4916]     0  4916    11746     2480     1335     1145         0   131072     2512             0 networkd-dispat
+Oct 17 02:16:42 pensive kernel: [   4924]   988  4924    77070     1675      504     1171         0   106496      132             0 polkitd
+Oct 17 02:16:42 pensive kernel: [   4926]   105  4926      853      424       24      400         0    45056       20             0 nvidia-persiste
+Oct 17 02:16:42 pensive kernel: [   4928]     0  4928     2673     1238      597      641         0    57344      581             0 rasdaemon
+Oct 17 02:16:42 pensive kernel: [   4934]     0  4934     4755     1003      224      779         0    77824      182             0 systemd-logind
+Oct 17 02:16:42 pensive kernel: [   4935]   998  4935     6236     1120      202      918         0    90112      400             0 systemd-network
+Oct 17 02:16:42 pensive kernel: [   4938]     0  4938   477617     2387     2188      199         0  1228800    19147             0 tailscaled
+Oct 17 02:16:42 pensive kernel: [   4945]     0  4945   135994     1588      370     1218         0   159744      441             0 udisksd
+Oct 17 02:16:42 pensive kernel: [   4961]     0  4961    60924      996      271      725         0   110592      151             0 zed
+Oct 17 02:16:42 pensive kernel: [   5109]     0  5109      695      346       24      322         0    49152        6             0 atopacctd
+Oct 17 02:16:42 pensive kernel: [   5120]   102  5120    55137     1289      390      899         0    90112       76             0 rsyslogd
+Oct 17 02:16:42 pensive kernel: [   5194]   989  5194     6027     1495      783      712         0    90112      321             0 chronyd
+Oct 17 02:16:42 pensive kernel: [   5208]   989  5208     3024      394       44      350         0    73728      116             0 chronyd
+Oct 17 02:16:42 pensive kernel: [   5259]     0  5259    97902     1579      431     1148         0   131072      132             0 ModemManager
+Oct 17 02:16:42 pensive kernel: [   5357]     0  5357    31528     3670     2493     1177         0   155648     1161             0 unattended-upgr
+Oct 17 02:16:42 pensive kernel: [   5442]     0  5442  1251422     3540     3084      456         0   819200     8092          -999 containerd
+Oct 17 02:16:42 pensive kernel: [   5642]     0  5642  1411268     8371     7673      698         0   991232     7315          -500 dockerd
+Oct 17 02:16:42 pensive kernel: [   5646]     0  5646     1765      661       51      610         0    61440       10             0 cron
+Oct 17 02:16:42 pensive kernel: [   5708]     0  5708     2122      628       33      595         0    57344       13             0 agetty
+Oct 17 02:16:42 pensive kernel: [   6139]     0  6139   317153      852      850        2         0   122880      197          -998 containerd-shim
+Oct 17 02:16:42 pensive kernel: [   6140]     0  6140   317153      769      767        2         0   126976      184          -998 containerd-shim
+Oct 17 02:16:42 pensive kernel: [   6141]     0  6141   317153      815      813        2         0   122880      184          -998 containerd-shim
+Oct 17 02:16:42 pensive kernel: [   6161]     0  6161   317153      778      776        2         0   122880      219          -998 containerd-shim
+Oct 17 02:16:42 pensive kernel: [   6187]     0  6187   317217      805      803        2         0   122880      170          -998 containerd-shim
+Oct 17 02:16:42 pensive kernel: [   6267]     0  6267    26033      950      933       17         0   106496     1830             0 python
+Oct 17 02:16:42 pensive kernel: [   6269]     0  6269  2876883     9185     9041      144         0  2068480    19059             0 alloy
+Oct 17 02:16:42 pensive kernel: [   6277]     0  6277  1286467     2527     2455       72         0  1114112    45085             0 dcgm-exporter
+Oct 17 02:16:42 pensive kernel: [   6286]     0  6286    26895     1028     1013       15         0   118784     2269             0 python
+Oct 17 02:16:42 pensive kernel: [   6292] 65534  6292   335864     3786     3651      135         0   176128      636             0 node_exporter
+Oct 17 02:16:42 pensive kernel: [   6419]     0  6419   436875      460       10      450         0   176128      744          -500 docker-proxy
+Oct 17 02:16:42 pensive kernel: [   6429]     0  6429   418442      454        3      451         0   167936      704          -500 docker-proxy
+Oct 17 02:16:42 pensive kernel: [   8202]     0  8202     2686      801      246      555         0    65536       49         -1000 sshd
+Oct 17 02:16:42 pensive kernel: [   9891]     0  9891   125777     3203     1970     1233         0   274432      647             0 fwupd
+Oct 17 02:16:42 pensive kernel: [   9912]     0  9912    79911     1659      480     1179         0   135168      246             0 upowerd
+Oct 17 02:16:42 pensive kernel: [  13612]     0 13612   317153      722      720        2         0   122880      281          -998 containerd-shim
+Oct 17 02:16:42 pensive kernel: [  13637]     0 13637     1246      322      111      211         0    45056      128             0 powertrip-captu
+Oct 17 02:16:42 pensive kernel: [  13655]     0 13655     1117      255       43      212         0    45056       46             0 powertrip-captu
+Oct 17 02:16:42 pensive kernel: [  13656]     0 13656     1117       23       23        0         0    45056       65             0 powertrip-captu
+Oct 17 02:16:42 pensive kernel: [ 136501]  1000 136501     5753      692      446      246         0    81920       56           100 (sd-pam)
+Oct 17 02:16:42 pensive kernel: [ 137583]  1000 137583  2040367    92154    91682      472         0 11923456   848890             0 tmux: server
+Oct 17 02:16:42 pensive kernel: [ 137667]  1000 137667     2836      732        1      731         0    65536      586             0 zsh
+Oct 17 02:16:42 pensive kernel: [ 138767]  1000 138767  4148850    21442    20099     1336         7  2408448    57273             0 opencode
+Oct 17 02:16:42 pensive kernel: [ 638923]  1000 638923     3655      728        1      727         0    69632      655             0 zsh
+Oct 17 02:16:42 pensive kernel: [ 640830]  1000 640830     3659     1224      494      730         0    61440      171             0 zsh
+Oct 17 02:16:42 pensive kernel: [ 645797]  1000 645797  2846132    26325    25442      811        72  1335296    16678             0 opencode
+Oct 17 02:16:42 pensive kernel: [ 667909]  1000 667909  2849524    14003    12568     1293       142  1388544    44377             0 opencode
+Oct 17 02:16:42 pensive kernel: [ 690813]  1000 690813     3651     1258      527      731         0    73728      122             0 zsh
+Oct 17 02:16:42 pensive kernel: [ 693605]  1000 693605     1796      880      294      586         0    57344        6             0 watch
+Oct 17 02:16:42 pensive kernel: [1313332]  1000 1313332     2832     1072      341      731         0    65536      244             0 zsh
+Oct 17 02:16:42 pensive kernel: [1314818]  1000 1314818    52791     4490     3524      966         0   176128     1336             0 nvtop
+Oct 17 02:16:42 pensive kernel: [1315168]  1000 1315168     2835     1120      438      682         0    73728      151             0 zsh
+Oct 17 02:16:42 pensive kernel: [1812828]     0 1812828    12275    12175    10644     1531         0   139264        0          -999 atop
+Oct 17 02:16:42 pensive kernel: [2035063]     0 2035063     4631     1230      458      772         0    77824       23             0 sshd-session
+Oct 17 02:16:42 pensive kernel: [2037295]  1000 2037295     4671      960      524      436         0    77824       48             0 sshd-session
+Oct 17 02:16:42 pensive kernel: [2037296]  1000 2037296     2904     1202      471      731         0    65536      164             0 zsh
+Oct 17 02:16:42 pensive kernel: [2039264]  1000 2039264     5928      888      167      721         0    90112       60             0 tmux: client
+Oct 17 02:16:42 pensive kernel: [2517227]  1000 2517227     1917      512        7      505         0    53248       80             0 bash
+Oct 17 02:16:42 pensive kernel: [2519489]     0 2519489   317169      735      733        2         0   122880      176          -998 containerd-shim
+Oct 17 02:16:42 pensive kernel: [2519513]     0 2519513  8415413      144      135        9         0  5894144   213445             0 vllm
+Oct 17 02:16:42 pensive kernel: [2519637]     0 2519637   418442      479       28      451         0   176128      670          -500 docker-proxy
+Oct 17 02:16:42 pensive kernel: [2519645]     0 2519645   436875      454        3      451         0   172032      789          -500 docker-proxy
+Oct 17 02:16:42 pensive kernel: [2523079]     0 2523079     4272        3        1        2         0    73728     1449             0 python3
+Oct 17 02:16:42 pensive kernel: [2523080]     0 2523080  6591660        3        1        2         0  4599808   152140             0 VLLM::EngineCor
+Oct 17 02:16:42 pensive kernel: [2524258]     0 2524258 212636745  3171283   283052    39069   2849162 691544064   321384             0 VLLM::Worker_TP
+Oct 17 02:16:42 pensive kernel: [2524259]     0 2524259 212370369  2597459   563995    39024   1994440 682336256   316122             0 VLLM::Worker_TP
+Oct 17 02:16:42 pensive kernel: [2596373]  1000 2596373     4413      712        0      712         0    73728      315             0 sleep
+Oct 17 02:16:42 pensive kernel: [2597227]     0 2597227      677        2        1        1         0    49152       22             0 sleep
+Oct 17 02:16:42 pensive kernel: oom-kill:constraint=CONSTRAINT_NONE,nodemask=(null),cpuset=docker-0bdd7be6d8b4e20cfadbd67b0743d457cbfcbccaf1f83846376f2f5b6bdc39e2.scope,mems_allowed=0,global_oom,task_memcg=/user.slice/user-1000.slice/user@1000.service/init.scope,task=(sd-pam),pid=136501,uid=1000
+Oct 17 02:16:42 pensive kernel: Out of memory: Killed process 136501 ((sd-pam)) total-vm:23012kB, anon-rss:1784kB, file-rss:984kB, shmem-rss:0kB, UID:1000 pgtables:80kB oom_score_adj:100
+Oct 17 02:16:42 pensive kernel: systemd invoked oom-killer: gfp_mask=0x440dc0(GFP_KERNEL_ACCOUNT|__GFP_ZERO|__GFP_COMP), order=0, oom_score_adj=0
+Oct 17 02:16:42 pensive kernel: CPU: 3 UID: 0 PID: 1 Comm: systemd Tainted: P           OE       7.0.0-38-generic #38-Ubuntu PREEMPT(lazy) 
+Oct 17 02:16:42 pensive kernel: Tainted: [P]=PROPRIETARY_MODULE, [O]=OOT_MODULE, [E]=UNSIGNED_MODULE
+Oct 17 02:16:42 pensive kernel: Hardware name: To Be Filled By O.E.M. ROMED8-2T/BCM/ROMED8-2T/BCM, BIOS P4.10 06/05/2025
+Oct 17 02:16:42 pensive kernel: Call Trace:
+Oct 17 02:16:42 pensive kernel:  <TASK>
+Oct 17 02:16:42 pensive kernel:  show_stack+0x49/0x60
+Oct 17 02:16:42 pensive kernel:  dump_stack_lvl+0x5f/0x90
+Oct 17 02:16:42 pensive kernel:  dump_stack+0x10/0x18
+Oct 17 02:16:42 pensive kernel:  dump_header+0x48/0x1c7
+Oct 17 02:16:42 pensive kernel:  oom_kill_process.cold+0x8/0xac
+Oct 17 02:16:42 pensive kernel:  ? srso_alias_return_thunk+0x5/0xfbef5
+Oct 17 02:16:42 pensive kernel:  out_of_memory+0xff/0x2b0
+Oct 17 02:16:42 pensive kernel:  __alloc_pages_may_oom+0x10a/0x1d0
+Oct 17 02:16:42 pensive kernel:  __alloc_pages_slowpath.constprop.0+0x3e0/0x9b0
+Oct 17 02:16:42 pensive kernel:  __alloc_frozen_pages_noprof+0x327/0x360
+Oct 17 02:16:42 pensive kernel:  alloc_pages_mpol+0x88/0x1b0
+Oct 17 02:16:42 pensive kernel:  alloc_pages_noprof+0x59/0xe0
+Oct 17 02:16:42 pensive kernel:  pgd_alloc+0x3a/0x2b0
+Oct 17 02:16:42 pensive kernel:  mm_init+0x1e0/0x400
+Oct 17 02:16:42 pensive kernel:  dup_mm.constprop.0+0x56/0x170
+Oct 17 02:16:42 pensive kernel:  copy_process+0x1751/0x1770
+Oct 17 02:16:42 pensive kernel:  ? srso_alias_return_thunk+0x5/0xfbef5
+Oct 17 02:16:42 pensive kernel:  kernel_clone+0xb6/0x4c0
+Oct 17 02:16:42 pensive kernel:  ? srso_alias_return_thunk+0x5/0xfbef5
+Oct 17 02:16:42 pensive kernel:  ? __update_idle_core+0x56/0x1c0
+Oct 17 02:16:42 pensive kernel:  ? srso_alias_return_thunk+0x5/0xfbef5
+Oct 17 02:16:42 pensive kernel:  ? psi_group_change+0x195/0x460
+Oct 17 02:16:42 pensive kernel:  __do_sys_clone+0x68/0xa0
+Oct 17 02:16:42 pensive kernel:  __x64_sys_clone+0x25/0x40
+Oct 17 02:16:42 pensive kernel:  x64_sys_call+0x139b/0x2390
+Oct 17 02:16:42 pensive kernel:  do_syscall_64+0x105/0x5a0
+Oct 17 02:16:42 pensive kernel:  ? srso_alias_return_thunk+0x5/0xfbef5
+Oct 17 02:16:42 pensive kernel:  ? srso_alias_return_thunk+0x5/0xfbef5
+Oct 17 02:16:42 pensive kernel:  ? lruvec_stat_mod_folio+0x8d/0x100
+Oct 17 02:16:42 pensive kernel:  ? srso_alias_return_thunk+0x5/0xfbef5
+Oct 17 02:16:42 pensive kernel:  ? srso_alias_return_thunk+0x5/0xfbef5
+Oct 17 02:16:42 pensive kernel:  ? srso_alias_return_thunk+0x5/0xfbef5
+Oct 17 02:16:42 pensive kernel:  ? xas_find+0x84/0x1c0
+Oct 17 02:16:42 pensive kernel:  ? srso_alias_return_thunk+0x5/0xfbef5
+Oct 17 02:16:42 pensive kernel:  ? next_uptodate_folio+0xa9/0x370
+Oct 17 02:16:42 pensive kernel:  ? srso_alias_return_thunk+0x5/0xfbef5
+Oct 17 02:16:42 pensive kernel:  ? filemap_map_pages+0x2f8/0x440
+Oct 17 02:16:42 pensive kernel:  ? srso_alias_return_thunk+0x5/0xfbef5
+Oct 17 02:16:42 pensive kernel:  ? do_read_fault+0x10a/0x280
+Oct 17 02:16:42 pensive kernel:  ? srso_alias_return_thunk+0x5/0xfbef5
+Oct 17 02:16:42 pensive kernel:  ? wp_page_reuse+0x97/0xc0
+Oct 17 02:16:42 pensive kernel:  ? srso_alias_return_thunk+0x5/0xfbef5
+Oct 17 02:16:42 pensive kernel:  ? do_fault+0x16c/0x2a0
+Oct 17 02:16:42 pensive kernel:  ? pte_offset_map_rw_nolock+0x20/0xa0
+Oct 17 02:16:42 pensive kernel:  ? srso_alias_return_thunk+0x5/0xfbef5
+Oct 17 02:16:42 pensive kernel:  ? handle_pte_fault+0x141/0x1f0
+Oct 17 02:16:42 pensive kernel:  ? srso_alias_return_thunk+0x5/0xfbef5
+Oct 17 02:16:42 pensive kernel:  ? __handle_mm_fault+0x493/0x720
+Oct 17 02:16:42 pensive kernel:  ? srso_alias_return_thunk+0x5/0xfbef5
+Oct 17 02:16:42 pensive kernel:  ? count_memcg_events+0x103/0x250
+Oct 17 02:16:42 pensive kernel:  ? srso_alias_return_thunk+0x5/0xfbef5
+Oct 17 02:16:42 pensive kernel:  ? handle_mm_fault+0x1be/0x2e0
+Oct 17 02:16:42 pensive kernel:  ? srso_alias_return_thunk+0x5/0xfbef5
+Oct 17 02:16:42 pensive kernel:  ? arch_exit_to_user_mode_prepare.isra.0+0xd/0x100
+Oct 17 02:16:42 pensive kernel:  ? srso_alias_return_thunk+0x5/0xfbef5
+Oct 17 02:16:42 pensive kernel:  ? irqentry_exit+0x97/0x6f0
+Oct 17 02:16:42 pensive kernel:  ? srso_alias_return_thunk+0x5/0xfbef5
+Oct 17 02:16:42 pensive kernel:  ? exc_page_fault+0x94/0x1e0
+Oct 17 02:16:42 pensive kernel:  ? srso_alias_return_thunk+0x5/0xfbef5
+Oct 17 02:16:42 pensive kernel:  entry_SYSCALL_64_after_hwframe+0x76/0x7e
+Oct 17 02:16:42 pensive kernel: RIP: 0033:0x7494101373c6
+Oct 17 02:16:42 pensive kernel: Code: 85 ff 74 3e 48 83 e6 f0 74 38 48 89 4e f8 48 83 ee 10 48 89 3e 48 89 d7 4c 89 c2 4d 89 c8 4c 8b 54 24 08 b8 38 00 00 00 0f 05 <48> 85 c0 7c 13 74 01 c3 31 ed 58 5f ff d0 48 89 c7 b8 3c 00 00 00
+Oct 17 02:16:42 pensive kernel: RSP: 002b:00007ffd25b1ca28 EFLAGS: 00000206 ORIG_RAX: 0000000000000038
+Oct 17 02:16:42 pensive kernel: RAX: ffffffffffffffda RBX: 000000000000008a RCX: 00007494101373c6
+Oct 17 02:16:42 pensive kernel: RDX: 0000000000000020 RSI: 00007ffd25b1dff0 RDI: 0000000000000411
+Oct 17 02:16:42 pensive kernel: RBP: 00007ffd25b1fa70 R08: 963788334ba2cecc R09: 963788334ba2cecc
+Oct 17 02:16:42 pensive kernel: R10: 000000000000026c R11: 0000000000000206 R12: 0000000000000411
+Oct 17 02:16:42 pensive kernel: R13: 0000000000000001 R14: 0000000000000000 R15: 0000749410b8fb7a
+Oct 17 02:16:42 pensive kernel:  </TASK>
+Oct 17 02:16:42 pensive kernel: Mem-Info:
+Oct 17 02:16:42 pensive kernel: active_anon:1552311 inactive_anon:168217401 isolated_anon:102
+                                 active_file:962 inactive_file:4168 isolated_file:0
+                                 unevictable:13447 dirty:14 writeback:20
+                                 slab_reclaimable:443957 slab_unreclaimable:326746
+                                 mapped:4840611 shmem:168709375 pagetables:359931
+                                 sec_pagetables:333281 bounce:0
+                                 kernel_misc_reclaimable:0
+                                 free:14609547 free_pcp:277 free_cma:14211258
+Oct 17 02:16:42 pensive kernel: Node 0 active_anon:6209244kB inactive_anon:672869604kB active_file:3848kB inactive_file:16672kB unevictable:53788kB isolated(anon):408kB isolated(file):0kB mapped:19362444kB dirty:56kB writeback:80kB shmem:674837500kB shmem_thp:0kB shmem_pmdmapped:0kB anon_thp:0kB kernel_stack:49680kB pagetables:1439724kB sec_pagetables:1333124kB all_unreclaimable? no Balloon:0kB gpu_active:0kB gpu_reclaim:0kB
+Oct 17 02:16:42 pensive kernel: Node 0 DMA free:11264kB boost:0kB min:0kB low:12kB high:24kB reserved_highatomic:0KB free_highatomic:0KB active_anon:0kB inactive_anon:0kB active_file:0kB inactive_file:0kB unevictable:0kB writepending:0kB zspages:0kB present:15996kB managed:15360kB mlocked:0kB bounce:0kB free_pcp:0kB local_pcp:0kB free_cma:0kB
+Oct 17 02:16:42 pensive kernel: lowmem_reserve[]: 0 2359 769096 769096 769096
+Oct 17 02:16:42 pensive kernel: Node 0 DMA32 free:2409896kB boost:0kB min:192kB low:1508kB high:2824kB reserved_highatomic:0KB free_highatomic:0KB active_anon:0kB inactive_anon:0kB active_file:0kB inactive_file:0kB unevictable:0kB writepending:0kB zspages:0kB present:2745956kB managed:2416040kB mlocked:0kB bounce:0kB free_pcp:0kB local_pcp:0kB free_cma:952320kB
+Oct 17 02:16:42 pensive kernel: lowmem_reserve[]: 0 0 766737 766737 766737
+Oct 17 02:16:42 pensive kernel: Node 0 Normal free:56017028kB boost:131072kB min:238656kB low:963572kB high:1688488kB reserved_highatomic:0KB free_highatomic:0KB active_anon:6210252kB inactive_anon:672869100kB active_file:3848kB inactive_file:16672kB unevictable:53788kB writepending:136kB zspages:0kB present:802405376kB managed:785139256kB mlocked:53788kB bounce:0kB free_pcp:1108kB local_pcp:0kB free_cma:55892712kB
+Oct 17 02:16:42 pensive kernel: lowmem_reserve[]: 0 0 0 0 0
+Oct 17 02:16:42 pensive kernel: Node 0 DMA: 0*4kB 0*8kB 0*16kB 0*32kB 0*64kB 0*128kB 0*256kB 0*512kB 1*1024kB (U) 1*2048kB (M) 2*4096kB (M) = 11264kB
+Oct 17 02:16:42 pensive kernel: Node 0 DMA32: 8*4kB (UM) 5*8kB (M) 4*16kB (UM) 5*32kB (M) 6*64kB (UM) 4*128kB (UM) 5*256kB (UM) 8*512kB (UM) 3*1024kB (UM) 6*2048kB (UMC) 583*4096kB (MC) = 2409896kB
+Oct 17 02:16:42 pensive kernel: Node 0 Normal: 5686*4kB (UMEC) 1792*8kB (MEC) 527*16kB (UEC) 139*32kB (EC) 395*64kB (EC) 411*128kB (EC) 3*256kB (EC) 985*512kB (MEC) 807*1024kB (C) 572*2048kB (C) 13034*4096kB (C) = 56018024kB
+Oct 17 02:16:42 pensive kernel: Node 0 hugepages_total=0 hugepages_free=0 hugepages_surp=0 hugepages_size=1048576kB
+Oct 17 02:16:42 pensive kernel: Node 0 hugepages_total=0 hugepages_free=0 hugepages_surp=0 hugepages_size=2048kB
+Oct 17 02:16:42 pensive kernel: 168724722 total pagecache pages
+Oct 17 02:16:42 pensive kernel: 6453 pages in swap cache
+Oct 17 02:16:42 pensive kernel: Free swap  = 0kB
+Oct 17 02:16:42 pensive kernel: Total swap = 8388604kB
+Oct 17 02:16:42 pensive kernel: 201291832 pages RAM
+Oct 17 02:16:42 pensive kernel: 0 pages HighMem/MovableOnly
+Oct 17 02:16:42 pensive kernel: 4399168 pages reserved
+Oct 17 02:16:42 pensive kernel: 0 pages cma reserved
+Oct 17 02:16:42 pensive kernel: 0 pages hwpoisoned
+Oct 17 02:16:42 pensive kernel: Memory cgroup min protection 0kB -- low protection 0kB
+Oct 17 02:16:42 pensive kernel: Tasks state (memory values in pages):
+Oct 17 02:16:42 pensive kernel: [  pid  ]   uid  tgid total_vm      rss rss_anon rss_file rss_shmem pgtables_bytes swapents oom_score_adj name
+Oct 17 02:16:42 pensive kernel: [   1925]     0  1925    16814     1473      128     1343         2   163840      227          -250 systemd-journal
+Oct 17 02:16:42 pensive kernel: [   1963]     0  1963    69873     2324      539     1785         0    77824        0         -1000 multipathd
+Oct 17 02:16:42 pensive kernel: [   1982]   990  1982     5777      930      248      682         0    90112      530             0 systemd-resolve
+Oct 17 02:16:42 pensive kernel: [   1986]     0  1986    10862     2837     2037      800         0   106496       37         -1000 systemd-udevd
+Oct 17 02:16:42 pensive kernel: [   4904]     0  4904      722      437        2      435         0    45056       27             0 chronyd-starter
+Oct 17 02:16:42 pensive kernel: [   4906]   996  4906     2343     1157      316      841         0    61440      126          -900 dbus-daemon
+Oct 17 02:16:42 pensive kernel: [   4916]     0  4916    11746     2480     1335     1145         0   131072     2512             0 networkd-dispat
+Oct 17 02:16:42 pensive kernel: [   4924]   988  4924    77070     1675      504     1171         0   106496      132             0 polkitd
+Oct 17 02:16:42 pensive kernel: [   4926]   105  4926      853      424       24      400         0    45056       20             0 nvidia-persiste
+Oct 17 02:16:42 pensive kernel: [   4928]     0  4928     2673     1238      597      641         0    57344      581             0 rasdaemon
+Oct 17 02:16:42 pensive kernel: [   4934]     0  4934     4755     1003      224      779         0    77824      182             0 systemd-logind
+Oct 17 02:16:42 pensive kernel: [   4935]   998  4935     6236     1120      202      918         0    90112      400             0 systemd-network
+Oct 17 02:16:42 pensive kernel: [   4938]     0  4938   477617     2384     2188      196         0  1228800    19147             0 tailscaled
+Oct 17 02:16:42 pensive kernel: [   4945]     0  4945   135994     1588      370     1218         0   159744      441             0 udisksd
+Oct 17 02:16:42 pensive kernel: [   4961]     0  4961    60924      996      271      725         0   110592      151             0 zed
+Oct 17 02:16:42 pensive kernel: [   5109]     0  5109      695      346       24      322         0    49152        6             0 atopacctd
+Oct 17 02:16:42 pensive kernel: [   5120]   102  5120    55137     1303      392      911         0    90112       74             0 rsyslogd
+Oct 17 02:16:42 pensive kernel: [   5194]   989  5194     6027     1495      783      712         0    90112      321             0 chronyd
+Oct 17 02:16:42 pensive kernel: [   5208]   989  5208     3024      394       44      350         0    73728      116             0 chronyd
+Oct 17 02:16:42 pensive kernel: [   5259]     0  5259    97902     1579      431     1148         0   131072      132             0 ModemManager
+Oct 17 02:16:42 pensive kernel: [   5357]     0  5357    31528     3670     2493     1177         0   155648     1161             0 unattended-upgr
+Oct 17 02:16:42 pensive kernel: [   5442]     0  5442  1251422     3540     3084      456         0   819200     8092          -999 containerd
+Oct 17 02:16:42 pensive kernel: [   5642]     0  5642  1411268     8371     7673      698         0   991232     7315          -500 dockerd
+Oct 17 02:16:42 pensive kernel: [   5646]     0  5646     1765      661       51      610         0    61440       10             0 cron
+Oct 17 02:16:42 pensive kernel: [   5708]     0  5708     2122      628       33      595         0    57344       13             0 agetty
+Oct 17 02:16:42 pensive kernel: [   6139]     0  6139   317153      852      850        2         0   122880      197          -998 containerd-shim
+Oct 17 02:16:42 pensive kernel: [   6140]     0  6140   317153      769      767        2         0   126976      184          -998 containerd-shim
+Oct 17 02:16:42 pensive kernel: [   6141]     0  6141   317153      815      813        2         0   122880      184          -998 containerd-shim
+Oct 17 02:16:42 pensive kernel: [   6161]     0  6161   317153      778      776        2         0   122880      219          -998 containerd-shim
+Oct 17 02:16:42 pensive kernel: [   6187]     0  6187   317217      805      803        2         0   122880      170          -998 containerd-shim
+Oct 17 02:16:42 pensive kernel: [   6267]     0  6267    26033      950      933       17         0   106496     1830             0 python
+Oct 17 02:16:42 pensive kernel: [   6269]     0  6269  2876883     9176     9041      135         0  2068480    19059             0 alloy
+Oct 17 02:16:42 pensive kernel: [   6277]     0  6277  1286467     2527     2455       72         0  1114112    45085             0 dcgm-exporter
+Oct 17 02:16:42 pensive kernel: [   6286]     0  6286    26895     1028     1013       15         0   118784     2269             0 python
+Oct 17 02:16:42 pensive kernel: [   6292] 65534  6292   335864     3786     3651      135         0   176128      636             0 node_exporter
+Oct 17 02:16:42 pensive kernel: [   6419]     0  6419   436875      460       10      450         0   176128      744          -500 docker-proxy
+Oct 17 02:16:42 pensive kernel: [   6429]     0  6429   418442      454        3      451         0   167936      704          -500 docker-proxy
+Oct 17 02:16:42 pensive kernel: [   8202]     0  8202     2686      801      246      555         0    65536       49         -1000 sshd
+Oct 17 02:16:42 pensive kernel: [   9891]     0  9891   125777     3203     1970     1233         0   274432      647             0 fwupd
+Oct 17 02:16:42 pensive kernel: [   9912]     0  9912    79911     1659      480     1179         0   135168      246             0 upowerd
+Oct 17 02:16:42 pensive kernel: [  13612]     0 13612   317153      722      720        2         0   122880      281          -998 containerd-shim
+Oct 17 02:16:42 pensive kernel: [  13637]     0 13637     1246      292      111      181         0    45056      128             0 powertrip-captu
+Oct 17 02:16:42 pensive kernel: [  13655]     0 13655     1117      225       43      182         0    45056       46             0 powertrip-captu
+Oct 17 02:16:42 pensive kernel: [  13656]     0 13656     1117       23       23        0         0    45056       65             0 powertrip-captu
+Oct 17 02:16:42 pensive kernel: [ 137583]  1000 137583  2040367    92153    91682      471         0 11923456   848890             0 tmux: server
+Oct 17 02:16:42 pensive kernel: [ 137667]  1000 137667     2836      732        1      731         0    65536      586             0 zsh
+Oct 17 02:16:42 pensive kernel: [ 138767]  1000 138767  4148850    21355    20099     1249         7  2408448    57273             0 opencode
+Oct 17 02:16:42 pensive kernel: [ 638923]  1000 638923     3655      728        1      727         0    69632      655             0 zsh
+Oct 17 02:16:42 pensive kernel: [ 640830]  1000 640830     3659     1224      494      730         0    61440      171             0 zsh
+Oct 17 02:16:42 pensive kernel: [ 645797]  1000 645797  2846132    26761    25442     1247        72  1335296    16678             0 opencode
+Oct 17 02:16:42 pensive kernel: [ 667909]  1000 667909  2849524    14255    12568     1545       142  1388544    44377             0 opencode
+Oct 17 02:16:42 pensive kernel: [ 690813]  1000 690813     3651     1258      527      731         0    73728      122             0 zsh
+Oct 17 02:16:42 pensive kernel: [ 693605]  1000 693605     1796      880      294      586         0    57344        6             0 watch
+Oct 17 02:16:42 pensive kernel: [1313332]  1000 1313332     2832     1072      341      731         0    65536      244             0 zsh
+Oct 17 02:16:42 pensive kernel: [1314818]  1000 1314818    52791     4660     3524     1136         0   176128     1336             0 nvtop
+Oct 17 02:16:42 pensive kernel: [1315168]  1000 1315168     2835     1120      438      682         0    73728      151             0 zsh
+Oct 17 02:16:42 pensive kernel: [1812828]     0 1812828    12275    12175    10644     1531         0   139264        0          -999 atop
+Oct 17 02:16:42 pensive kernel: [2035063]     0 2035063     4631     1230      458      772         0    77824       23             0 sshd-session
+Oct 17 02:16:42 pensive kernel: [2037295]  1000 2037295     4671      960      524      436         0    77824       48             0 sshd-session
+Oct 17 02:16:42 pensive kernel: [2037296]  1000 2037296     2904     1202      471      731         0    65536      164             0 zsh
+Oct 17 02:16:42 pensive kernel: [2039264]  1000 2039264     5928      888      167      721         0    90112       60             0 tmux: client
+Oct 17 02:16:42 pensive kernel: [2517227]  1000 2517227     1917      512        7      505         0    53248       80             0 bash
+Oct 17 02:16:42 pensive kernel: [2519489]     0 2519489   317169      735      733        2         0   122880      176          -998 containerd-shim
+Oct 17 02:16:42 pensive kernel: [2519513]     0 2519513  8415413      144      135        9         0  5894144   213445             0 vllm
+Oct 17 02:16:42 pensive kernel: [2519637]     0 2519637   418442      479       28      451         0   176128      670          -500 docker-proxy
+Oct 17 02:16:42 pensive kernel: [2519645]     0 2519645   436875      454        3      451         0   172032      789          -500 docker-proxy
+Oct 17 02:16:42 pensive kernel: [2523079]     0 2523079     4272        3        1        2         0    73728     1449             0 python3
+Oct 17 02:16:42 pensive kernel: [2523080]     0 2523080  6591660        3        1        2         0  4599808   152140             0 VLLM::EngineCor
+Oct 17 02:16:42 pensive kernel: [2524258]     0 2524258 212636745  3170837   283052    39051   2848734 691544064   321384             0 VLLM::Worker_TP
+Oct 17 02:16:42 pensive kernel: [2524259]     0 2524259 212370369  2597309   563937    39038   1994334 682336256   316180             0 VLLM::Worker_TP
+Oct 17 02:16:42 pensive kernel: [2596373]  1000 2596373     4413      712        0      712         0    73728      315             0 sleep
+Oct 17 02:16:42 pensive kernel: [2597227]     0 2597227      677        2        1        1         0    49152       22             0 sleep
+Oct 17 02:16:42 pensive kernel: oom-kill:constraint=CONSTRAINT_NONE,nodemask=(null),cpuset=init.scope,mems_allowed=0,global_oom,task_memcg=/system.slice/docker-0bdd7be6d8b4e20cfadbd67b0743d457cbfcbccaf1f83846376f2f5b6bdc39e2.scope,task=VLLM::Worker_TP,pid=2524258,uid=0
+Oct 17 02:16:42 pensive kernel: Out of memory: Killed process 2524258 (VLLM::Worker_TP) total-vm:850546980kB, anon-rss:1132208kB, file-rss:156204kB, shmem-rss:11394936kB, UID:0 pgtables:675336kB oom_score_adj:0
+Oct 17 02:16:42 pensive kernel: VLLM::Worker_TP: vmalloc error: size 4198400, failed to allocated page array size 8200, mode:0xcc2(GFP_KERNEL|__GFP_HIGHMEM), nodemask=(null),cpuset=docker-0bdd7be6d8b4e20cfadbd67b0743d457cbfcbccaf1f83846376f2f5b6bdc39e2.scope,mems_allowed=0
+Oct 17 02:16:42 pensive kernel: CPU: 43 UID: 0 PID: 2524258 Comm: VLLM::Worker_TP Tainted: P           OE       7.0.0-38-generic #38-Ubuntu PREEMPT(lazy) 
+Oct 17 02:16:42 pensive kernel: Tainted: [P]=PROPRIETARY_MODULE, [O]=OOT_MODULE, [E]=UNSIGNED_MODULE
+Oct 17 02:16:42 pensive kernel: Hardware name: To Be Filled By O.E.M. ROMED8-2T/BCM/ROMED8-2T/BCM, BIOS P4.10 06/05/2025
+Oct 17 02:16:42 pensive kernel: Call Trace:
+Oct 17 02:16:42 pensive kernel:  <TASK>
+Oct 17 02:16:42 pensive kernel:  show_stack+0x49/0x60
+Oct 17 02:16:42 pensive kernel:  dump_stack_lvl+0x5f/0x90
+Oct 17 02:16:42 pensive kernel:  dump_stack+0x10/0x18
+Oct 17 02:16:42 pensive kernel:  warn_alloc+0x172/0x1a0
+Oct 17 02:16:42 pensive kernel:  __vmalloc_area_node+0x323/0x350
+Oct 17 02:16:42 pensive kernel:  __vmalloc_node_range_noprof+0xd9/0x210
+Oct 17 02:16:42 pensive kernel:  __vmalloc_node_noprof+0x4b/0x70
+Oct 17 02:16:42 pensive kernel:  ? os_alloc_mem+0xab/0x140 [nvidia]
+Oct 17 02:16:42 pensive kernel:  __vmalloc_noprof+0x3c/0x90
+Oct 17 02:16:42 pensive kernel:  os_alloc_mem+0xab/0x140 [nvidia]
+Oct 17 02:16:42 pensive kernel:  os_lookup_user_io_memory+0x74/0x300 [nvidia]
+Oct 17 02:16:42 pensive kernel:  ? srso_alias_return_thunk+0x5/0xfbef5
+Oct 17 02:16:42 pensive kernel:  ? os_free_mem+0x18/0x40 [nvidia]
+Oct 17 02:16:42 pensive kernel:  ? srso_alias_return_thunk+0x5/0xfbef5
+Oct 17 02:16:42 pensive kernel:  ? os_lock_user_pages+0x1bc/0x1d0 [nvidia]
+Oct 17 02:16:42 pensive kernel:  RmCreateOsDescriptor+0x157/0x180 [nvidia]
+Oct 17 02:16:42 pensive kernel:  ? xas_load+0x11/0x100
+Oct 17 02:16:42 pensive kernel:  RmIoctl+0xc2c/0xda0 [nvidia]
+Oct 17 02:16:42 pensive kernel:  ? srso_alias_return_thunk+0x5/0xfbef5
+Oct 17 02:16:42 pensive kernel:  ? os_release_spinlock+0x1a/0x30 [nvidia]
+Oct 17 02:16:42 pensive kernel:  ? srso_alias_return_thunk+0x5/0xfbef5
+Oct 17 02:16:42 pensive kernel:  rm_ioctl+0x66/0x4e0 [nvidia]
+Oct 17 02:16:42 pensive kernel:  ? srso_alias_return_thunk+0x5/0xfbef5
+Oct 17 02:16:42 pensive kernel:  ? srso_alias_return_thunk+0x5/0xfbef5
+Oct 17 02:16:42 pensive kernel:  nvidia_unlocked_ioctl+0x565/0xbf0 [nvidia]
+Oct 17 02:16:42 pensive kernel:  __x64_sys_ioctl+0xa3/0x100
+Oct 17 02:16:42 pensive kernel:  ? srso_alias_return_thunk+0x5/0xfbef5
+Oct 17 02:16:42 pensive kernel:  x64_sys_call+0x103b/0x2390
+Oct 17 02:16:42 pensive kernel:  do_syscall_64+0x105/0x5a0
+Oct 17 02:16:42 pensive kernel:  ? srso_alias_return_thunk+0x5/0xfbef5
+Oct 17 02:16:42 pensive kernel:  ? arch_exit_to_user_mode_prepare.isra.0+0xd/0x100
+Oct 17 02:16:42 pensive kernel:  ? srso_alias_return_thunk+0x5/0xfbef5
+Oct 17 02:16:42 pensive kernel:  ? irqentry_exit+0x97/0x6f0
+Oct 17 02:16:42 pensive kernel:  ? srso_alias_return_thunk+0x5/0xfbef5
+Oct 17 02:16:42 pensive kernel:  ? exc_page_fault+0x94/0x1e0
+Oct 17 02:16:42 pensive kernel:  ? srso_alias_return_thunk+0x5/0xfbef5
+Oct 17 02:16:42 pensive kernel:  entry_SYSCALL_64_after_hwframe+0x76/0x7e
+Oct 17 02:16:42 pensive kernel: RIP: 0033:0x78dfe375d0bd
+Oct 17 02:16:42 pensive kernel: Code: 04 25 28 00 00 00 48 89 45 c8 31 c0 48 8d 45 10 c7 45 b0 10 00 00 00 48 89 45 b8 48 8d 45 d0 48 89 45 c0 b8 10 00 00 00 0f 05 <89> c2 3d 00 f0 ff ff 77 1a 48 8b 45 c8 64 48 2b 04 25 28 00 00 00
+Oct 17 02:16:42 pensive kernel: RSP: 002b:00007ffef7a586d0 EFLAGS: 00000246 ORIG_RAX: 0000000000000010
+Oct 17 02:16:42 pensive kernel: RAX: ffffffffffffffda RBX: 00007ffef7a587e0 RCX: 000078dfe375d0bd
+Oct 17 02:16:42 pensive kernel: RDX: 00007ffef7a587e0 RSI: 00000000c0384627 RDI: 000000000000001c
+Oct 17 02:16:42 pensive kernel: RBP: 00007ffef7a58720 R08: 00007ffef7a587e0 R09: 00007ffef7a58808
+Oct 17 02:16:42 pensive kernel: R10: 00007ffef7a58998 R11: 0000000000000246 R12: 00000000c0384627
+Oct 17 02:16:42 pensive kernel: R13: 000000000000001c R14: 00007ffef7a58808 R15: 00007ffef7a58740
+Oct 17 02:16:42 pensive kernel:  </TASK>
+Oct 17 02:16:42 pensive kernel: Mem-Info:
+Oct 17 02:16:42 pensive kernel: active_anon:1529887 inactive_anon:168240536 isolated_anon:354
+                                 active_file:0 inactive_file:4648 isolated_file:0
+                                 unevictable:13447 dirty:24 writeback:20
+                                 slab_reclaimable:443957 slab_unreclaimable:326746
+                                 mapped:4835928 shmem:168710131 pagetables:359949
+                                 sec_pagetables:333281 bounce:0
+                                 kernel_misc_reclaimable:0
+                                 free:14611407 free_pcp:2118 free_cma:14212914
+Oct 17 02:16:42 pensive kernel: Node 0 active_anon:6119548kB inactive_anon:672961640kB active_file:0kB inactive_file:18592kB unevictable:53788kB isolated(anon):1416kB isolated(file):0kB mapped:19344216kB dirty:96kB writeback:80kB shmem:674840524kB shmem_thp:0kB shmem_pmdmapped:0kB anon_thp:0kB kernel_stack:49664kB pagetables:1439796kB sec_pagetables:1333124kB all_unreclaimable? no Balloon:0kB gpu_active:0kB gpu_reclaim:0kB
+Oct 17 02:16:42 pensive kernel: Node 0 DMA free:11264kB boost:0kB min:0kB low:12kB high:24kB reserved_highatomic:0KB free_highatomic:0KB active_anon:0kB inactive_anon:0kB active_file:0kB inactive_file:0kB unevictable:0kB writepending:0kB zspages:0kB present:15996kB managed:15360kB mlocked:0kB bounce:0kB free_pcp:0kB local_pcp:0kB free_cma:0kB
+Oct 17 02:16:42 pensive kernel: lowmem_reserve[]: 0 2359 769096 769096 769096
+Oct 17 02:16:42 pensive kernel: Node 0 DMA32 free:2409896kB boost:0kB min:192kB low:1508kB high:2824kB reserved_highatomic:0KB free_highatomic:0KB active_anon:0kB inactive_anon:0kB active_file:0kB inactive_file:0kB unevictable:0kB writepending:0kB zspages:0kB present:2745956kB managed:2416040kB mlocked:0kB bounce:0kB free_pcp:0kB local_pcp:0kB free_cma:952320kB
+Oct 17 02:16:42 pensive kernel: lowmem_reserve[]: 0 0 766737 766737 766737
+Oct 17 02:16:42 pensive kernel: Node 0 Normal free:56024468kB boost:16384kB min:123968kB low:848884kB high:1573800kB reserved_highatomic:0KB free_highatomic:0KB active_anon:6119548kB inactive_anon:672961640kB active_file:0kB inactive_file:18088kB unevictable:53788kB writepending:176kB zspages:0kB present:802405376kB managed:785139256kB mlocked:53788kB bounce:0kB free_pcp:8648kB local_pcp:0kB free_cma:55899336kB
+Oct 17 02:16:42 pensive kernel: lowmem_reserve[]: 0 0 0 0 0
+Oct 17 02:16:42 pensive kernel: Node 0 DMA: 0*4kB 0*8kB 0*16kB 0*32kB 0*64kB 0*128kB 0*256kB 0*512kB 1*1024kB (U) 1*2048kB (M) 2*4096kB (M) = 11264kB
+Oct 17 02:16:42 pensive kernel: Node 0 DMA32: 8*4kB (UM) 5*8kB (M) 4*16kB (UM) 5*32kB (M) 6*64kB (UM) 4*128kB (UM) 5*256kB (UM) 8*512kB (UM) 3*1024kB (UM) 6*2048kB (UMC) 583*4096kB (MC) = 2409896kB
+Oct 17 02:16:42 pensive kernel: Node 0 Normal: 4628*4kB (EC) 1735*8kB (C) 521*16kB (C) 125*32kB (EC) 373*64kB (C) 407*128kB (C) 2*256kB (C) 991*512kB (MEC) 807*1024kB (C) 572*2048kB (C) 13034*4096kB (C) = 56013688kB
+Oct 17 02:16:42 pensive kernel: Node 0 hugepages_total=0 hugepages_free=0 hugepages_surp=0 hugepages_size=1048576kB
+Oct 17 02:16:42 pensive kernel: Node 0 hugepages_total=0 hugepages_free=0 hugepages_surp=0 hugepages_size=2048kB
+Oct 17 02:16:42 pensive kernel: 168724773 total pagecache pages
+Oct 17 02:16:42 pensive kernel: 6539 pages in swap cache
+Oct 17 02:16:42 pensive kernel: Free swap  = 220kB
+Oct 17 02:16:42 pensive kernel: Total swap = 8388604kB
+Oct 17 02:16:42 pensive kernel: 201291832 pages RAM
+Oct 17 02:16:42 pensive kernel: 0 pages HighMem/MovableOnly
+Oct 17 02:16:42 pensive kernel: 4399168 pages reserved
+Oct 17 02:16:42 pensive kernel: 0 pages cma reserved
+Oct 17 02:16:42 pensive kernel: 0 pages hwpoisoned
+Oct 17 02:16:42 pensive kernel: Memory cgroup min protection 0kB -- low protection 0kBNVRM: failed to allocate page table!
+Oct 17 02:16:42 pensive systemd-journald[1925]: Under memory pressure, flushing caches.
+Oct 17 02:16:43 pensive systemd-journald[1925]: Under memory pressure, flushing caches.
+Oct 17 02:17:24 pensive kernel: Cannot map memory with base addr 0x707c98000000 and size of 0x100000 pages

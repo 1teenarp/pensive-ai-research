@@ -10,7 +10,7 @@
 # Usage:
 #   bash serve-qwen38-flash-next-nvfp4.sh              # stop any existing, then start
 #   bash serve-qwen38-flash-next-nvfp4.sh --restart    # same as above (stop+start)
-#   bash serve-qwen38-flash-next-nvfp4.sh --start      # start (leaves existing running)
+#   bash serve-qwen38-flash-next-nvfp4.sh --start      # start (also replaces an existing same-name instance)
 #   bash serve-qwen38-flash-next-nvfp4.sh --stop       # stop the serve container
 #   bash serve-qwen38-flash-next-nvfp4.sh --status     # status of serve + capture
 #   bash serve-qwen38-flash-next-nvfp4.sh --no-capture # skip arming the capture logger
@@ -22,6 +22,16 @@
 #     local NUMA node is memory-less (segfaults in ncclCuMemHostEnable/cuMemCreate otherwise — seen
 #     after removing the faulty-DIMM socket half, which left GPU0's local node (3) with 0 MB). Set to
 #     1 to force NCCL's default (host cuMem registration on) once all NUMA nodes have memory again.
+#   LOAD_FORMAT=auto    set to "dummy" for a fast, low-risk Stage-1 smoke test (no 124 GB ZFS read,
+#     no real weight I/O) before committing to a real load — mirrors the FP8 launcher's knob.
+#   NCCL_P2P_DISABLE=0|1   0 = ALLOW NCCL P2P (default since 2026-11-14 — the R-000c guard retired
+#     through this launcher's own ladder, per the 2026-10-23 banner: `iommu=pt` fixed peer DMA,
+#     R-049/R-050 integrity gate PASSED, NCCL selects P2P/CUMEM, 19.7-19.8 GB/s busbw@256M =
+#     3.7-3.8x the SHM host-bounce path; small-message latency flat ~48us @8K, so decode benefit
+#     is unproven until this launcher's own serve A/B). Was hardcoded 1 since R-000c as a
+#     CORRECTNESS guard: without iommu=pt the driver reports P2P OK while peer writes silently
+#     land as zeros. The launcher refuses NCCL_P2P_DISABLE=0 without iommu=pt in /proc/cmdline
+#     (KNOWLEDGE §1 hard requirement — a kernel/GRUB change can silently drop the flag).
 #   BIND_HOST=""    where to PUBLISH the port on the host: "" = all interfaces (legacy default);
 #     100.70.5.43 = tailscale0 only; 127.0.0.1 = localhost only. The engine still binds 0.0.0.0
 #     INSIDE the container (docker-proxy NAT requires it) — never move --host; restrict at the -p.
@@ -42,6 +52,8 @@ MAX_MODEL_LEN="${MAX_MODEL_LEN:-262144}"
 MAX_NUM_SEQS="${MAX_NUM_SEQS:-2}"
 ENFORCE_EAGER="${ENFORCE_EAGER:-0}"
 NCCL_CUMEM_HOST_ENABLE="${NCCL_CUMEM_HOST_ENABLE:-auto}"
+LOAD_FORMAT="${LOAD_FORMAT:-auto}"
+NCCL_P2P_DISABLE="${NCCL_P2P_DISABLE:-0}"       # 0 = P2P allowed (guard retired 2026-11-14; needs iommu=pt, checked below)
 SERVE_LOG="${SERVE_LOG:-/var/tmp/serve.log}"   # persistent, not /tmp
 BIND_HOST="${BIND_HOST:-}"                     # "" = publish on all interfaces; IP = tailscale0/LAN bind only
 API_KEY="${API_KEY:-}"                         # "" = no auth; else vLLM --api-key (Bearer token)
@@ -190,9 +202,69 @@ arm_edac_watch(){
   fi
 }
 
+require_gpus_free(){
+  # Exclusivity (launcher contract #4): memory-based, so it also catches serve containers
+  # with unexpected names. docker rm -f on the owner is the fix named in the message.
+  local used
+  used="$(nvidia-smi --query-gpu=memory.used --format=csv,noheader,nounits | awk '{s+=$1} END{print s+0}')"
+  [ "$used" -le 2000 ] || die "GPUs already hold ${used} MiB — another serve owns VRAM. Check 'docker ps' and stop it first (its own launcher's --stop)."
+}
+
+check_model_present(){
+  [ -f "$MODEL/config.json" ] || die "no config.json under $MODEL — check the MODEL path"
+  if [ "$LOAD_FORMAT" != "auto" ]; then
+    log "load-format=$LOAD_FORMAT: config-only presence check (dummy stage)"
+    return 0
+  fi
+  local idx="$MODEL/model.safetensors.index.json"
+  if [ -f "$idx" ]; then
+    local want have
+    want="$(python3 -c "import json;print(len(set(json.load(open('$idx'))['weight_map'].values())))")" \
+      || die "could not parse $idx"
+    have="$(ls "$MODEL"/*.safetensors 2>/dev/null | wc -l)"
+    [ "$want" = "$have" ] || die "shard count mismatch: index wants $want shards, disk has $have"
+    log "model present: $have/$want shards on disk"
+  else
+    log "no model.safetensors.index.json under $MODEL — skipping shard-count check"
+  fi
+}
+
+check_p2p_prereq(){
+  # KNOWLEDGE §1 (2026-10-23, R-049/R-050): NCCL P2P works ONLY with iommu=pt on the kernel cmdline.
+  # Without it the driver reports P2P OK while every peer write silently lands as zeros — and a new
+  # kernel install or update-grub can remove the flag without any warning. Fail loudly here instead
+  # of serving silently-corrupted collectives.
+  [ "$NCCL_P2P_DISABLE" = "0" ] || { log "NCCL_P2P_DISABLE=1 — old correctness guard active (P2P off)"; return 0; }
+  if ! grep -q 'iommu=pt' /proc/cmdline; then
+    die "NCCL_P2P_DISABLE=0 but 'iommu=pt' is missing from /proc/cmdline — peer writes will silently corrupt (KNOWLEDGE §1, R-049/R-050). Add iommu=pt to GRUB and reboot, or run with NCCL_P2P_DISABLE=1."
+  fi
+  log "iommu=pt present in /proc/cmdline — P2P allowed (NCCL_P2P_DISABLE=0)"
+}
+
+check_capture_alive(){
+  local capdir="/buffer/powertrip"
+  local latest; latest="$(ls -t "$capdir"/klog-*.log 2>/dev/null | head -1)"
+  if [ -z "$latest" ]; then
+    log "WARNING: no klog-*.log found under $capdir — capture may not be writing"
+    return 0
+  fi
+  local age; age=$(( $(date +%s) - $(stat -c %Y "$latest" 2>/dev/null || echo 0) ))
+  if [ "$age" -gt 60 ]; then
+    log "WARNING: $latest last wrote ${age}s ago — capture may have gone quiet"
+  else
+    log "capture alive: $latest updated ${age}s ago"
+  fi
+}
+
+drop_caches(){
+  log "dropping page caches (reduce load-time RAM peak); needs root"
+  sync && (echo 3 > /proc/sys/vm/drop_caches 2>/dev/null || log "warn: drop_caches needs root (continuing)")
+}
+
 start_serve(){
   local extra=()
   [ "$ENFORCE_EAGER" = "1" ] && extra+=(--enforce-eager)
+  [ "$LOAD_FORMAT" != "auto" ] && extra+=(--load-format "$LOAD_FORMAT")
   local api_args=()
   [ -n "$API_KEY" ] && api_args+=(--api-key "$API_KEY")
   local publish="$PORT:8000"
@@ -207,7 +279,7 @@ start_serve(){
     --gpus all --shm-size 16g --ipc=host \
     --cap-add SYS_PTRACE --security-opt seccomp=unconfined --security-opt apparmor=unconfined \
     -v "$MODEL":/model:ro -p "$publish" \
-    -e NCCL_P2P_DISABLE=1 -e VLLM_PLE_CPU_OFFLOAD=1 -e VLLM_QWEN38_PLE_FP8_SCALE=1 \
+    -e NCCL_P2P_DISABLE="$NCCL_P2P_DISABLE" -e VLLM_PLE_CPU_OFFLOAD=1 -e VLLM_QWEN38_PLE_FP8_SCALE=1 \
     -e VLLM_WORKER_MULTIPROC_METHOD=spawn \
     -e PYTORCH_CUDA_ALLOC_CONF=expandable_segments:True \
     "${cumem_env[@]}" \
@@ -234,17 +306,26 @@ status(){
 ACTION="${1:---restart}"
 SKIP_CAP=""
 SKIP_EDAC=""
-# normalize --no-capture / --no-edac (with or without extra args) to --restart
-case "$ACTION" in
-  *--no-capture*) ACTION="--restart"; SKIP_CAP="--no-capture" ;;
-  *--no-edac*)    ACTION="--restart"; SKIP_EDAC="--no-edac" ;;
-esac
+# Scan ALL args (not just $1) so `--start --no-capture` works as documented.
+# 2026-10-05 fix: the old case only matched $1, so a modifier after the action
+# (e.g. `--start --no-capture`) was silently ignored and capture got armed.
+for a in "$@"; do
+  case "$a" in
+    --no-capture) SKIP_CAP="--no-capture" ;;
+    --no-edac)    SKIP_EDAC="--no-edac" ;;
+  esac
+done
 
 case "$ACTION" in
-  --start)
-    ensure_image; arm_capture "$SKIP_CAP"; arm_edac_watch "$SKIP_EDAC"; apply_power_cap; check_numa_topology; start_serve ;;
-  --restart)
-    ensure_image; arm_capture "$SKIP_CAP"; arm_edac_watch "$SKIP_EDAC"; apply_power_cap; check_numa_topology; start_serve ;;
+  --start|--restart)
+    # Replace our own previous instance BEFORE the exclusivity gate — its VRAM would
+    # otherwise trip require_gpus_free. Other serves' containers still fail the gate.
+    docker rm -f "$NAME" >/dev/null 2>&1 || true
+    ensure_image; require_gpus_free; check_p2p_prereq
+    arm_capture "$SKIP_CAP"; arm_edac_watch "$SKIP_EDAC"
+    apply_power_cap; check_capture_alive; check_numa_topology; check_model_present
+    [ "$LOAD_FORMAT" = "auto" ] && drop_caches
+    start_serve ;;
   --stop)
     docker rm -f "$NAME" >/dev/null 2>&1 && log "stopped $NAME" || log "no $NAME running" ;;
   --status)

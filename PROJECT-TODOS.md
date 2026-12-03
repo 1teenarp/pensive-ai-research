@@ -183,13 +183,46 @@ integrity probe, not the flag. Steps (recipe §4 "Stage 3-NB", one variable each
 1. **Rebuild `pensive/glm53-flash:nope-sm120-617d0cc`** (lost in the OS reinstall; CPU-only):
    vendor tree re-fetched @ `617d0cc` via jsDelivr to `~/Workspace/vendor/glm53-flash-vllm-gb10-617d0cc`
    (github egress broken 2026-10-06); base tag confirmed live on Docker Hub. Then `--check`.
-2. **`bash recipe/nccl-comm-bench.sh both`** on free GPUs (integrity gate → P2P off/on NCCL bench,
-   results verified). Also re-baselines the H2D/PCIe Gen4-vs-Gen5 question under load.
-3. `--dummy` with `NCCL_P2P_DISABLE=0` → `--serve` A/B vs R-020 → then `CUSTOM_ALL_REDUCE=1`.
-4. If P2P measures weak: host proposals (user/BIOS): `iommu=pt`, ACS settings. Old Stage-3 list
-   (MTP etc.) resumes **after** the comm verdict — it re-prices every lever.
+2. ~~`bash recipe/nccl-comm-bench.sh both`~~ **DONE 2026-10-23 (R-049/R-050)** — after the user
+   added `iommu=pt`: integrity gate PASSED (first correct peer writes ever recorded here), NCCL
+   selects `P2P/CUMEM`, busbw@256M 19.7–19.8 GB/s ≈ 3.7–3.8× the SHM-off path; legacy `P2P/IPC`
+   also CORRECT. Small-message latency (~48 µs @8K) FLAT → bandwidth-only win. The BIOS settings
+   change alone did NOT fix it (R-049). H2D/PCIe Gen4-vs-Gen5 under load still unmeasured.
+3. ~~`--dummy` with `NCCL_P2P_DISABLE=0` → `--serve` A/B → then `CUSTOM_ALL_REDUCE=1`~~
+   **DONE 2026-10-23 (R-051/R-052/R-053/R-054).** Dummy PASSED (first P2P-on model load, KV
+   readback identical); serve A/B: 22.7–30.1 tok/s vs the 20.6–25.2 band → **decode unchanged —
+   FP8 decode is kernel-bound (batch-1 MoE), not comm-bound** (~104 ARs × ~48 µs ≈ 5 ms floor vs
+   ~35–48 ms/round measured). TTFT ref ~1.7 s @ ~4.4k tok (same-boot reference, no baseline).
+   `CUSTOM_ALL_REDUCE=1` still fails (`custom_all_reduce.cuh:164 'invalid argument'`, R-053) —
+   arch-blocked on sm_120, NOT the IOMMU fault; keep disabled. `NCCL_PROTO=LL128/LL` probes moved
+   nothing (R-054). No stale vLLM p2p-access cache existed (ephemeral containers, no cache mount).
+   **Launcher defaults updated:** `NCCL_P2P_DISABLE=0` + `iommu=pt` preflight (dies loudly without
+   the flag). Old Stage-3 list (MTP etc.) — MTP/4 already on; 5-crash ceiling stands.
+4. ~~Host proposals if P2P measures weak: `iommu=pt`, ACS settings~~ — **`iommu=pt` applied by the
+   user 2026-10-23 and CONFIRMED as the fix (R-050)**; the same-day BIOS settings change alone was
+   not it (R-049). Which BIOS settings changed is unrecorded. Old Stage-3 list (MTP etc.) resumes
+   after the launcher A/B — it re-prices every lever.
 - Also rebuild `pensive/glm53-kt:latest` (same reinstall casualty; `recipe/Dockerfile.glm53-kt`,
   official PyPI wheels only) if the KT/FP8 path (A6) is needed again.
+
+---
+
+### A8. DeepSeek-V4.1-Flash intake — OPENED 2026-10-12 (R-042)
+Most-capable model this box can plausibly serve: 763B total (552B backbone + 196B Engram), 16B
+active, 1M native ctx, MIT, vendor-published (P12-clean). 510 GB on disk (FP8 dense + FP4 experts).
+- **Runtime:** official `vllm/vllm-openai:v0.31.0-cu129` (pulled 2026-10-12) — native
+  `DeepseekV41ForCausalLM` + `DSparkV41DraftModel`; spec method `"dspark"` (`"mtp"` is rejected
+  for v41); P7 gate passed. No patches needed.
+- **BLOCKER: egress** — HF's Xet byte hosts (`cas-server`/`cas-bridge.xethub.hf.co`) + legacy
+  `cdn-lfs.huggingface.co` are unreachable from this box (API host works; 0/48 shards). Options:
+  unblock those hosts, `HF_ENDPOINT` mirror, or stage from another tailnet machine. Bounded retry
+  loop (12 × 10 min) running → `/var/tmp/hf-v41flash-retry.log`.
+- **After weights land:** Stage 0.5 (48 shards + du ≈ 510 GB) → **GPU window** (stop
+  `qwen38-fp8-seqs2-serve` — user call, active clients) → `--dummy` (backend select / KV arena /
+  offload sizing on sm_120) → `--serve` (TP2, offload 200 GB/wkr, ctx 65536, seqs 1, eager, no spec)
+  → stage-3 increments: CUDA graphs → `SPEC_METHOD=dspark` (tokens 3→2) → ctx 131k+ → seqs 2 →
+  offload trim 200→180→160.
+- Artifacts: `recipe/serve-deepseek-v41-flash.sh` (port 8094) + `recipe/DEEPSEEK-V41-FLASH-RECIPE.md`.
 
 ---
 

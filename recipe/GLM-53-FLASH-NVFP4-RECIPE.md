@@ -29,6 +29,29 @@ it's NVIDIA's own ModelOpt build with published vLLM/SGLang recipes and benchmar
 
 ## 0. Where this stands (read before running anything)
 
+- **2026-10-06 — NEW MOTHERBOARD re-baseline (validation-only session, no GPU load).** Host state
+  re-verified live (P1): driver **595.91.07** matched (module=package); RAM **898 GiB on a SINGLE
+  NUMA node** (was NPS4/4-node), ~600 GiB available — §2's offload math now has one memory pool, the
+  Instance-9 cross-node class is structurally gone; `numa_node=-1` on both GPUs so the launcher's
+  memory-less-node probe reports "no affinity" and leaves `NCCL_CUMEM_HOST_ENABLE` at default (fine).
+  **Interconnect — the headline change:** `topo -m` GPU↔GPU = **NODE** (was SYS across sockets),
+  and **`nvidia-smi topo -p2p` reports r/w/wr OK** (was unavailable; R-000c's NCCL-P2P hang was
+  cross-NUMA, an input that no longer holds). PCIe idle reading Gen4 x16 of Gen5 cap (downclock —
+  measure under load). IOMMU: enabled, **default domain Translated**, no `iommu=` cmdline —
+  `iommu=pt` is a candidate host change if measured P2P bw disappoints. Power limits back at 300 W
+  defaults; 250 W cap needs interactive sudo (P11). **CECC not fully solved:** corrected errors
+  still on this boot (≈1760 records today, 0 UE, concentrated on one UMC channel per
+  `ecc-per-window.sh`; R-035/R-036 watch continues) — the CE gates stay armed.
+  **Model intact** (204,543,782,150 B / 33 shards exact). **Blocker: the derived image was lost in
+  the OS reinstall** (`--check` fails: image missing; R-032 rebuilt only the qwen images). Rebuild
+  unblocked: base tag `vllm/vllm-openai:glm53-flash` verified AVAILABLE on Docker Hub; vendor source
+  re-fetched at the pinned commit to `~/Workspace/vendor/glm53-flash-vllm-gb10-617d0cc` (46 files,
+  via jsDelivr CDN — github.com egress broken on this network today; build recipe:
+  `recipe/Dockerfile.glm53-flash-nope-sm120`).
+  **New Stage-3 A/B plan for the P2P question: §4 "new-board comm re-baseline" + `recipe/nccl-comm-bench.sh`.**
+  Launcher: `NCCL_P2P_DISABLE` and `CUSTOM_ALL_REDUCE` are now env knobs (defaults keep the proven
+  old-board behaviour; one variable per attempt).
+
 - **Download — DONE.** `nvidia/GLM-5.3-Flash-NVFP4` completed **2026-09-14 14:38 local** (49m22s,
   44/44 files). Verified on disk 2026-09-15: **204,543,782,150 bytes = 204.5 GB / 190.5 GiB, 44
   files, 33 safetensors shards** (~8.3 GiB ×3, ~5.5 GiB ×30) at
@@ -241,6 +264,31 @@ Also watch `/var/tmp/edac-ce-watch.out` and the capture klog mtime during a real
 - Loads and serves → record: load time, per-GPU weight residency (`nvidia-smi`, `docker logs | grep
   'GPU KV cache size'`), CE delta for the whole window (`recipe/ecc-per-window.sh --boot -1` after,
   or edac-watch output).
+
+### Stage 3-NB — new-board comm re-baseline (added 2026-10-06; takes priority over the old list)
+
+The 2.4–2.5 tok/s baseline (R-020) was measured with `NCCL_P2P_DISABLE=1` on the OLD board, where
+that flag was mandatory (R-000c). The new board reports P2P OK at driver level. Cheap→expensive,
+one variable each; every step ends in the ledger:
+
+0. **Rebuild the image** (CPU-only, prerequisite): clone context already at
+   `~/Workspace/vendor/glm53-flash-vllm-gb10-617d0cc` →
+   `cp recipe/Dockerfile.glm53-flash-nope-sm120 ~/Workspace/vendor/glm53-flash-vllm-gb10-617d0cc/` →
+   `docker build -f Dockerfile.glm53-flash-nope-sm120 -t pensive/glm53-flash:nope-sm120-617d0cc .`
+   → `bash recipe/serve-glm-53-flash-nvfp4.sh --check`.
+1. **Comm bench, no model** (~seconds of GPU, needs the GPUs free):
+   `bash recipe/nccl-comm-bench.sh both` — compares busbw + reads back the NCCL transport lines,
+   P2P off vs on. Reference points: host-RAM bounce underlay ≈ Gen4 x16/2 per GPU shared with H2D;
+   working P2P should show `via P2P/direct pointer` and a large busbw jump. If it hangs or is
+   slower → keep `NCCL_P2P_DISABLE=1`, consider `iommu=pt` as a host proposal, stop here.
+2. **`--dummy` with `NCCL_P2P_DISABLE=0`** (ONE variable). Gate: reaches READY like R-019 did.
+3. **`--serve` with `NCCL_P2P_DISABLE=0`**, config otherwise identical to R-020 → measure steady
+   tok/s (P6 warmup discard) vs the 2.4–2.5 baseline. This is the number that matters.
+4. **`CUSTOM_ALL_REDUCE=1` on top of a good step 3** (ONE variable) — vLLM's custom all-reduce
+   needs working P2P; it never got the chance before. If it CUDA-errors (the old sm_120 symptom),
+   that was a P2P-absence symptom too — recheck, else keep 0.
+5. Then resume the old list: MTP (`SPEC_CONFIG`, num_speculative_tokens=2 first) → context →
+   seqs → EP. Re-measure after each; the comm fix changes the *relative* value of every lever.
 
 ### Stage 3 — increments (only after Stage 2 stable, ONE per session)
 1. `MAX_MODEL_LEN=32768`, then 131072 (KV is cheap here; check available KV cache after each step).
