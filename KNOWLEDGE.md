@@ -550,6 +550,32 @@ native **1,048,576** ctx · parsers `--tool-call-parser glm47 --reasoning-parser
   5.81 tok/s steady (bs=1, ctx 8192) — 2.4× the vLLM baseline, low end of the 3–12 P10 band,
   CPU-DRAM/AVX2-GEMM bound.** Needs ≥350 GB RAM (have 751 GiB). → `recipe/GLM-53-FLASH-KT-RECIPE.md`
 
+### Inkling-2-Mini — `Inkling2LoopForConditionalGeneration`
+*(thinkingmachines/Inkling-2-Mini, NVFP4 modelopt, 19.5 GB on disk)*
+
+24-layer "loop" MoE: 128 experts / 8 per tok, core layers 6–18 run **3 passes** · GQA 24q/8kv ×
+128 · **hybrid attention: 20 sliding-window-1024 layers + 4 full** · 23-layer ViT (VLM) · 3-layer
+MTP draft served as **DSpark** (7 tok, probabilistic) · native ctx 1,048,576 · vocab 201,024.
+`[measured 2026-12-04]`
+
+- **The engine's "estimated maximum model length" (from a failed startup) is probe-dependent —
+  bracket, don't trust one number.** Available KV shrank 43.53 → 33.78 GiB as max-model-len went
+  1M → 768k (warmup/activation scale with ctx); the 1M-probe estimated 783,040, the 640k-probe
+  512,000 — and **512,000 was the accurate one** (verified serving, 1.01×). `[measured]` **Use:**
+  to find max ctx on a fixed card, probe downward from the failed estimate and stop at the first
+  config that starts AND reports concurrency ≥ 1.0×.
+- **On-disk ≠ resident:** 19.5 GB → 23.06 GiB (BF16 attention/embed/lm_head + ViT + DSpark draft +
+  runtime). Plus activation 4.13 + graphs 1.19 → ~28.4 GiB non-KV on a 71.12 GiB card → ~43.5 GiB
+  KV, not the ~53 a naive "72 − 19" suggests. `[measured]`
+- **KV is NOT cheap here despite the SWA hybrid** — ~52–66 KB/token effective at long ctx (LBNHC
+  layout + padding warnings). Long-prefill **~3,900 tok/s cold** (432,606-tok prompt ≈ 110 s);
+  identical prompts ~1 s via prefix caching. `[measured]`
+- **Streaming reasoning deltas arrive as `delta.reasoning`** in this nightly (not
+  `reasoning_content`) — matters for TTFT instrumentation and stream consumers. `[measured]`
+- **Use:** serve via `recipe/serve-inkling2-mini.sh` (pinned image
+  `pensive/inkling2-mini:v0.34.1rc1.dev353-g94e09ea83`); ctx 512k default; drop ctx for
+  concurrency. → R-064…R-070
+
 ### Sarvam-30B — `bailingmoe2`
 *(sarvamai/sarvam-30b-gguf Q4_K_M 18 GB; BF16 originals ~60 GB)*
 

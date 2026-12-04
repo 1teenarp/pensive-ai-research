@@ -53,6 +53,13 @@ a full entry whenever something failed, surprised you, or moved a number.
 
 | # | Date (local) | Model · stage | Changed | Outcome | Detail |
 |---|---|---|---|---|---|
+| **R-070** | 2026-12-04 05:54 | Inkling-2-Mini · serve `MAX_MODEL_LEN=512000` + bench + **Stage 5 push** | vs R-069: 640,000 → 512,000 (the 640k-probe's own estimate) | **PASSED — CEILING FOUND: 512,000 tok** (KV pool 519,396, concurrency 1.01×; the low-side engine estimate was the accurate one). **Decode 152–172 tok/s** bs=1 (two n=5 rounds, warmup discarded; spread = reasoning-length variance). **Long prefill ~3,900 tok/s cold** — 432,606-tok prompt in ~110 s (nonce-first, cache defeated; identical prompts ~1 s via prefix cache). Recipe/catalog/KNOWLEDGE finalized; **pushed to model dir**: `run.sh` + `pensive.metadata` verified (JSON valid, `--status` + `--plan` from dir ✓). Serving :8098 GPU0. | [below](#r-070) |
+| **R-069** | 2026-12-04 05:47 | Inkling-2-Mini · serve `MAX_MODEL_LEN=640000` | vs R-068: 768,000 → 640,000 (bracket midpoint) | **FAILED at startup** — 38.62 GiB KV needed > 34.22 avail; engine estimate **512,000**. Bracket → (512k, 640k). Clean exit, no host stress. | [below](#r-069) |
+| **R-068** | 2026-12-04 05:47 | Inkling-2-Mini · serve `MAX_MODEL_LEN=768000` | vs R-067: 1,048,576 → 768,000 (below the 1M probe's own estimate) | **FAILED at startup — and falsified the 783,040 estimate.** Available KV shrank to **33.78 GiB** (warmup/activation grow with max-model-len); one 768k request needs 43.01 GiB. Engine's new estimate: 499,200. **Ceiling now bracketed in (499k, 768k)** — the "estimated maximum model length" is probe-dependent, not a constant. | [below](#r-068) |
+| **R-067** | 2026-12-04 05:27 | Inkling-2-Mini · serve `MAX_MODEL_LEN=1048576` (native) | vs R-066: 208,000 → 1,048,576 (native) | **FAILED at startup — cleanly, with the ceiling measured:** one 1M request needs **52.64 GiB** KV > 43.53 available; engine-estimated max **783,040** (turned out optimistic, see R-068). No host stress, OOMKilled=false. | [below](#r-067) |
+| **R-066** | 2026-12-04 05:12 | Inkling-2-Mini · Stage 2 `serve` @ 208,000 ctx | ONE variable vs R-065: dummy → real weights; ctx 208k (recipe default at the time) | **PASSED.** UP in 410 s; KV **312,662 tok** (1.50× concurrency @ 208k); probe 17×23 → `391` ✓ (41 reasoning tok — thinking model). Weights 23.06 GiB resident + 4.13 act + 1.19 graphs + 43.94 KV. | [below](#r-066) |
+| **R-065** | 2026-12-04 05:05 | Inkling-2-Mini · Stage 1 `dummy` | First staged run of this model (new recipe `serve-inkling2-mini.sh`); pinned image `pensive/inkling2-mini:v0.34.1rc1.dev353-g94e09ea83` (retag of the proven nightly 3f80650e4049) | **PASSED — UP in 420 s** (FlashInfer autotune + breakable-CUDA-graph capture dominate; weights load in ~5 s). Manual instance `inkling-vllm` (:8000, GPU0) stopped first per user — full inspect in `evidence/2026-12-04-inkling-vllm-inspect.json`. | [below](#r-065) |
+| **R-064** | 2026-12-04 05:03 | Inkling-2-Mini · Stage 0 `check` | First attempt; new launcher; CPU-only | **PASSED.** Image present; all 6 model files present; in-image assertions: `Inkling2LoopForConditionalGeneration` registered + `inkling2` quant method importable. | [below](#r-064) |
 | **R-063** | 2026-12-04 03:30 | repo tooling · Stage 5 `push` (all recipes) | new: `recipe/push-to-pensive.sh` + `--push` verb in all 10 launchers; AGENTS.md Stage 5 / contract / repo-map updated | **PASSED.** 8 model dirs now carry `run.sh` + `pensive.metadata` (all JSON-validated; ownership guard proven; `--plan` run/skip logic verified against live state — caught a used-vs-free GPU bug and a stale DeepSeek-NVFP4 tier, both fixed). Sarvam `run.sh --status` verified from the model dir. | [below](#r-063) |
 | **R-062** | 2026-12-04 02:10 | sarvam-30b-gguf · Stage 3 tune — `PARALLEL` 1→4 | ONE variable: `-np 1` → `-np 4` (KV 131k split → 32k/slot) | **PASSED — aggregate ~608–618 tok/s** (3 rounds × 4 concurrent, ~840-tok prompts / 256-tok outs, warmup discarded) = **~2× the np=1 318.8 tok/s**; per-stream ~155–160 tok/s; TTFT ~59 ms. Left-running state reverted to np=1 (recipe default) after the measurement. | [below](#r-062) |
 | **R-061** | 2026-12-04 01:45 | sarvamai/sarvam-30b-gguf (Q4_K_M, `bailingmoe2`) · Stage 2 `serve` — first run, llama.cpp | First staged run of this model; new runtime (llama.cpp `server-cuda` build 12888); GPU1 freed by stopping `inkling-llamacpp` (user-approved; inspect saved to `evidence/2026-12-04-inkling-llamacpp-inspect.json`) | **PASSED — ✅ PROVEN.** Serving in 40 s; 21.2 GB on GPU1, full native **131,072 ctx**, np=1. **318.8 ± 0.1 tok/s** gen @ bs=1 (n=5, warmup discarded, ~840-tok prompts / 256-tok outs); fresh-prompt TTFT **193 ms @ 788 tok** (~4.1k tok/s prefill). Coherent EN + HI; thinking model — answers arrive in `reasoning_content`+`content` after ~600–900 think tokens (budget max_tokens accordingly). No host stress. | [below](#r-061) |
@@ -129,6 +136,141 @@ a full entry whenever something failed, surprised you, or moved a number.
 ---
 
 ## Entries
+
+### R-070 · 2026-12-04 05:54 local — Inkling-2-Mini · serve `MAX_MODEL_LEN=512000` — **✅ CEILING FOUND + proven + pushed**
+
+*Author: opencode session (GLM), 2026-12-04.*
+
+| | |
+|---|---|
+| **Outcome** | PASSED — **512,000 tok is the max context this card bears** (KV pool 519,396, concurrency 1.01×). |
+| **Changed vs. last attempt** | ONE variable: MAX_MODEL_LEN 640,000 → 512,000 (the 640k-probe's own estimate). |
+
+**Config:** launcher defaults (GPU0 :8098, util 1.0, DSpark-7, dspark/inkling parsers, pinned
+image `pensive/inkling2-mini:v0.34.1rc1.dev353-g94e09ea83`).
+
+**Measured (P6-compliant):**
+- Decode **152–172 tok/s** @ bs=1 (two n=5 rounds, warmup discarded; the spread is reasoning-length
+  variance — wall-clock includes the reasoning prefix; at 512k ctx with DSpark-7).
+- Long prefill **~3,900 tok/s cold**: 432,606-token prompt in ~110 s (two consistent trials;
+  nonce-first to defeat prefix caching — identical prompts return in ~1 s via cache; lesson: a
+  repeated-prompt benchmark measures the CACHE, not the prefill).
+- 432,606-token request verified end-to-end under the 519,396-token pool.
+
+**R-069 (5:47, one row since it's the same hunt):** 640k FAILED to start (38.62 GiB KV needed >
+34.22 avail; engine estimate 512,000). Bracket → (512k, 640k); the next probe hit it exactly.
+
+**Docs:** recipe finalized (§0/§1/§2/§6), catalog row (✅ Proven), KNOWLEDGE §3 family entry
+`Inkling2LoopForConditionalGeneration` (probe-dependent estimates; on-disk≠resident; KV not cheap
+despite SWA hybrid; `delta.reasoning` streaming key). **Stage 5 push:** `run.sh` (10.5 KB) +
+`pensive.metadata` in the model dir — JSON valid, `--status`/`--plan` verified from the dir
+(`--plan` correctly SKIPs while it's running: port busy + 0 GPUs with ≥71 GiB free).
+
+**Lesson:** the hunt's shape was: every failed startup is a measurement, every successful startup
+costs ~7 min, and the only trustworthy ceiling is the first config that starts with concurrency
+≥ 1.0×. Seven engine launches total (1 dummy + 5 ctx probes + 1 final) to move max-model-len from
+120k → 512k (+327 %) on the same hardware.
+
+**Next:** stage-3 levers if a workload asks: MAX_NUM_SEQS at reduced ctx; DSpark acceptance rate at
+long ctx; CUDA-graph capture-size trim (the startup error hints graphs+warmup eat ~10 GiB at high
+ctx — might buy a notch of ceiling); image-input path untested.
+
+---
+
+### R-068 · 2026-12-04 05:47 local — Inkling-2-Mini · serve `MAX_MODEL_LEN=768000` — **ceiling hunt: the engine's estimate is probe-dependent**
+
+*Author: opencode session (GLM), 2026-12-04.*
+
+| | |
+|---|---|
+| **Outcome** | FAILED at startup (exit 1, OOMKilled=false, host fine) — and **falsified R-067's 783,040 estimate**. |
+| **Changed vs. last attempt** | ONE variable (P2): MAX_MODEL_LEN 1,048,576 → 768,000 (deliberately *below* the prior probe's own estimate). |
+
+**Signature:**
+```
+ValueError: To serve at least one request with the model's max seq len (768000),
+(43.01 GiB KV cache is needed, which is larger than the available KV cache memory
+(33.78 GiB). Based on the available memory, the estimated maximum model length is
+499200. [...] CUDA graphs take less with fewer or smaller capture sizes [...]
+```
+
+**Read:** the failed startup still measured something valuable — **"available KV cache memory" is
+not a constant**: 43.53 GiB at the 1M probe vs **33.78 GiB** at the 768k probe. Warmup + activation
+profiling scale with `max_model_len`, eating ~10 GiB at high ctx. So each probe's "estimated maximum
+model length" is computed against ITS OWN available-memory number and is not transferable:
+1M-probe said 783,040 (optimistic), 768k-probe says 499,200 (pessimistic). **The ceiling is only
+findable by bracketing probes.** Per-request KV need also fell with ctx (52.7 KB/tok @ 1M vs
+58.2 KB/tok @ 768k) — nothing here is linear; trust only started-and-verified configs.
+
+**Lesson:** an engine's "estimated maximum model length" from a FAILED startup is a lower bound on
+what it thinks, not a fact about what fits — and it drifts with the probe that produced it. Bracket
+with probes; a config counts as "max bearable" only when that exact config started AND reported
+concurrency ≥ 1.0×.
+
+**Next:** probe 640,000 (midpoint of the bracket); walk toward the larger bound on pass, smaller on fail.
+
+---
+
+### R-067 · 2026-12-04 05:27 local — Inkling-2-Mini · serve `MAX_MODEL_LEN=1048576` (native) — clean fail, first ceiling datum
+
+*Author: opencode session (GLM), 2026-12-04.*
+
+| | |
+|---|---|
+| **Outcome** | FAILED at startup (exit 1, clean — no OOM kill, no host stress). |
+| **Changed vs. last attempt** | ONE variable: MAX_MODEL_LEN 208,000 → 1,048,576 (native, per model card). |
+
+**Signature:** `To serve at least one request with the model's max seq len (1048576), (52.64 GiB KV
+cache is needed, which is larger than the available KV cache memory (43.53 GiB). Based on the
+available memory, the estimated maximum model length is 783040.`
+
+**Read:** weights (22.12 GiB) + backend select + KV planning all passed — the failure is purely the
+KV-size gate. First quantitative ceiling datum. Per-token KV at 1M: 52.7 KB effective (LBNHC layout +
+padding warnings — the hybrid 20×SWA-1024 + 4×full attention is NOT being exploited cheaply).
+
+**Lesson:** the engine's startup check fails fast (~60 s after weights load) and hands you the fit
+math — use failed startups as measurements, not just as failures.
+
+**Next:** one variable — probe below the estimate (768,000).
+
+---
+
+### R-066 · 2026-12-04 05:12 local — Inkling-2-Mini · Stage 2 `serve` @ 208,000 ctx — PASS
+
+*Author: opencode session (GLM), 2026-12-04.*
+
+| | |
+|---|---|
+| **Outcome** | PASSED — UP in 410 s, coherent, KV readback captured. |
+| **Changed vs. last attempt** | ONE variable vs R-065: dummy → real weights. |
+
+**Measured:** KV **312,662 tok**, concurrency **1.50× @ 208k**; resident: weights 23.06 GiB (on-disk
+19.5 GB — the delta is BF16 attention/embed/lm_head + ViT + DSpark draft + runtime), activation
+4.13 GiB, graphs 1.19 GiB; KV 43.94 GiB. Probe: 17×23 → `391` ✓ (41 reasoning tokens — thinking
+model, `inkling` reasoning parser splits `reasoning_content`/`content`).
+
+**Lesson:** 19.5 GB on disk ≠ 19.5 GB resident: BF16 components + draft + vision add ~3.5 GiB, and
+activation+graphs ~5.3 more — a 72 GB card "fits" ~43.5 GiB of KV, not ~53 (user asked exactly this).
+
+**Next:** raise MAX_MODEL_LEN toward native 1M (R-067).
+
+---
+
+### R-065 · 2026-12-04 05:05 local — Inkling-2-Mini · Stage 1 `dummy` — PASS
+
+*Author: opencode session (GLM), 2026-12-04.* Routine pass — UP in 420 s (autotune + breakable
+CUDA-graph capture dominate; weights load ~5 s). Manual `inkling-vllm` (:8000) stopped first per
+user; inspect saved to `evidence/2026-12-04-inkling-vllm-inspect.json`. Image pinned as
+`pensive/inkling2-mini:v0.34.1rc1.dev353-g94e09ea83` (retag of proven nightly 3f80650e4049) so a
+future `docker pull :nightly` can't silently change the proven bytes.
+
+### R-064 · 2026-12-04 05:03 local — Inkling-2-Mini · Stage 0 `check` — PASS
+
+*Author: opencode session (GLM), 2026-12-04.* CPU-only: image + 6 model files + in-image assertions
+(`Inkling2LoopForConditionalGeneration` registered, `inkling2` quant importable). The `--check`
+in-image python assertion is the vLLM analogue of llama.cpp `fit-params` — same job, ~8 s.
+
+---
 
 ### R-063 · 2026-12-04 03:30 local — repo tooling · Stage 5 `push` — run.sh + pensive.metadata published for all recipes
 

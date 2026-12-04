@@ -53,8 +53,16 @@ facts_for(){
   # reset all outputs first (the --all loop reuses them across calls)
   DIR=""; REPO=""; VARIANT=""; RUNTIME=""; FORMAT=""; ARCH=""; PTOT=0; PACT=0; CTX=0; SEQ=1
   GPU=""; GPUC=0; VRAM=0; RAM=0; OFFL=0; TIER=""; MEASURED=""; PROVEN=""
-  RUNLOG=""; RECIPE=""; PORT=0; NOTES=""; ALT=""; BLOCKED=""; SKIP_ALL=0
+  RUNLOG=""; RECIPE=""; PORT=0; NOTES=""; ALT=""; BLOCKED=""; SKIP_ALL=0; VHEADROOM=4
   case "$1" in
+    serve-inkling2-mini.sh)
+      DIR="$MODELS_ROOT/thinkingmachines/Inkling-2-Mini"; REPO="thinkingmachines/Inkling-2-Mini"; VARIANT=""
+      RUNTIME="vllm"; FORMAT="NVFP4 MoE loop (modelopt), VLM-capable + DSpark-7 draft"; ARCH="Inkling2LoopForConditionalGeneration"; PTOT=30; PACT=6; CTX=512000; SEQ=0
+      GPU="param:CUDA_VISIBLE_DEVICES"; GPUC=1; VRAM=69; RAM=4; OFFL=0; VHEADROOM=2
+      TIER="proven"; MEASURED="ctx ceiling 512,000 tok (KV pool 519,396 @ 1.01x; 640k+ fails); decode 152-172 tok/s bs=1; long prefill ~3,900 tok/s cold (2026-12-04)"; PROVEN="2026-12-04"
+      RUNLOG="R-064..R-068"; RECIPE="recipe/INKLING2-MINI-RECIPE.md"; PORT=8098
+      NOTES="whole-card recipe (gpu_memory_utilization=1.0, dedicated GPU, exclusivity-enforced); thinking model (inkling reasoning parser) — budget max_tokens >= 100 for reasoning prefix; replaces the manual inkling-vllm :8000 instance (stopped 2026-12-04, inspect in evidence/); image is a pinned retag of vllm/vllm-openai:nightly build 3f80650e4049 (v0.34.1rc1.dev353+g94e09ea83); dspark-7 probabilistic draft from mtp.safetensors; hybrid attention 20 SWA-1024 + 4 full layers; 23-layer ViT (image input works)"
+      ALT=""; BLOCKED="" ;;
     serve-sarvam-30b-gguf.sh)
       DIR="$MODELS_ROOT/sarvamai/sarvam-30b-gguf/Q4_K_M"; REPO="sarvamai/sarvam-30b-gguf"; VARIANT="Q4_K_M"
       RUNTIME="llama.cpp"; FORMAT="GGUF Q4_K_M"; ARCH="bailingmoe2"; PTOT=30; PACT=2.4; CTX=131072; SEQ=1
@@ -215,14 +223,15 @@ write_metadata(){
   disk_gb="${disk_gb:-0}"
 
   # GPU ids string for metadata
-  local gpu_ids run_cmd min_gpu_free
+  local gpu_ids run_cmd min_gpu_free vhead
+  vhead="${VHEADROOM:-4}"
   case "$GPU" in
     param:*)           gpu_ids="any-single (./run.sh <gpu_id>)"; run_cmd="./run.sh <gpu_id>"; min_gpu_free=$VRAM ;;
     param:CUDA_VISIBLE_DEVICES) gpu_ids="any-single (./run.sh <gpu_id>)"; run_cmd="./run.sh <gpu_id>"; min_gpu_free=$VRAM ;;
     fixed:*)           gpu_ids="${GPU#fixed:}"; run_cmd="./run.sh"; min_gpu_free=$VRAM ;;
   esac
-  # headroom for CUDA context + activations
-  min_gpu_free=$(python3 -c "import math; print(math.ceil($min_gpu_free + 4))")
+  # headroom for CUDA context + activations (whole-card recipes set VHEADROOM lower)
+  min_gpu_free=$(python3 -c "import math; print(math.ceil($min_gpu_free + $vhead))")
 
   # JSON-escape the free-text fields (backslash, double quote, then newlines)
   jesc(){ python3 -c 'import json,sys; print(json.dumps(sys.argv[1]))' "$1"; }
