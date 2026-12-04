@@ -53,6 +53,10 @@ a full entry whenever something failed, surprised you, or moved a number.
 
 | # | Date (local) | Model · stage | Changed | Outcome | Detail |
 |---|---|---|---|---|---|
+| **R-063** | 2026-12-04 03:30 | repo tooling · Stage 5 `push` (all recipes) | new: `recipe/push-to-pensive.sh` + `--push` verb in all 10 launchers; AGENTS.md Stage 5 / contract / repo-map updated | **PASSED.** 8 model dirs now carry `run.sh` + `pensive.metadata` (all JSON-validated; ownership guard proven; `--plan` run/skip logic verified against live state — caught a used-vs-free GPU bug and a stale DeepSeek-NVFP4 tier, both fixed). Sarvam `run.sh --status` verified from the model dir. | [below](#r-063) |
+| **R-062** | 2026-12-04 02:10 | sarvam-30b-gguf · Stage 3 tune — `PARALLEL` 1→4 | ONE variable: `-np 1` → `-np 4` (KV 131k split → 32k/slot) | **PASSED — aggregate ~608–618 tok/s** (3 rounds × 4 concurrent, ~840-tok prompts / 256-tok outs, warmup discarded) = **~2× the np=1 318.8 tok/s**; per-stream ~155–160 tok/s; TTFT ~59 ms. Left-running state reverted to np=1 (recipe default) after the measurement. | [below](#r-062) |
+| **R-061** | 2026-12-04 01:45 | sarvamai/sarvam-30b-gguf (Q4_K_M, `bailingmoe2`) · Stage 2 `serve` — first run, llama.cpp | First staged run of this model; new runtime (llama.cpp `server-cuda` build 12888); GPU1 freed by stopping `inkling-llamacpp` (user-approved; inspect saved to `evidence/2026-12-04-inkling-llamacpp-inspect.json`) | **PASSED — ✅ PROVEN.** Serving in 40 s; 21.2 GB on GPU1, full native **131,072 ctx**, np=1. **318.8 ± 0.1 tok/s** gen @ bs=1 (n=5, warmup discarded, ~840-tok prompts / 256-tok outs); fresh-prompt TTFT **193 ms @ 788 tok** (~4.1k tok/s prefill). Coherent EN + HI; thinking model — answers arrive in `reasoning_content`+`content` after ~600–900 think tokens (budget max_tokens accordingly). No host stress. | [below](#r-061) |
+| **R-060** | 2026-12-04 01:40 | sarvamai/sarvam-30b-gguf · Stage 0 `check` (llama.cpp) | First attempt of this model on a new runtime path (llama.cpp, not vLLM) | **PASSED.** CPU-only: image present; 6/6 shards 18 GiB; `fit-params` loads `bailingmoe2` (arch registered) and fits `-ngl 99` on one 72 GB card at c=131072 — with GPU0's 63 GB held by inkling-vllm *ignored* (single-GPU plan targets GPU1 only). | [below](#r-060) |
 | **R-059** | 2026-11-15 11:25 | Qwen3.8-27B-FP8 · user-launched manual serve (port 8000) | vs R-058: graphs+compile ON, MTP OFF, seqs 8 (ran 2–4), Python frontend, hand-copied command | **PASSED — 56–77 tok/s aggregate** at c=2–4 over ~1.5 h real traffic (298k gen / 16.7M prompt, prefix-cache 91 %, KV peak 99.6 %). **FINDING: `--gpus device=1` silently overridden by `--privileged`** → engine on physical GPU0 (GPU1 idle) — a GPU-pin that doesn't pin (P4). Graphs+MTP combo = untested next increment. | [below](#r-059) |
 | **R-058** | 2026-11-15 09:00 | Qwen3.8-27B-FP8 (dense hybrid, Recipe B) · Stage 2 `serve` | ONE variable vs R-057: dummy → real weights | **PASSED — Recipe B PROVEN.** READY 302 s (66/66 shards ~1.7 s/shard ZFS); coherent probes; **22.6/24.0 tok/s** bs=1 eager (warmup discarded); MTP **2.81 tok/round ≈ 2.8×** (573/316 accepted, ~60 %/position); KV 479,960 tok @262k. No host stress. Levers next: graphs → KV fp8 → concurrency. | [below](#r-058) |
 | **R-057** | 2026-11-15 08:48 | Qwen3.8-27B-FP8 (dense hybrid, Recipe B) · Stage 1 `dummy` | First staged run of this model; config straight to user-directed targets: native 262,144 ctx + MTP(3), TP1, eager, kv auto | **PASSED — READY in 166 s.** FLASH_ATTN backend; block-scaled FP8 auto-detected (no `--quantization` flag); `Qwen3_5MTP` drafter wired (emb+lm_head shared); KV 32.62 GiB = 479,960 tok (1.83× @262k). `max_parallel_loading_workers` ignored by this build too. | [below](#r-057) |
@@ -125,6 +129,164 @@ a full entry whenever something failed, surprised you, or moved a number.
 ---
 
 ## Entries
+
+### R-063 · 2026-12-04 03:30 local — repo tooling · Stage 5 `push` — run.sh + pensive.metadata published for all recipes
+
+*Author: opencode session (GLM), 2026-12-04.*
+
+| | |
+|---|---|
+| **Outcome** | PASSED — 8 model dirs carry `run.sh` + `pensive.metadata`; tooling wired into every launcher. |
+| **Changed vs. last attempt** | New capability, no serving variable. |
+
+**What was built** (`recipe/push-to-pensive.sh`, the Stage-5 executor):
+
+- `run.sh` in each model dir = a copy of that recipe's launcher, made self-locating: a generated
+  preamble defaults `MODEL`/`MODEL_DIR` to the dir run.sh lives in, and `REPO_DIR` is patched to the
+  absolute repo path (a bare copy two levels deeper would resolve repo helpers like `run-log.sh`
+  wrongly). Single-GPU recipes take one optional bare-integer arg (`./run.sh 1` → GPU_ID /
+  `GPU` / `CUDA_VISIBLE_DEVICES` per recipe); multi-GPU recipes take none and **refuse** bare args;
+  verbs (`--status`, `--stop`, `--wait`, `--check`, `--push`) always pass through. Regeneration is
+  from the repo launcher (single source of truth) → idempotent re-push.
+- `pensive.metadata` (JSON, schema `pensive.metadata/1`) per dir: model facts (repo, variant, arch,
+  params total/active, native ctx, on-disk GB), serve facts (runtime, image, container, port, GPU
+  count/ids/tp, VRAM/GPU, host RAM, offload, ctx, seqs), status (tier, measured numbers, proven
+  date, run-log refs, recipe doc), `requires` + `skip_if` blocks for a serving helper's run/skip
+  decision, alternates, and notes (e.g. Sarvam's think-block budget).
+- `--plan <model-dir>` — reference implementation of the helper decision: weights → tier →
+  container → port → GPU free-VRAM → host RAM, prints RUN/SKIP with reasons.
+- `--push` verb added to all 10 launchers (early-exit guard after `REPO_DIR`, uniform, no case-block
+  surgery). AGENTS.md: Stage 5 in the §6 ladder, `--push` in the §7 contract, repo-map row.
+
+**Ownership guard (earned the hard way):** the first `--all` let `serve-glm-53-flash.sh` (superseded,
+~1 tok/s) clobber the proven KT files in `zai-org/GLM-5.3-Flash` — both target that dir. Now a dir
+with an existing `pensive.metadata` owned by a *different* recipe refuses overwrite without
+`--force`, and the superseded entry is marked `SKIP_ALL` (KT owns that dir; restore needed
+`--from-launcher serve-glm-53-flash-kt.sh --force`).
+
+**Two live-test catches (why `--plan` was worth building):** the GPU check originally compared
+*used* VRAM against the threshold (reported busy GPUs as free); and the DeepSeek-NVFP4 tier said
+`not-on-disk` when the 429 GB download actually completed after R-042 — corrected to `blocked`
+(construction-RAM ramp, R-045..R-048). Also corrected offload-recipe VRAM/RAM figures to post-offload
+residency (GLM-NVFP4 66 GB/GPU + 70 GB RAM, not the naive 95 GiB split).
+
+**Pushed set:** sarvam-30b (Q4_K_M) · Qwen3.8-27B-FP8 · Qwen3.8-Flash-Next-NVFP4 ·
+Qwen3.8-Flash-Next-FP8 · GLM-5.3-Flash (KT owns the dir) · GLM-5.3-Flash-NVFP4 ·
+DeepSeek-V4.1-Flash (blocked) · DeepSeek-V4.1-Flash-NVFP4 (blocked). Not pushed:
+`serve-glm-53-flash.sh` (SKIP_ALL, dir owned by KT) and `serve-qwen38-flash-next-fp8-seqs2.sh`
+(tuning variant, recorded as an alternate in the FP8 metadata).
+
+**Lesson:** "copy the launcher into the model dir" silently breaks two things — relative `REPO_DIR`
+resolution and the arg contract ($1 is simultaneously the GPU id and the verb slot). Both need an
+explicit generated preamble, and any publisher writing into shared dirs needs an ownership guard.
+
+**Next:** the user's e2e serving helper consumes `pensive.metadata` (`--plan` is the reference);
+new models get the facts-table entry + `--push` as part of Stage 4 promote.
+
+---
+
+### R-062 · 2026-12-04 02:10 local — sarvam-30b-gguf · stage `tune` — `PARALLEL` 1→4
+
+*Author: opencode session (GLM), 2026-12-04.*
+
+| | |
+|---|---|
+| **Outcome** | PASSED — **aggregate ~608–618 tok/s** = ~2× the np=1 number (318.8). |
+| **Changed vs. last attempt** | ONE variable (P2): `-np 1` → `-np 4`. KV 131k total splits → 32,768 ctx/slot. |
+
+3 rounds × 4 concurrent requests (~840-tok prompts, 256-tok outs, 4 warmups discarded): aggregate
+510.3 → 618.2 → 608.3 tok/s; per-stream gen 145–160 tok/s; TTFT ~59 ms (mostly KV-cached prompts).
+
+**Read:** decode scales ~2× with 4 slots and leaves headroom (aggregate per-slot only ~48 % of the
+single-stream rate — likely more slots or longer outputs would push further; KV is not the
+constraint at 32k/slot). np=1 remains the recipe default until a target workload says otherwise
+(latency vs throughput, §1).
+
+**Lesson:** llama.cpp `-np` slots are the cheap concurrency lever here — 2× aggregate for one flag,
+no restart cost beyond 40 s, no memory risk (21 GB of 72 GB used).
+
+**Next:** `CACHE_TYPE=q8_0` (untested) if KV ever matters; GPU 0 co-location if inkling-vllm stops.
+
+---
+
+### R-061 · 2026-12-04 01:45 local — sarvamai/sarvam-30b-gguf (Q4_K_M) · stage `serve` — **✅ PROVEN on llama.cpp**
+
+*Author: opencode session (GLM), 2026-12-04.*
+
+| | |
+|---|---|
+| **Outcome** | **PASSED — proven.** Serving end-to-end, coherent EN + HI, measured numbers below. |
+| **Duration** | container up in **40 s** from `docker run` to `--wait` success; bench ~2 min |
+| **Image** | `ghcr.io/ggml-org/llama.cpp:server-cuda` (build 12888, commit 713fee7fb) |
+| **Host** | driver 595.99.02 matched; RAM 1003 GB total, 910 GB avail; booted 2026-12-04 00:53:20; repo 3e403bd |
+| **GPUs** | 0: 62,922 MiB (inkling-vllm, untouched); 1: **21,260 MiB** (this serve) |
+| **Changed vs. last attempt** | First run of this model on this box; runtime switched vLLM→llama.cpp per user direction. GPU1 freed by `docker rm -f inkling-llamacpp` (user-approved; full restore config in `evidence/2026-12-04-inkling-llamacpp-inspect.json`). |
+
+**Config** (`recipe/serve-sarvam-30b-gguf.sh --serve`, all defaults):
+```
+-m .../sarvam-30b-Q4_K_M.gguf-00001-of-00006.gguf -ngl 99 -c 131072 -np 1 -t 8 \
+  --cache-type-k f16 --cache-type-v f16 --flash-attn auto --jinja \
+  --host 0.0.0.0 --port 8080 --alias sarvamai/sarvam-30b --metrics   # host port 8097, --gpus device=1
+```
+
+**Read:** full chain passed — model load (all layers GPU-resident, 21.2 GB) → KV init (131,072 ctx
+f16, ~2.4 GB) → HTTP up → coherent completions (EN + HI) → 5×256-tok steady-state bench.
+`bailingmoe2` is fully functional on this build, first try, zero flags beyond defaults.
+
+**Measured (server's own `timings` counters, warmup discarded per P6):**
+- **Gen: 318.8 ± 0.1 tok/s** at bs=1, np=1 (n=5; ~840-tok prompts, 256-tok outputs)
+- **Fresh-prompt TTFT: 193 ms @ 788 tok** (~4.1k tok/s prefill); KV-cached TTFT ~45 ms
+- For scale: 4–14× the catalog's best TP2 vLLM numbers (Recipe A 72–74, Recipe B 22.6–24) — the
+  2.4B active-param MoE + no collectives + no offload is why. Not comparable models; a class result
+  for "small-active MoE on one Blackwell card".
+
+**Surprises / gotchas:**
+1. **Thinking model with a LONG think block** — ~600–900 reasoning tokens even for "capital of
+   France"; answers land in `reasoning_content` + `content` (same probe gotcha as R-056). A
+   `max_tokens` ≤600 reads as empty content. `chat_template_kwargs:{"enable_thinking":false}` and a
+   literal `<|nothink|>` user-message suffix **did not suppress it** on this build — treat think
+   length as fixed and budget tokens.
+2. GGUF header warns `</s>` "was not control-type" — cosmetic tokenizer-conversion warning, no
+   observed effect (generation stops correctly, `finish_reason=stop`).
+3. The image's consolidated binary lives at `/app/llama` (+ `/app/llama-server`); there is **no
+   `/app/llama-cli`** — subcommands via `llama serve|cli|fit-params|...`. Cost a few minutes; →
+   KNOWLEDGE §2.
+
+**Lesson:** a 30B/2.4B-active MoE at Q4_K_M is a *single-GPU, zero-flag* serving job on this box —
+llama.cpp + one 72 GB card beats every TP2 config in the catalog for this class. When a model fits
+one card, llama.cpp is the fastest path to proven.
+
+**Next:** Stage-3 levers, in payoff order: `PARALLEL=4` (np slots share the 131k KV → aggregate
+throughput under concurrency), `CACHE_TYPE=q8_0` (halves KV, frees headroom), `GPU0` co-locate if
+inkling-vllm ever stops. Restore inkling-llamacpp when done with Sarvam. — *PARALLEL done same
+session: R-062.*
+
+**Note:** ledger snapshot pre-filled by `recipe/run-log.sh --container sarvam-30b-serve --stage serve`.
+
+---
+
+### R-060 · 2026-12-04 01:40 local — sarvamai/sarvam-30b-gguf · stage `check` (llama.cpp Stage 0)
+
+*Author: opencode session (GLM), 2026-12-04.*
+
+| | |
+|---|---|
+| **Outcome** | PASSED |
+| **Image** | `ghcr.io/ggml-org/llama.cpp:server-cuda` |
+| **Changed vs. last attempt** | First attempt; new model + new runtime path (llama.cpp per user direction). |
+
+**What ran:** `recipe/serve-sarvam-30b-gguf.sh --check` — CPU-only, no GPU touched: image present;
+6/6 shards, 18 GiB total; `llama fit-params` loads the model (arch `bailingmoe2` registered in this
+build) and reports the fit. GGUF-header facts extracted directly (19 layers, 128 experts top-6 + 1
+shared, GQA 64/4 heads × 64 dim, native ctx 131,072, vocab 262,144, rope_theta 8e6).
+
+**Lesson:** llama.cpp's `fit-params` is the Stage-0 equivalent of vLLM's `--check` — CPU-only, proves
+arch registration AND fit math in one command. Use it before every GGUF serve here.
+
+**Next:** Stage 2 serve (no Stage-1 dummy exists for llama.cpp; the CPU check + 40 s load make it
+unnecessary).
+
+---
 
 ### R-059 · 2026-11-15 11:25 local — Qwen/Qwen3.8-27B-FP8 · stage `serve` — user-launched manual run, comparison + device-pin finding
 
