@@ -406,6 +406,28 @@ weights, our own image from official wheels). Stage-3 levers in order: concurren
 (`--max-running-requests`), short-prompt GPU-expert residency (lever (c)), context.
 → `recipe/GLM-53-FLASH-KT-RECIPE.md`
 
+**llama.cpp `ghcr.io/ggml-org/llama.cpp:server-cuda` — the GGUF serving image, proven 2026-12-04
+(R-060/R-061, build 12888 / commit 713fee7fb).** `[measured]` Facts that cost time to learn:
+
+- **Consolidated binary:** there is **no `/app/llama-cli`**. One multi-call binary at `/app/llama`
+  (`serve|cli|fit-params|bench|quantize|...` subcommands) plus the classic `/app/llama-server`
+  entrypoint. The official vendor `docker run` snippets in model cards still say `build/bin/llama-server`.
+- **`llama fit-params` is the Stage-0 equivalent of vLLM's `--check`** — CPU-only, no GPU/driver
+  needed: proves the arch is registered in the build AND prints a fitted CLI (e.g. `-ngl 99`) in
+  one command. Run it before every GGUF serve. Needs `--gpus all` to fit against real devices;
+  without it it plans CPU-only.
+- **Load-detail logging is terse** (default verbosity logs little between "loading" and "model
+  loaded" — no n_gpu_layers/KV lines like classic builds). Verify residency via `nvidia-smi`, not logs.
+- Chat responses carry a **`timings` block** (prompt/predicted tok/s, ms/token) — use it as the
+  server's own counter for benchmarks instead of wall clock.
+- MoE GGUFs load from **shard 1 of N only** (`-m ...00001-of-00006.gguf`); it pulls the rest.
+- Serving a 30B/2.4B-active MoE (`sarvam-30b` Q4_K_M): **40 s cold load, zero non-default flags,
+  318.8 tok/s @ bs=1** on one RTX PRO 5000. First llama.cpp serve proven on pensive.
+
+**Use:** for any GGUF model or any model that fits one card, this image is the fastest path to
+proven on this box. Stage ladder: `fit-params` (CPU) → `--serve` → `--wait`; no dummy stage exists
+and none is needed at 40 s loads.
+
 ---
 
 ## 3. Model families
@@ -527,6 +549,29 @@ native **1,048,576** ctx · parsers `--tool-call-parser glm47 --reasoning-parser
   attention/dense/shared, TP1 → no TP collectives. **Measured on pensive 2026-10-01 (R-027):
   5.81 tok/s steady (bs=1, ctx 8192) — 2.4× the vLLM baseline, low end of the 3–12 P10 band,
   CPU-DRAM/AVX2-GEMM bound.** Needs ≥350 GB RAM (have 751 GiB). → `recipe/GLM-53-FLASH-KT-RECIPE.md`
+
+### Sarvam-30B — `bailingmoe2`
+*(sarvamai/sarvam-30b-gguf Q4_K_M 18 GB; BF16 originals ~60 GB)*
+
+19 layers · 128 experts / **top-6** + 1 shared · `moe_intermediate_size` 1024 · 1 leading dense
+block · GQA 64q/4kv heads × 64 dim · native **131,072** ctx · vocab 262,144 · rope_theta 8e6 ·
+**2.4B active**. Apache-2.0, Indian-languages focus (22 languages). `[measured 2026-12-04]`
+
+- **A thinking model with a LONG think block** — ~600–900 reasoning tokens even for trivial
+  factual questions (vendor benchmarks budget 65k `max_new_tokens`). With `--jinja` the reasoning
+  lands in `reasoning_content` and the answer in `content`; a short `max_tokens` probe reads as
+  **empty content, not a failure** — same probe gotcha as Qwen3.8-Flash-Next (R-056).
+  `[measured]`
+- **Thinking cannot be disabled on build 12888** — `chat_template_kwargs:{"enable_thinking":false}`
+  and a literal `<|nothink|>` suffix on the user message both left the think block intact (the
+  template only *emits* `<|nothink|>`; suppressing it appears to need model-side training or a
+  different build). Treat think length as fixed; budget tokens. `[measured]`
+- **Serving class result:** 318.8 ± 0.1 tok/s @ bs=1 on one RTX PRO 5000 (Q4_K_M, full 131k ctx,
+  zero non-default flags, 40 s load) — fastest per-active-param serve in the catalog. No TP, no
+  offload, no collectives. `[measured]` → `recipe/SARVAM-30B-RECIPE.md`, R-060/R-061
+- **Use:** next Sarvam quant/size inherits this family entry: single-GPU llama.cpp, budget
+  `max_tokens` ≥1k for probes, ignore the cosmetic `</s>` "not control-type" GGUF warning
+  (generation terminates correctly).
 
 ### Any offloaded MoE
 Decode is bandwidth-bound long before it is compute-bound — see the law in §4. The observable: GPU

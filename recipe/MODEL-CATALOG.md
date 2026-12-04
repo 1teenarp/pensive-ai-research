@@ -19,6 +19,7 @@ settings that are known to work (or worked in the past)** on this box (2× RTX P
 
 | Model | Format | On-disk | VRAM needs | Status | Settings |
 |---|---|---|---|---|---|
+| **sarvamai/sarvam-30b-gguf** | GGUF Q4_K_M MoE (30B total / **2.4B act**, `bailingmoe2`) | 18 GB | 21.2 GB — **1 GPU** | ✅ **Proven 2026-12-04 (R-060/R-061/R-062): 318.8 tok/s @ bs=1, ~610 tok/s aggregate @ np=4, full 131k ctx, 40 s load — fastest per-active-param serve in this catalog.** Thinking model (budget ~600–900 tok for the think block). Serving on :8097 / GPU1 (inkling-llamacpp stopped to make room — restore cmd in launcher header) | `SARVAM-30B-RECIPE.md`, `serve-sarvam-30b-gguf.sh`, R-060 … R-062 |
 | **nvidia/Qwen3.8-Flash-Next-NVFP4** | NVFP4 MoE (125B total / 6B act, +51B ngram) | 124 GB | ~54 GB/GPU + KV (PLE to RAM) | ✅ **Proven — re-proven 2026-11-14 (R-055/R-056) with P2P on: 72–74 tok/s; serving now** | See "Recipe A" below |
 | **Qwen/Qwen3.8-27B-FP8** | FP8 dense (27B, hybrid linear-attn, VLM-capable, in-ckpt MTP) | 29 GB | ~1 GPU (29.3 w + 32.6 KV = 479,960 tok) | ✅ **Proven 2026-11-15 (R-057/R-058): 22.6–24 tok/s eager + MTP ~2.8×; 262k-native ctx; serving now** | See "Recipe B" below |
 | **unsloth/Qwen3.8-27B-NVFP4** | NVFP4 dense (27B) | 22 GB | ~1 GPU comfortable | ✅ **Worked in past** (llama.cpp/vLLM) | See "Recipe B" below |

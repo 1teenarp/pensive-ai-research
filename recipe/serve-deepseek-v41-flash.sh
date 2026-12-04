@@ -73,6 +73,10 @@
 set -u
 
 REPO_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+# Stage 5 — publish this recipe into its model dir (run.sh + pensive.metadata) for the
+# e2e serving workflow. Idempotent; facts live in recipe/push-to-pensive.sh.
+if [ "${1:-}" = "--push" ]; then exec bash "$REPO_DIR/recipe/push-to-pensive.sh" --from-launcher "${BASH_SOURCE[0]}"; fi
+
 MODEL="${MODEL:-/trunk/ai/huggingface/models/deepseek-ai/DeepSeek-V4.1-Flash}"
 IMAGE="${IMAGE:-vllm/vllm-openai:v0.31.0-cu129-tcfix}"
 NAME="${NAME:-deepseek-v41-flash-serve}"

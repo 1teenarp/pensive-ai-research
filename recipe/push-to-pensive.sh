@@ -1,0 +1,428 @@
+#!/bin/bash
+# push-to-pensive.sh — Stage 5 of every recipe: publish the launcher + metadata into the model dir.
+#
+# For each model we onboard, this writes TWO files next to the weights:
+#   run.sh            — a copy of the recipe launcher, self-locating (MODEL/MODEL_DIR defaults to the
+#                       dir run.sh lives in), with repo-internal paths patched to absolute. Single-GPU
+#                       recipes take ONE optional arg = GPU id (`./run.sh 1`); multi-GPU recipes take
+#                       none. Everything else is env-var overridable exactly like the repo launcher.
+#   pensive.metadata  — JSON: model facts, resource requirements, measured status, and the skip/run
+#                       decision inputs a serving helper needs (port, GPUs, VRAM, RAM, conflicts).
+#
+# Usage:
+#   bash recipe/push-to-pensive.sh --from-launcher recipe/serve-sarvam-30b-gguf.sh   # push one
+#   bash recipe/push-to-pensive.sh --all                                            # push every entry whose model dir exists
+#   bash recipe/push-to-pensive.sh --plan /trunk/ai/huggingface/models/sarvamai/sarvam-30b-gguf/Q4_K_M
+#                                    # read pensive.metadata, compare vs live state -> RUN / SKIP + reasons
+#
+# Every repo launcher also carries a `--push` verb that calls this with its own path, so the stage is
+# triggerable from the recipe itself (AGENTS.md §6 Stage 5, §7 launcher contract).
+#
+# The per-model facts below are the hand-written half (arch, params, tiers, measured numbers) — the
+# machine-readable half (image, port, container, paths) is parsed from the launcher at push time.
+# Keep this table in sync with recipe/MODEL-CATALOG.md; when they disagree, the catalog wins and the
+# correction is a one-line edit here, then re-push (--from-launcher is idempotent: it regenerates
+# both files from the repo launcher + this table).
+
+set -u
+REPO_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+MODELS_ROOT="/trunk/ai/huggingface/models"
+
+log(){ echo "[push] $*"; }
+die(){ log "ERROR: $*"; exit 1; }
+
+# ─────────────────────────────────────────────────────────────────────────────
+# Facts table — one entry per recipe launcher. Fields:
+#   DIR        model dir run.sh is placed in (the quantized variant's root)
+#   REPO       HF repo id                     VARIANT  subdir label ("" if root)
+#   RUNTIME    llama.cpp | vllm | ktransformers | sglang
+#   FORMAT     weights format string
+#   ARCH       llama.cpp/vLLM arch string     PTOT  PACT  params (B)
+#   CTX        native context                 SEQ   max_num_seqs default
+#   GPU        "param:VARNAME" | "param:CUDA_VISIBLE_DEVICES" | "fixed:0,1"
+#   GPUC       gpu count                      VRAM  per-GPU GB needed (measured ~ or estimated)
+#   RAM        host RAM GB needed             OFFL  cpu_offload_gb (0 = none)
+#   TIER       proven | should-fit | offload | blocked | not-on-disk
+#   MEASURED   measured summary ("" if none)  PROVEN date or ""
+#   RUNLOG     ledger refs                    RECIPE doc path (or catalog anchor)
+#   PORT       default port (parsed from launcher too; table is authoritative for metadata)
+#   NOTES      semicolon-separated notes      ALT   "name=path" alternates ("" if none)
+#   BLOCKED    why blocked (TIER=blocked only)
+# ─────────────────────────────────────────────────────────────────────────────
+facts_for(){
+  # reset all outputs first (the --all loop reuses them across calls)
+  DIR=""; REPO=""; VARIANT=""; RUNTIME=""; FORMAT=""; ARCH=""; PTOT=0; PACT=0; CTX=0; SEQ=1
+  GPU=""; GPUC=0; VRAM=0; RAM=0; OFFL=0; TIER=""; MEASURED=""; PROVEN=""
+  RUNLOG=""; RECIPE=""; PORT=0; NOTES=""; ALT=""; BLOCKED=""; SKIP_ALL=0
+  case "$1" in
+    serve-sarvam-30b-gguf.sh)
+      DIR="$MODELS_ROOT/sarvamai/sarvam-30b-gguf/Q4_K_M"; REPO="sarvamai/sarvam-30b-gguf"; VARIANT="Q4_K_M"
+      RUNTIME="llama.cpp"; FORMAT="GGUF Q4_K_M"; ARCH="bailingmoe2"; PTOT=30; PACT=2.4; CTX=131072; SEQ=1
+      GPU="param:GPU_ID"; GPUC=1; VRAM=21.2; RAM=4; OFFL=0
+      TIER="proven"; MEASURED="318.8 tok/s @ bs=1 np=1; ~610 tok/s aggregate @ np=4 (2026-12-04)"; PROVEN="2026-12-04"
+      RUNLOG="R-060..R-062"; RECIPE="recipe/SARVAM-30B-RECIPE.md"; PORT=8097
+      NOTES="thinking model: budget max_tokens >= 1000 or content arrives empty (reasoning_content holds the think block); GPU0 held by inkling-vllm as of 2026-12-04"
+      ALT=""; BLOCKED="" ;;
+    serve-qwen38-27b-fp8.sh)
+      DIR="$MODELS_ROOT/Qwen/Qwen3.8-27B-FP8"; REPO="Qwen/Qwen3.8-27B-FP8"; VARIANT=""
+      RUNTIME="vllm"; FORMAT="FP8 dense"; ARCH="Qwen3_5ForConditionalGeneration"; PTOT=27; PACT=27; CTX=262144; SEQ=1
+      GPU="param:CUDA_VISIBLE_DEVICES"; GPUC=1; VRAM=62; RAM=4; OFFL=0
+      TIER="proven"; MEASURED="22.6-24 tok/s eager @ bs=1; MTP ~2.8x; 479,960-tok KV @ 262k (2026-11-15)"; PROVEN="2026-11-15"
+      RUNLOG="R-057..R-059"; RECIPE="recipe/MODEL-CATALOG.md (Recipe B)"; PORT=8096
+      NOTES="in-checkpoint MTP drafter; enable via SPEC_CONFIG (see launcher); TP1 = any free GPU via ./run.sh <gpu_id>"
+      ALT=""; BLOCKED="" ;;
+    serve-qwen38-flash-next-nvfp4.sh)
+      DIR="$MODELS_ROOT/nvidia/Qwen3.8-Flash-Next-NVFP4"; REPO="nvidia/Qwen3.8-Flash-Next-NVFP4"; VARIANT=""
+      RUNTIME="vllm"; FORMAT="NVFP4 MoE + 51B ngram/PLE table"; ARCH="Qwen4ExpForConditionalGeneration"; PTOT=125; PACT=6; CTX=262144; SEQ=2
+      GPU="fixed:0,1"; GPUC=2; VRAM=54; RAM=56; OFFL=0
+      TIER="proven"; MEASURED="72-74 tok/s steady @ bs=1 x3 (2026-11-14 re-proven, P2P on)"; PROVEN="2026-11-14"
+      RUNLOG="R-055..R-056 (orig R-0xx 2026-09)"; RECIPE="recipe/MODEL-CATALOG.md (Recipe A)"; PORT=8090
+      NOTES="PLE n-gram table (~52 GB) must live in host RAM (VLLM_PLE_CPU_OFFLOAD=1); answers arrive in message.reasoning + content — budget max_tokens for the ~43-tok reasoning prefix; CUDA graphs ON by default (warmup burst: riskiest moment, prove on dummy first)"
+      ALT=""; BLOCKED="" ;;
+    serve-qwen38-flash-next-fp8.sh)
+      DIR="$MODELS_ROOT/Qwen/Qwen3.8-Flash-Next-FP8"; REPO="Qwen/Qwen3.8-Flash-Next-FP8"; VARIANT=""
+      RUNTIME="vllm"; FORMAT="FP8 MoE"; ARCH="Qwen4ExpForConditionalGeneration"; PTOT=125; PACT=6; CTX=262144; SEQ=1
+      GPU="fixed:0,1"; GPUC=2; VRAM=61; RAM=20; OFFL=8
+      TIER="proven"; MEASURED="~20-24 tok/s (superseded 2026-11-15 by Recipe B for the fast/lean tier)"; PROVEN="2026-10"
+      RUNLOG="R-0xx; see catalog Recipe C"; RECIPE="recipe/MODEL-CATALOG.md (Recipe C)"; PORT=8092
+      NOTES="8 GB/worker weight offload; same arch as Recipe A with heavier weights"
+      ALT="serve-qwen38-flash-next-fp8-seqs2.sh=MAX_NUM_SEQS=2 tuning variant (same dir, same port — not pushed as a separate run.sh)"; BLOCKED="" ;;
+    serve-glm-53-flash-kt.sh)
+      DIR="$MODELS_ROOT/zai-org/GLM-5.3-Flash"; REPO="zai-org/GLM-5.3-Flash"; VARIANT=""
+      RUNTIME="ktransformers"; FORMAT="FP8 MoE, CPU-resident experts (FP8-AVX2)"; ARCH="Glm5NextForConditionalGeneration"; PTOT=320; PACT=18; CTX=501025; SEQ=1
+      GPU="param:GPU"; GPUC=1; VRAM=50; RAM=460; OFFL=0
+      TIER="proven"; MEASURED="5.81 tok/s @ bs=1; aggregate 5.83->7.05 @ N=1->4 (2026-10-01)"; PROVEN="2026-10-01"
+      RUNLOG="R-022..R-031"; RECIPE="recipe/GLM-53-FLASH-KT-RECIPE.md"; PORT=8093
+      NOTES="experts execute on CPU (needs ~448 GiB free RAM, measured peak); GPU does attention only; full 501,025 ctx; needs the pensive/glm53-kt image (build: recipe/Dockerfile.glm53-kt)"
+      ALT="serve-glm-53-flash.sh=vLLM FP8 TP1 + 280 GB offload (~1 tok/s, superseded); serve-glm-53-flash-nvfp4.sh=vLLM NVFP4 TP2 (different model dir: nvidia/GLM-5.3-Flash-NVFP4)"; BLOCKED="" ;;
+    serve-glm-53-flash-nvfp4.sh)
+      DIR="$MODELS_ROOT/nvidia/GLM-5.3-Flash-NVFP4"; REPO="nvidia/GLM-5.3-Flash-NVFP4"; VARIANT=""
+      RUNTIME="vllm"; FORMAT="NVFP4 MoE (ModelOpt)"; ARCH="Glm5NextForConditionalGeneration"; PTOT=320; PACT=18; CTX=8192; SEQ=1
+      GPU="fixed:0,1"; GPUC=2; VRAM=66; RAM=70; OFFL=32
+      TIER="offload"; MEASURED="2.4-2.5 tok/s @ bs=1 eager, comm-bound (NCCL spin-wait) (2026-09-24)"; PROVEN="2026-09-24"
+      RUNLOG="R-014..R-020"; RECIPE="recipe/GLM-53-FLASH-NVFP4-RECIPE.md"; PORT=8092
+      NOTES="needs the pensive/glm53-flash:nope-sm120-617d0cc image (stock vLLM blocked on sm_120, R-014/R-015); bf16 KV mandatory (never auto); eager (CUDA graphs NEVER); 32 heads/rank = TP2; Stage 3 next: MTP"
+      ALT=""; BLOCKED="" ;;
+    serve-glm-53-flash.sh)
+      DIR="$MODELS_ROOT/zai-org/GLM-5.3-Flash"; REPO="zai-org/GLM-5.3-Flash"; VARIANT=""
+      RUNTIME="vllm"; FORMAT="FP8 MoE"; ARCH="Glm5NextForConditionalGeneration"; PTOT=320; PACT=18; CTX=8192; SEQ=1
+      GPU="fixed:0,1"; GPUC=2; VRAM=72; RAM=310; OFFL=150
+      TIER="offload"; MEASURED="~1 tok/s expected (never promoted; superseded by the KT path)"; PROVEN=""
+      RUNLOG="see GLM-53-FLASH-RECIPE.md"; RECIPE="recipe/GLM-53-FLASH-RECIPE.md"; PORT=8091
+      NOTES="superseded: same model dir as the KT recipe — KT (5.81 tok/s) owns run.sh there; this launcher stays available in the repo"
+      ALT=""; BLOCKED=""; SKIP_ALL=1 ;;
+    serve-deepseek-v41-flash.sh)
+      DIR="$MODELS_ROOT/deepseek-ai/DeepSeek-V4.1-Flash"; REPO="deepseek-ai/DeepSeek-V4.1-Flash"; VARIANT=""
+      RUNTIME="vllm"; FORMAT="FP8 MoE"; ARCH="DeepseekV4ForCausalLM"; PTOT=763; PACT=16; CTX=1000000; SEQ=1
+      GPU="fixed:0,1"; GPUC=2; VRAM=72; RAM=672; OFFL=0
+      TIER="blocked"; MEASURED=""; PROVEN=""
+      RUNLOG="R-042..R-044"; RECIPE="recipe/DEEPSEEK-V41-FLASH-RECIPE.md"; PORT=8094
+      NOTES="model *construction* ramps host memory >=672 GiB with no plateau — cannot complete at TP2 in 751 GiB"
+      ALT=""; BLOCKED="construction-time host-RAM ramp (R-044); reopen only with more RAM or an upstream fix" ;;
+    serve-deepseek-v41-flash-nvfp4.sh)
+      DIR="$MODELS_ROOT/nvidia/DeepSeek-V4.1-Flash-NVFP4"; REPO="nvidia/DeepSeek-V4.1-Flash-NVFP4"; VARIANT=""
+      RUNTIME="vllm"; FORMAT="NVFP4 MoE + mxfp4 Engram"; ARCH="DeepseekV4ForCausalLM"; PTOT=763; PACT=16; CTX=1000000; SEQ=1
+      GPU="fixed:0,1"; GPUC=2; VRAM=72; RAM=672; OFFL=0
+      TIER="blocked"; MEASURED=""; PROVEN=""
+      RUNLOG="R-042..R-048"; RECIPE="recipe/DEEPSEEK-V41-FLASH-RECIPE.md"; PORT=8095
+      NOTES="weights ARE on disk (429 GB, download completed after R-042) but cannot serve: model *construction* ramps host memory >=672 GiB with no plateau (R-045/R-046); dummy loader accumulation measured live"
+      ALT=""; BLOCKED="construction-time host-RAM ramp (R-045..R-048); reopen only with more RAM, a KT-style CPU-expert path, or an upstream fix" ;;
+    *) return 1 ;;
+  esac
+}
+
+# ─────────────────────────── helpers ───────────────────────────
+
+# Parse the launcher's MODEL / MODEL_DIR default (first match) — informational; DIR in the table is
+# authoritative for placement.
+launcher_model_default(){
+  grep -m1 -E '^MODEL(_DIR)?="\$\{MODEL(_DIR)?:-' "$1" | sed -E 's/^MODEL(_DIR)?="\$\{MODEL(_DIR)?:-([^}]*)\}.*/\3/'
+}
+
+repo_rev(){ git -C "$REPO_DIR" rev-parse --short HEAD 2>/dev/null || echo unknown; }
+
+gen_run_sh(){
+  local launcher="$1" out="$2" gpu_mode="$3"   # gpu_mode: param:VAR | param:CUDA_VISIBLE_DEVICES | fixed:...
+  local preamble gpu_block
+
+  case "$gpu_mode" in
+    param:*)
+      local var="${gpu_mode#param:}"
+      gpu_block="case \"\${1:-}\" in
+  ''|-*) ;;                      # no arg, or a verb (--status/--stop/...) — pass through
+  *) ${var}=\"\$1\" ;;           # bare integer = GPU id
+esac"
+      ;;
+    param:CUDA_VISIBLE_DEVICES)
+      gpu_block="case \"\${1:-}\" in
+  ''|-*) ;;                      # no arg, or a verb — pass through
+  *) export CUDA_VISIBLE_DEVICES=\"\$1\" ;;
+esac"
+      ;;
+    fixed:*)
+      gpu_block="case \"\${1:-}\" in
+  ''|-*) ;;                      # verbs pass through
+  *) echo \"run.sh takes no GPU argument (multi-GPU recipe; override env vars instead)\"; exit 2 ;;
+esac"
+      ;;
+    *) die "unknown gpu mode: $gpu_mode" ;;
+  esac
+
+  preamble="
+# === pensive push preamble (generated $(date +%F) by recipe/push-to-pensive.sh; source of truth: recipe/$(basename "$launcher")) ===
+# run.sh lives inside the model dir: default the model path to this directory.
+_PUSH_DIR=\"\$(cd \"\$(dirname \"\${BASH_SOURCE[0]}\")\" && pwd)\"
+MODEL_DIR=\"\${MODEL_DIR:-\$_PUSH_DIR}\"
+MODEL=\"\${MODEL:-\$_PUSH_DIR}\"
+${gpu_block}
+# === end pensive push preamble ===
+"
+
+  # Rebuild from the repo launcher (single source of truth -> idempotent re-push):
+  #  1. copy verbatim
+  #  2. patch REPO_DIR (launchers resolve it relative to their own location; a copy two levels
+  #     deeper would resolve to the wrong place)
+  #  3. insert the preamble right after `set -u` (before the launcher's own ${VAR:-default} lines,
+  #     so the preamble's values win while remaining env-overridable)
+  awk -v preamble="$preamble" '
+    !done && /^set -u[[:space:]]*$/ { print; printf "%s", preamble; done=1; next }
+    { print }
+    END { if (!done) { print "ERROR: no `set -u` line found in launcher" > "/dev/stderr"; exit 1 } }
+  ' "$launcher" \
+  | sed -E "s|^REPO_DIR=.*|REPO_DIR=\"$REPO_DIR\"  # patched by push-to-pensive.sh (was relative to the recipe dir)|" \
+  > "$out"
+  chmod +x "$out"
+}
+
+write_metadata(){
+  local out="$1" launcher="$2"
+  # machine-readable half from the launcher
+  local l_image l_name l_port l_tp l_len l_seqs l_util l_offl
+  l_image=$(grep -m1 -oE '^IMAGE="\$\{IMAGE:-[^}]+\}' "$launcher" | sed -E 's/.*:-([^}]+).*/\1/' | cut -d'#' -f1 | xargs)
+  l_name=$( grep -m1 -oE '^NAME="\$\{NAME:-[^}]+\}'   "$launcher" | sed -E 's/.*:-([^}]+).*/\1/' | cut -d'#' -f1 | xargs)
+  l_port=$( grep -m1 -oE '^PORT="\$\{PORT:-[0-9]+\}'  "$launcher" | grep -oE '[0-9]+' | head -1)
+  l_tp=$(   grep -m1 -oE '^TP="\$\{TP:-[0-9]+\}'      "$launcher" | grep -oE '[0-9]+' | head -1)
+  l_len=$(  grep -m1 -oE '^MAX_MODEL_LEN="\$\{MAX_MODEL_LEN:-[0-9]+\}' "$launcher" | grep -oE '[0-9]+' | head -1)
+  l_seqs=$( grep -m1 -oE '^MAX_NUM_SEQS="\$\{MAX_NUM_SEQS:-[0-9]+\}'   "$launcher" | grep -oE '[0-9]+' | head -1)
+  l_offl=$( grep -m1 -oE '^CPU_OFFLOAD_GB="\$\{CPU_OFFLOAD_GB:-[0-9]+\}' "$launcher" | grep -oE '[0-9]+' | head -1)
+  l_util=$( grep -m1 -oE '^GPU_MEM_UTIL="\$\{GPU_MEM_UTIL:-[0-9.]+\}' "$launcher" | grep -oE '[0-9.]+' | head -1)
+  l_port="${l_port:-$PORT}"; l_tp="${l_tp:-1}"; l_len="${l_len:-$CTX}"; l_seqs="${l_seqs:-$SEQ}"; l_offl="${l_offl:-$OFFL}"
+  l_util="${l_util:-0.90}"
+
+  # on-disk truth (GB, 1e9)
+  local disk_gb
+  disk_gb=$(du -sb "$DIR" 2>/dev/null | awk '{printf "%.1f", $1/1e9}')
+  disk_gb="${disk_gb:-0}"
+
+  # GPU ids string for metadata
+  local gpu_ids run_cmd min_gpu_free
+  case "$GPU" in
+    param:*)           gpu_ids="any-single (./run.sh <gpu_id>)"; run_cmd="./run.sh <gpu_id>"; min_gpu_free=$VRAM ;;
+    param:CUDA_VISIBLE_DEVICES) gpu_ids="any-single (./run.sh <gpu_id>)"; run_cmd="./run.sh <gpu_id>"; min_gpu_free=$VRAM ;;
+    fixed:*)           gpu_ids="${GPU#fixed:}"; run_cmd="./run.sh"; min_gpu_free=$VRAM ;;
+  esac
+  # headroom for CUDA context + activations
+  min_gpu_free=$(python3 -c "import math; print(math.ceil($min_gpu_free + 4))")
+
+  # JSON-escape the free-text fields (backslash, double quote, then newlines)
+  jesc(){ python3 -c 'import json,sys; print(json.dumps(sys.argv[1]))' "$1"; }
+  local notes_j alt_j measured_j blocked_j recipe_j
+  notes_j=$(jesc "$NOTES"); alt_j=$(jesc "$ALT"); measured_j=$(jesc "$MEASURED")
+  blocked_j=$(jesc "$BLOCKED"); recipe_j=$(jesc "$RECIPE")
+
+  cat > "$out" <<EOF
+{
+  "schema": "pensive.metadata/1",
+  "generated": "$(date +%Y-%m-%dT%H:%M:%S%z)",
+  "generator": "recipe/push-to-pensive.sh (repo $REPO_DIR @ $(repo_rev))",
+  "source_recipe": "recipe/$(basename "$launcher")",
+
+  "model": {
+    "repo": "$REPO",
+    "variant": "$VARIANT",
+    "path": "$DIR",
+    "on_disk_gb": $disk_gb,
+    "format": $(jesc "$FORMAT"),
+    "arch": "$ARCH",
+    "params_total_b": $PTOT,
+    "params_active_b": $PACT,
+    "context_native": $CTX
+  },
+
+  "serve": {
+    "runtime": "$RUNTIME",
+    "image": "$l_image",
+    "container": "$l_name",
+    "port": $l_port,
+    "run_command": "$run_cmd",
+    "gpu": { "count": $GPUC, "ids": "$gpu_ids", "tp": $l_tp, "vram_per_gpu_gb": $VRAM },
+    "host_ram_gb": $RAM,
+    "cpu_offload_gb": $l_offl,
+    "max_model_len": $l_len,
+    "max_num_seqs": $l_seqs,
+    "gpu_mem_util": $l_util
+  },
+
+  "status": {
+    "tier": "$TIER",
+    "measured": $measured_j,
+    "proven_date": "$PROVEN",
+    "run_log_refs": "$RUNLOG",
+    "recipe_doc": $recipe_j,
+    "blocked_reason": $blocked_j
+  },
+
+  "requires": {
+    "gpus_free": $GPUC,
+    "min_gpu_free_gb_per_gpu": $min_gpu_free,
+    "min_host_ram_avail_gb": $RAM,
+    "port_free": $l_port,
+    "exclusive": true,
+    "weights_present": true
+  },
+
+  "skip_if": {
+    "port_in_use": $l_port,
+    "container_name_exists": "$l_name",
+    "fewer_than_gpus_free": $GPUC,
+    "tier": "$TIER"
+  },
+
+  "alternates": $alt_j,
+  "notes": $notes_j
+}
+EOF
+}
+
+push_one(){
+  local launcher="$1"
+  local base; base=$(basename "$launcher")
+  facts_for "$base" || die "no facts-table entry for $base — add one to recipe/push-to-pensive.sh first"
+  [ -f "$launcher" ] || die "launcher not found: $launcher"
+  [ -d "$DIR" ] || die "model dir missing: $DIR (for $base — not pushed; weights not on disk?)"
+  # ownership guard: another recipe already owns this dir -> require --force (prevents clobber;
+  # e.g. the superseded serve-glm-53-flash.sh vs the proven KT recipe in zai-org/GLM-5.3-Flash)
+  if [ -f "$DIR/pensive.metadata" ] && [ "${FORCE:-0}" != 1 ]; then
+    local cur
+    cur=$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["source_recipe"])' "$DIR/pensive.metadata" 2>/dev/null || echo "?")
+    [ "$cur" = "recipe/$base" ] || die "$DIR is owned by $cur — $base would clobber it. Use --force if intentional."
+  fi
+  local lmodel; lmodel=$(launcher_model_default "$launcher")
+  log "pushing $base -> $DIR (launcher default model: ${lmodel:-?})"
+  [ "$lmodel" = "$DIR" ] || log "  note: launcher default MODEL differs from placement dir (placement wins: $DIR)"
+  gen_run_sh  "$launcher" "$DIR/run.sh" "$GPU"
+  write_metadata "$DIR/pensive.metadata" "$launcher"
+  log "  wrote run.sh ($(wc -c < "$DIR/run.sh") bytes) + pensive.metadata ($(wc -c < "$DIR/pensive.metadata") bytes)"
+}
+
+# ─────────────────────────── --plan: the run/skip decision ───────────────────────────
+# Reference implementation of what a serving helper does with pensive.metadata:
+# weights present? -> tier blocked? -> container exists? -> port free? -> GPUs free? -> RAM?
+plan(){
+  local dir="$1"
+  local meta="$dir/pensive.metadata"
+  [ -f "$meta" ] || die "no pensive.metadata in $dir (push first)"
+  python3 - "$meta" "$dir" <<'PYEOF'
+import json, socket, subprocess, sys, os, shutil
+
+meta, dirpath = json.load(open(sys.argv[1])), sys.argv[2]
+req, skip = meta["requires"], meta["skip_if"]
+reasons, ok = [], True
+def bad(msg): globals()["ok"] = False; reasons.append("SKIP: " + msg)
+def good(msg): reasons.append("ok: " + msg)
+
+# 1. weights
+if not os.path.isdir(dirpath) or not os.listdir(dirpath): bad(f"weights missing: {dirpath}")
+else: good(f"weights present ({meta['model']['on_disk_gb']} GB on disk)")
+
+# 2. tier
+if meta["status"]["tier"] in ("blocked", "not-on-disk"):
+    bad(f"tier={meta['status']['tier']} — {meta['status']['blocked_reason'] or 'see recipe'}")
+else: good(f"tier={meta['status']['tier']}")
+
+# 3. container name
+name = skip["container_name_exists"]
+try:
+    st = subprocess.run(["docker","inspect","-f","{{.State.Status}}",name],capture_output=True,text=True)
+    if st.returncode == 0: bad(f"container '{name}' already {st.stdout.strip()} — stop it first")
+    else: good(f"container '{name}' absent")
+except FileNotFoundError: good("docker not queryable (skipped container check)")
+
+# 4. port
+port = skip["port_in_use"]
+s = socket.socket()
+try:
+    s.bind(("0.0.0.0", port)); good(f"port {port} free")
+except OSError: bad(f"port {port} in use")
+finally: s.close()
+
+# 5. GPUs (free VRAM per GPU >= min_gpu_free_gb_per_gpu)
+need = req["gpus_free"]; minfree = req["min_gpu_free_gb_per_gpu"]
+try:
+    out = subprocess.run(["nvidia-smi","--query-gpu=index,memory.used,memory.total",
+                          "--format=csv,noheader,nounits"], capture_output=True,text=True).stdout
+    free_gpus = []
+    for l in out.strip().splitlines():
+        i,u,t = (x.strip() for x in l.split(","))
+        free_gb = (int(t) - int(u))/1024
+        if free_gb >= minfree: free_gpus.append(i)
+    if len(free_gpus) < need: bad(f"only {len(free_gpus)} GPU(s) with >= {minfree} GB free (need {need})")
+    else: good(f"{len(free_gpus)} GPU(s) with >= {minfree} GB free (need {need})")
+except Exception as e: bad(f"GPU check failed: {e}")
+
+# 6. host RAM
+ram_need = req["min_host_ram_avail_gb"]
+with open("/proc/meminfo") as f:
+    for line in f:
+        if line.startswith("MemAvailable"):
+            avail = int(line.split()[1])/1024/1024  # GiB
+            break
+if avail < ram_need: bad(f"host RAM avail {avail:.0f} GiB < needed {ram_need} GB")
+else: good(f"host RAM avail {avail:.0f} GiB >= {ram_need} GB")
+
+verdict = "RUN" if ok else "SKIP"
+print(f"\n== {verdict}: {meta['model']['repo']}"
+      + (f" [{meta['model']['variant']}]" if meta["model"]["variant"] else "")
+      + f" ({meta['serve']['runtime']}, tier={meta['status']['tier']}) ==")
+for r in reasons: print("  " + r)
+if ok: print(f"  -> {meta['serve']['run_command']}  (dir: {dirpath})")
+sys.exit(0 if ok else 1)
+PYEOF
+}
+
+# ─────────────────────────── entry ───────────────────────────
+case "${1:---help}" in
+  --from-launcher)
+    FORCE=0; target=""
+    for a in "${@:2}"; do
+      if [ "$a" = "--force" ]; then FORCE=1; else target="$a"; fi
+    done
+    [ -n "$target" ] || die "usage: $0 --from-launcher <recipe/serve-X.sh> [--force]"
+    push_one "$REPO_DIR/recipe/$(basename "$target")" ;;
+  --all)
+    pushed=0; skipped=0
+    for f in "$REPO_DIR"/recipe/serve-*.sh; do
+      base=$(basename "$f")
+      if facts_for "$base" 2>/dev/null && [ "${SKIP_ALL:-0}" != 1 ]; then
+        if [ -d "$DIR" ]; then push_one "$f"; pushed=$((pushed+1))
+        else log "skip $base — model dir absent: $DIR"; skipped=$((skipped+1)); fi
+      elif [ "${SKIP_ALL:-0}" = 1 ]; then log "skip $base — marked SKIP_ALL (dir owned by another recipe)"; skipped=$((skipped+1))
+      else log "skip $base — no facts-table entry"; fi
+    done
+    log "done: $pushed pushed, $skipped skipped" ;;
+  --plan)
+    [ -n "${2:-}" ] || die "usage: $0 --plan <model-dir-with-pensive.metadata>"
+    plan "$2" ;;
+  --help|*)
+    cat <<EOF
+usage: $0 --from-launcher <recipe/serve-X.sh> | --all | --plan <model-dir>
+
+  --from-launcher   regenerate run.sh + pensive.metadata in that recipe's model dir (idempotent)
+  --all             push every launcher that has a facts-table entry AND an existing model dir
+  --plan            read a dir's pensive.metadata, compare vs live state, print RUN or SKIP + reasons
+
+Facts table lives in this script (hand-written half); launcher env defaults are parsed at push time
+(machine half). Keep in sync with recipe/MODEL-CATALOG.md. AGENTS.md §6 Stage 5 / §7 --push verb.
+EOF
+  ;;
+esac

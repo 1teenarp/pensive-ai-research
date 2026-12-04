@@ -99,6 +99,10 @@
 set -u
 
 REPO_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+# Stage 5 — publish this recipe into its model dir (run.sh + pensive.metadata) for the
+# e2e serving workflow. Idempotent; facts live in recipe/push-to-pensive.sh.
+if [ "${1:-}" = "--push" ]; then exec bash "$REPO_DIR/recipe/push-to-pensive.sh" --from-launcher "${BASH_SOURCE[0]}"; fi
+
 # 2026-10-05 (post-reinstall): /buffer no longer exists; the 173 GB FP8
 # checkpoint lives at /trunk/ai/huggingface/models/Qwen/Qwen3.8-Flash-Next-FP8
 # (verified 2026-10-04: 131/131 shards, 173 GB). Override with MODEL= if moved.

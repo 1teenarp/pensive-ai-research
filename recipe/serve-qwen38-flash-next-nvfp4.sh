@@ -41,6 +41,10 @@
 set -u
 
 REPO_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+# Stage 5 — publish this recipe into its model dir (run.sh + pensive.metadata) for the
+# e2e serving workflow. Idempotent; facts live in recipe/push-to-pensive.sh.
+if [ "${1:-}" = "--push" ]; then exec bash "$REPO_DIR/recipe/push-to-pensive.sh" --from-launcher "${BASH_SOURCE[0]}"; fi
+
 MODEL="${MODEL:-/trunk/ai/huggingface/models/nvidia/Qwen3.8-Flash-Next-NVFP4}"
 IMAGE="${IMAGE:-vllm/vllm-openai:qwen38-flash-next-patched}"
 BASE_IMAGE="${BASE_IMAGE:-vllm/vllm-openai:qwen38-flash-next}"

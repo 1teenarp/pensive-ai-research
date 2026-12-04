@@ -73,6 +73,7 @@ stage** on a machine with an open hardware suspicion.
 | **`recipe/serve-*.sh`** | The launchers. The only supported way to start a server. |
 | **`RUN-LOG.md`** | **The attempt ledger** — every stage run, chronological, pass or fail. Read it to find out what has already been tried and why it was changed; append to it after every attempt (§9.1). |
 | **`KNOWLEDGE.md`** | **Decision-shaping facts** — this hardware, each runtime image, each model *family*, and the generalized patterns. **Read at session start and before designing any recipe**; promote durable findings into it (§9.2). |
+| `recipe/push-to-pensive.sh` | **Stage 5 of every recipe** — publishes `run.sh` + `pensive.metadata` into the model dir so an e2e serving helper can find, size, and (via `--plan`) run/skip-check each model without reading this repo. Facts table inside; keep in sync with the catalog. |
 | `README.md` | Human-facing repo index. |
 | `README-ramoffload-research.md` | Offload theory + the empirical RAM→GPU bandwidth results the fit math rests on. |
 | `PROJECT-TODOS.md` | Open work, grouped serving vs. stability. |
@@ -302,6 +303,7 @@ to the next and falsifies a distinct class of assumption. This is the pattern in
 | **2 · serve** | `--serve` | 10–60 min load, **first high-risk event** | real weights load; KV fits; HTTP 200; coherent output | conservative config serves end-to-end |
 | **3 · increments** | env overrides | one per session | each individual lever | record metric delta per lever |
 | **4 · promote** | — | — | — | recipe §6 verdict + catalog row + launcher defaults updated |
+| **5 · push** | `bash recipe/push-to-pensive.sh --from-launcher recipe/serve-<slug>.sh` (or the launcher's own `--push` verb) | seconds | the recipe is published into the model dir as `run.sh` + `pensive.metadata` for the e2e serving workflow | both files present; `push-to-pensive.sh --plan <model-dir>` returns RUN on an idle box |
 
 **Stage-2 conservative baseline** (deliberately slow and safe): lowest useful `--max-model-len`,
 `--max-num-seqs 1`, generous `--cpu-offload-gb`, `--enforce-eager`, `--max-parallel-loading-workers 1`,
@@ -337,6 +339,8 @@ Every recipe ships a `recipe/serve-<model-slug>.sh`. It is the executable form o
 --logs      Follow the real runtime output (`docker logs -f`).
 --stop      Remove the container. Idempotent.
 --status    Container state + GPU memory + host RAM + HTTP readiness + log tail. Never mutates.
+--push      Stage 5. Publish run.sh + pensive.metadata into the model dir (calls
+            recipe/push-to-pensive.sh, which owns the facts table). Never mutates the model weights.
 ```
 
 Long-running proven recipes may additionally expose `--start` / `--restart` / `--no-capture`
