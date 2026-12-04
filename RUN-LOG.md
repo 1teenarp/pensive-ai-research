@@ -53,6 +53,10 @@ a full entry whenever something failed, surprised you, or moved a number.
 
 | # | Date (local) | Model · stage | Changed | Outcome | Detail |
 |---|---|---|---|---|---|
+| **R-074** | 2026-12-04 08:42 | Qwen4-35B-A3B-FP8 · Stage 5 `push` | new: `recipe/push-to-pensive.sh` facts-table entry + push | **PASSED.** `run.sh` + `pensive.metadata` written into the model dir; `--plan` SKIP (correct: container + port 8099 already in use, GPU1 must stay at >=69 GB free — the live serve itself consumes it); `run.sh --status` from the dir works (HTTP 200, Up 9 min). | [below](#r-074) |
+| **R-073** | 2026-12-04 08:36 | Qwen4-35B-A3B-FP8 · Stage 3 **graphs ON + MTP(2) + flashinfer-autotune back on** (all known optimizable paths) | one variable at a time: (a) ENFORCE_EAGER 1→0 → ~10→~130 tok/s (b) MTP 2 tok + index_share → ~157 tok/s + acceptance 53% (c) autotune removed→on (best prefill) | **PASSED.** Graphs captured (PIECEWISE 4/4 + FULL 1/1); KV 2,439,078 tok (18.61× @128k); steady **156–160 tok/s** (3 timing rounds, 400-tok, warmup discarded); avg ~159. Spec: pos0 71%/pos1 35% accept; launcher defaults flipped. GPU1 65.1 GB, 243 W. | [below](#r-073) |
+| **R-072** | 2026-12-04 07:57 | Qwen4-35B-A3B-FP8 · Stage 2 `serve` relaunch — tool parsers + 128k ctx | ONE variable since R-071 (tool parsers + context): `MAX_MODEL_LEN` 32,768→131,072; added `--enable-auto-tool-choice --tool-call-parser qwen4 --reasoning-parser qwen4` (default-on, `TOOL_PARSER`/`REASONING_PARSER=""` to disable) | **PASSED.** Container up ~07:59 (~3 min); args logged: `tool_call_parser=qwen4`, `max_model_len=131072`; KV **3,164,232 tok** (24.14× @128k); GPU1 64.1 GB. `auto` tool choice verified: `get_weather` tool call emitted with `finish_reason=tool_calls`. OpenWebUI error fixed by this relaunch (config-side flag). | [below](#r-072) |
+| **R-071** | 2026-12-04 08:00 | Qwen4-35B-A3B-FP8 (qwen4_moe) · Stage 0 `check` + Stage 1 `dummy` + Stage 2 `serve` (first run) | first staged run; new model + new dedicated image; GPU1 only (GPU0 held by non-pensive `inkling2-mini-serve`) | **Stage 1+2 PASSED.** Arch registered; weights loaded 95.7 s (Model loading took 131 s; 36.51 GiB resident); HTTP 200; coherent chat output; GPU1 64.6 GB. Inter-token latency ~95 ms (~10.5 tok/s, 2-probe eager stage). Serving :8099 (GPU1). | [below](#r-071) |
 | **R-070** | 2026-12-04 05:54 | Inkling-2-Mini · serve `MAX_MODEL_LEN=512000` + bench + **Stage 5 push** | vs R-069: 640,000 → 512,000 (the 640k-probe's own estimate) | **PASSED — CEILING FOUND: 512,000 tok** (KV pool 519,396, concurrency 1.01×; the low-side engine estimate was the accurate one). **Decode 152–172 tok/s** bs=1 (two n=5 rounds, warmup discarded; spread = reasoning-length variance). **Long prefill ~3,900 tok/s cold** — 432,606-tok prompt in ~110 s (nonce-first, cache defeated; identical prompts ~1 s via prefix cache). Recipe/catalog/KNOWLEDGE finalized; **pushed to model dir**: `run.sh` + `pensive.metadata` verified (JSON valid, `--status` + `--plan` from dir ✓). Serving :8098 GPU0. | [below](#r-070) |
 | **R-069** | 2026-12-04 05:47 | Inkling-2-Mini · serve `MAX_MODEL_LEN=640000` | vs R-068: 768,000 → 640,000 (bracket midpoint) | **FAILED at startup** — 38.62 GiB KV needed > 34.22 avail; engine estimate **512,000**. Bracket → (512k, 640k). Clean exit, no host stress. | [below](#r-069) |
 | **R-068** | 2026-12-04 05:47 | Inkling-2-Mini · serve `MAX_MODEL_LEN=768000` | vs R-067: 1,048,576 → 768,000 (below the 1M probe's own estimate) | **FAILED at startup — and falsified the 783,040 estimate.** Available KV shrank to **33.78 GiB** (warmup/activation grow with max-model-len); one 768k request needs 43.01 GiB. Engine's new estimate: 499,200. **Ceiling now bracketed in (499k, 768k)** — the "estimated maximum model length" is probe-dependent, not a constant. | [below](#r-068) |
@@ -136,6 +140,66 @@ a full entry whenever something failed, surprised you, or moved a number.
 ---
 
 ## Entries
+
+### R-074 · 2026-12-04 08:42 local — Qwen4-35B-A3B-FP8 · Stage 5 push
+
+**Outcome:** PASS.
+**Changed vs. last attempt:** none (config identical to R-073).
+
+**Signature:** `recipe/push-to-pensive.sh` gained a facts-table entry for serve-qwen4-35b-a3b-fp8.sh (DIR Qwen/Qwen4-35B-A3B-FP8; RUNTIME vllm; ARCH Qwen4MoeForConditionalGeneration; PTOT=35; PACT=3; CTX=1,048,576; GPU param:GPU_INDEX; VRAM=65 GB; RAM=24 GB; TIER proven; MEASURED ~157 tok/s graphs+MTP 2 tok; PROVEN 2026-12-04; PORT 8099). Push wrote run.sh + pensive.metadata into the model dir. `--plan` correctly SKIP: qwen4-fp8-serve container in use + port 8099 in use + 0 GPUs with >=69 GB free. `run.sh --status` from the dir works (HTTP 200, Up 9 min).
+
+**Lesson:** for a whole-GPU recipe the plan's "gpus_free" check accounts for the live serve's own memory correctly — a second RUN would fail the >=69 GB free requirement, which is what you want before starting a second serve on an occupied GPU.
+
+**Note:** the served container (R-073 config, GPU1, :8099) remains running.
+
+
+### R-073 · 2026-12-04 08:36 local — Qwen4-35B-A3B-FP8 · Stage 3 (graphs + MTP + autotune)
+
+**Outcome:** PASS — all known GPU-side levers applied, ~10.3 → ~157 tok/s (15×).
+
+**Changed vs. last attempt (one variable at a time):** (a) `ENFORCE_EAGER` 1→0 → ~10→~130 tok/s. (b) `SPEC_CONFIG={"method":"mtp","num_speculative_tokens":2,"index_share_for_mtp_iteration":true}` → ~157 tok/s steady + spec counters: pos0 71% / pos1 35% per-position acceptance, overall 53% (963/1812). (c) `DISABLE_FLASHINFER_AUTOTUNE` 1→0 (autotune re-enabled; best prefill, small startup cost). Launcher defaults flipped to match. Recipe default num_speculative_tokens=3 was tried and **not** better (pos acceptance fell 38%, wall-clock inconsistent 55–156 tok/s) — 2 is kept.
+
+**Signature:** graphs PIECEWISE 4/4 + FULL 1/1 captured (+prefill/decode graphs, 0.72 GiB); KV 2,439,078 tok = 18.61× concurrency @131,072; eager-mode first-request discarded (JIT). Shipped config verified with **no env overrides**.
+
+**Measured (3 timing rounds, 400-tok, warmup discarded):** 159.5 / 158.2 / 156.5 tok/s (~157 avg). Spec acceptance pos0 71%, pos1 35%. nvidia-smi: GPU1 65.1 GB (util 0.90), 243 W, 2.45 GHz.
+
+**Lesson:** this model at bs=1/1-seq/128k is **eager-launch-overhead bound**, not X-flops bound — CUDA graphs is the single dominant lever (~10×), MTP ~1.2×, both on top of the same ~10 tok/s eager baseline, all BEFORE any batching/concurrency work. Autotune removal/re-enable has negligible decode effect (helps prefill).
+
+**Next (unmeasured, P10):** concurrency (`MAX_NUM_SEQS` 1→2/4) for aggregate throughput; context tuning toward native 1M (KV may not hold); vision/text-only variant (halve GPU weight) — measure, don't trust these lines.
+
+
+### R-072 · 2026-12-04 07:57 local — Qwen4-35B-A3B-FP8 · relaunch (tool parsers + 128k ctx)
+
+**Outcome:** PASS (relaunch of R-071)
+**Changed vs. last attempt:** (a) `max_model_len` 32,768 → 131,072 (user-directed: "at least 128k"); (b) tool parsers added default-on (`qwen4` tool/reasoning, per official recipe — OpenWebUI `"auto" tool choice` failed without them)
+
+**Signature:** same image/arch; `Loading weights took 18.52 s` (page-cached); `init engine (profile, create kv cache, warmup model) took 106.97 s`; startup ~3 min; KV readback **3,164,232 tok, maximum concurrency for 131,072 tokens per request: 24.14x**; GPU1 64.09 GB; HTTP 200 :8099.
+
+**Probe:** `tool_choice:"auto"` with `get_weather` tool → assistant returned `tool_calls[0].function.name=get_weather`, arguments `{"city":"Paris"}`, `finish_reason=tool_calls`. First-request/eager latency unchanged.
+
+**Lesson:** OpenWebUI's auto tool choice is a server-side flag (`--enable-auto-tool-choice --tool-call-parser`), not a client config problem; Qwen4's official parser is `qwen4`. Both the tool parser AND reasoning parser should ship with the serve (OpenWebUI chat/reasoning paths both request them).
+
+**Note:** this is Stage 2 with eager graphs + 128k — first-request latency still discarded; MTP/graphs increments still ahead.
+
+
+### R-071 · 2026-12-04 08:00 local — Qwen/Qwen4-35B-A3B-FP8 (`Qwen4MoeForConditionalGeneration`) · first staged run — Stage 0/1/2
+
+**Outcome:** Stage 0 `check` PASS · Stage 1 `dummy` PASS · Stage 2 `serve` PASS (first real load)
+**Duration:** check ~30 s · dummy ~7 min · serve ~6 min (weights 95.7 s; ready 07:47)
+**Changed vs. last attempt:** none (new model/image; first attempt)
+
+**Signature:** `Qwen4MoeForConditionalGeneration` registered in `vllm/vllm-openai:qwen4` (0.1.dev26393+gf247de72b, Rust frontend default); 33/33 shards on disk (57 GB, ~60.2 GB index total); GPU1 free at launch (`Device=1` CLI arg). Stage 1: dummy load → 36.51 GiB resident, Qwen4ExpPLEFp8EmbeddingMethod N-gram table pinned CPU; FLASH_ATTN 27 visual + GDN_ATTN 30 linear + QWEN4_EXP_QSA_TRITON 10 QSA + PLE_SHORT_CONV 1 → HTTP 200. Stage 2 (real weights): `Loading weights took 95.66 seconds`; `Model loading took 131.27s`; HTTP 200 on :8099.
+
+**Probed:** multimodal warmup ✓ (2.6 s), KV arena/encoder profile ✓, N-gram table pinned CPU (20.5 GB host, per recipe), nvfp4 replaced by `kv-cache-dtype nvfp4` (blackwell recipe default) + `indexer_kv_dtype fp8`.
+
+**Probe:** chat 2× (35 tok + 38 tok) → coherent, useful output; `inter_token_latency_seconds_sum/count` → ~95 ms/token (~10.5 tok/s, first two requests, warmup-heavy eager stage — discard, P6); GPU1 64.6 GB used. Whole box: GPU0 65.6 GB (inkling, untouched).
+
+**Lesson:** The dedicated `vllm/vllm-openai:qwen4` image entrypoint is `vllm serve` and takes the model as the first positional arg with the model directory **mounted** (`-v $MODEL:/model:ro` — the official recipe does not bind any host path inside the container). `serve /path` fails with HF "Repo id" validation — the model must be mounted, path inside the container is `/model`.
+
+**Next:** Stage 3 increments one at a time: (1) MTP spec decode (recipe: `method=mtp`, `num_speculative_tokens=3`, `index_share_for_mtp_iteration=true`); (2) CUDA graphs off→on (eager currently on, P6-discard first request); (3) concurrency/context tuning (full 1M ctx with nvfp4 KV — check KV readback, `MAX_MODEL_LEN=auto`).
+
+**Notes:** Ports 8099 (free); NAME `qwen4-fp8-serve`; launcher `recipe/serve-qwen4-35b-a3b-fp8.sh` (new). MTP/vision/text-only/`indexer_kv_dtype`/`KV_CACHE_DTYPE=auto` all overridable via env. Runbook: first two requests slow (eager compile) — P6.
+
 
 ### R-070 · 2026-12-04 05:54 local — Inkling-2-Mini · serve `MAX_MODEL_LEN=512000` — **✅ CEILING FOUND + proven + pushed**
 

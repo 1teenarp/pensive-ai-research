@@ -127,6 +127,14 @@ facts_for(){
       RUNLOG="R-042..R-044"; RECIPE="recipe/DEEPSEEK-V41-FLASH-RECIPE.md"; PORT=8094
       NOTES="model *construction* ramps host memory >=672 GiB with no plateau — cannot complete at TP2 in 751 GiB"
       ALT=""; BLOCKED="construction-time host-RAM ramp (R-044); reopen only with more RAM or an upstream fix" ;;
+    serve-qwen4-35b-a3b-fp8.sh)
+      DIR="$MODELS_ROOT/Qwen/Qwen4-35B-A3B-FP8"; REPO="Qwen/Qwen4-35B-A3B-FP8"; VARIANT=""
+      RUNTIME="vllm"; FORMAT="FP8 MoE (dedicated qwen4 image, native NVFP4 KV)"; ARCH="Qwen4MoeForConditionalGeneration"; PTOT=35; PACT=3; CTX=1048576; SEQ=1
+      GPU="param:GPU_INDEX"; GPUC=1; VRAM=65; RAM=24; OFFL=0
+      TIER="proven"; MEASURED="~157 tok/s steady bs=1 (graphs ON + MTP 2 tok, 0.90 util, 131,072 ctx, 3 timing rounds warmup-discarded); eager baseline ~10 tok/s; KV 2,439,078 tok (18.61x @128k) (2026-12-04)"; PROVEN="2026-12-04"
+      RUNLOG="R-071..R-073"; RECIPE="recipe/QWEN4-35B-A3B-FP8-RECIPE.md"; PORT=8099
+      NOTES="multimodal (Qwen4MoeForConditionalGeneration); GPU1 only (GPU0 held by non-pensive inkling2-mini-serve, :8098); dedicated vllm/vllm-openai:qwen4 image required; model mounted in-container (/model:ro); qwen4 tool/reasoning parsers on (OpenWebUI auto tool choice needs --enable-auto-tool-choice --tool-call-parser); n-gram table (~20.5 GB) pinned host RAM"
+      ALT=""; BLOCKED="" ;;
     serve-deepseek-v41-flash-nvfp4.sh)
       DIR="$MODELS_ROOT/nvidia/DeepSeek-V4.1-Flash-NVFP4"; REPO="nvidia/DeepSeek-V4.1-Flash-NVFP4"; VARIANT=""
       RUNTIME="vllm"; FORMAT="NVFP4 MoE + mxfp4 Engram"; ARCH="DeepseekV4ForCausalLM"; PTOT=763; PACT=16; CTX=1000000; SEQ=1
