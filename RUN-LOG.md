@@ -53,6 +53,7 @@ a full entry whenever something failed, surprised you, or moved a number.
 
 | # | Date (local) | Model · stage | Changed | Outcome | Detail |
 |---|---|---|---|---|---|
+| **R-075** | 2026-12-05 09:34 | Qwen4-35B-A3B-FP8 · Stage 3b — **full 1M context** (`MAX_MODEL_LEN` 131,072→1,048,576) | ONE variable since R-073: context 128k→1,048,576 (native) | **PASSED.** KV arena grew 2,439,078→3,499,341 tok (18.6×→3.34× convention @1M; 1-request KV needs 1M fits 3.3×); 1,035,023-tok prompt served in 70.1 s (~14.8k tok/s prefill). Decode flat at ~157 tok/s. *(Blocked by host-wide driver mismatch until user reboot 2026-12-05 08:5x.)* | [below](#r-075) |
 | **R-074** | 2026-12-04 08:42 | Qwen4-35B-A3B-FP8 · Stage 5 `push` | new: `recipe/push-to-pensive.sh` facts-table entry + push | **PASSED.** `run.sh` + `pensive.metadata` written into the model dir; `--plan` SKIP (correct: container + port 8099 already in use, GPU1 must stay at >=69 GB free — the live serve itself consumes it); `run.sh --status` from the dir works (HTTP 200, Up 9 min). | [below](#r-074) |
 | **R-073** | 2026-12-04 08:36 | Qwen4-35B-A3B-FP8 · Stage 3 **graphs ON + MTP(2) + flashinfer-autotune back on** (all known optimizable paths) | one variable at a time: (a) ENFORCE_EAGER 1→0 → ~10→~130 tok/s (b) MTP 2 tok + index_share → ~157 tok/s + acceptance 53% (c) autotune removed→on (best prefill) | **PASSED.** Graphs captured (PIECEWISE 4/4 + FULL 1/1); KV 2,439,078 tok (18.61× @128k); steady **156–160 tok/s** (3 timing rounds, 400-tok, warmup discarded); avg ~159. Spec: pos0 71%/pos1 35% accept; launcher defaults flipped. GPU1 65.1 GB, 243 W. | [below](#r-073) |
 | **R-072** | 2026-12-04 07:57 | Qwen4-35B-A3B-FP8 · Stage 2 `serve` relaunch — tool parsers + 128k ctx | ONE variable since R-071 (tool parsers + context): `MAX_MODEL_LEN` 32,768→131,072; added `--enable-auto-tool-choice --tool-call-parser qwen4 --reasoning-parser qwen4` (default-on, `TOOL_PARSER`/`REASONING_PARSER=""` to disable) | **PASSED.** Container up ~07:59 (~3 min); args logged: `tool_call_parser=qwen4`, `max_model_len=131072`; KV **3,164,232 tok** (24.14× @128k); GPU1 64.1 GB. `auto` tool choice verified: `get_weather` tool call emitted with `finish_reason=tool_calls`. OpenWebUI error fixed by this relaunch (config-side flag). | [below](#r-072) |
@@ -140,6 +141,20 @@ a full entry whenever something failed, surprised you, or moved a number.
 ---
 
 ## Entries
+
+### R-075 · 2026-12-05 09:34 local — Qwen4-35B-A3B-FP8 · Stage 3b — full 1M context
+
+**Outcome:** PASS.
+**Changed vs. last attempt:** ONE variable since R-073: `MAX_MODEL_LEN` 131,072 → 1,048,576 (model native context; recipe default).
+
+**Signature:** KV arena grew **2,439,078 → 3,499,341 tok** (the MTP draft max-model-len overrides to the same 1,048,576); max concurrency for 1,048,576-tok request = **3.34×**; at 0.90 util + eager graphs + MTP + autotune, warmup/capture unchanged (134.01 s engine init; cold ZFS → 288 s weight load); decode flat at **~157 tok/s** (1,034→203 tok / 1.3-1.5 s). Coherent chat.
+
+**Probe:** 96,623-tok prompt in 5.2 s (~18.6k tok/s prefill); **1,035,023-tok prompt + 16-tok completion served in 70.1 s** (HTTP 200) — 1M context verified end-to-end. Launcher default flipped to `MAX_MODEL_LEN=1048576`; run.sh/pensive.metadata re-pushed (`max_model_len=1048576`, context_native=1048576).
+
+**Lesson:** increasing `MAX_MODEL_LEN` past 128k does NOT shrink the KV arena — it grows within the 0.90 GPU cap (same memory, more blocks; warmup/activation unchanged). The 1M ceiling is a KV-headroom constraint, not a max-model-len constraint.
+
+**Note:** first attempt blocked host-wide by driver/userspace mismatch (595.112 vs loaded 595.99.02 after 06:13 unattended apt upgrade); after user reboot 2026-12-05, driver 595.112.07 matched.
+
 
 ### R-074 · 2026-12-04 08:42 local — Qwen4-35B-A3B-FP8 · Stage 5 push
 

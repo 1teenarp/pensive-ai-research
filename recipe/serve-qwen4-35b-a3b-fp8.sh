@@ -9,7 +9,7 @@
 # vllm/vllm-openai:qwen4 image, blackwell extra args (nvfp4 kv cache + indexer fp8).
 #
 # Stages: --check (CPU-only) -> --dummy (no real weights) -> --serve (real load) -> Stage 3 tuning.
-# Proven 2026-12-04 (R-071..R-074): Stage 0–5. Defaults: 128k ctx, graphs ON, MTP 2 tok, autotune on,
+# Proven 2026-12-04/05 (R-071..R-075): Stage 0–3b + 5. Defaults: 1,048,576 ctx, graphs ON, MTP 2 tok, autotune on,
 # nvfp4 KV (QAT trained) + indexer fp8, qwen4 tool/reasoning parsers, no text-only mode.
 # DEPRECATED bug-fix note: num_speculative_tokens=3 (recipe default) measured WORSE than 2 — keep 2.
 # Usage:
@@ -30,7 +30,7 @@ SERVED_MODEL="${SERVED_MODEL:-Qwen/Qwen4-35B-A3B-FP8}"
 GPU_INDEX="${GPU_INDEX:-1}"                          # GPU 0 is held by a non-pensive container; use free GPU
 SERVED_MODEL_FULL="Qwen/Qwen4-35B-A3B-FP8"
 TP="${TP:-1}"
-MAX_MODEL_LEN="${MAX_MODEL_LEN:-131072}"            # 128k (user-directed 2026-12-04); recipe default is "auto"
+MAX_MODEL_LEN="${MAX_MODEL_LEN:-1048576}"           # full 1M native context (verified 2026-12-05, R-075: 1,035,023-tok prompt served)
 MAX_NUM_SEQS="${MAX_NUM_SEQS:-1}"
 GPU_MEM_UTIL="${GPU_MEM_UTIL:-0.90}"
 ENFORCE_EAGER="${ENFORCE_EAGER:-0}"                 # graphs ON (Stage 3, R-073: ~10 tok/s -> ~157 tok/s)
