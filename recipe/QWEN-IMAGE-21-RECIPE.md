@@ -19,6 +19,10 @@ Launcher: `recipe/serve-qwen-image-21.sh` (`--check` → `--serve` → `--wait` 
   image-to-image prompt builder), and `diffusion/model_metadata.py`
   (`supports_multimodal_inputs=True`). `--check` asserts all of this; the negative test
   (`IMAGE=vllm/vllm-omni:qwen-image21 … --check`) fails loudly, as designed.
+- **2026-12-08 (R-082): `/v1/images/edits` (IT2I) tested — PASSED.** Multipart portrait edit
+  (→ James-Bond spy shot) preserved identity (face/glasses/beard) and delivered a valid PNG.
+  First IT2I request per shape pays a one-time decode-graph capture (~10 s → 33.3 s wall);
+  steady-state IT2I is **~23.3 s** at 1024×1024/50 steps. Same seed → identical output.
 - No `--dummy` stage exists for vLLM-Omni diffusion (same as the h3 sibling) — `--check` is the
   cheap gate, `--serve` is the first GPU event.
 - Host-wide: nothing broken. Driver 595.112.07 matched, `iommu=pt`, P2P live (SYSTEM-SPEC banner).
@@ -61,8 +65,9 @@ model is a third of that and fits whole on one card with room for bge-m3 beside 
    every `--serve`.
 3. **No dummy stage** — `--serve` is the first GPU event; on failure, snapshot before cleanup
    (`recipe/run-log.sh --container qwen-image-21-serve --stage serve`).
-4. **Edits / multimodal input path** — status: **untested**. The registry wires it; nothing here
-   has exercised `/v1/images/edits` or image-conditioned prompts yet.
+4. **Edits / multimodal input path** — status: **resolved (R-082)**. `/v1/images/edits` is
+   OpenAI-style **multipart** (`image=@file` + form fields), always IT2I; identity-preserving at
+   1024×1024. First request per input shape pays a ~10 s decode-graph capture; steady ~23 s.
 5. **Stage-3 levers** — status: **untested** (steps, resolution, `n>1`, any distill/guidance
    config). Everything below is the as-is default, nothing tuned.
 
@@ -92,9 +97,18 @@ Stage 3 (one variable per attempt, measure after each — all untested):
 Request examples:
 
 ```bash
+# text-to-image (JSON)
 curl -s localhost:8102/v1/images/generations -H 'Content-Type: application/json' \
   -d '{"model":"qwen-image-21","prompt":"a red apple on a wooden table, studio light",
        "n":1,"size":"1024x1024","response_format":"b64_json","seed":7}'
+
+# image edit / IT2I (multipart — NOT JSON; R-082)
+curl -s localhost:8102/v1/images/edits \
+  -F "image=@/path/to/portrait.jpg" -F "model=qwen-image-21" \
+  -F "prompt=Edit this portrait into … (keep the face identical, …)" \
+  -F "n=1" -F "size=1024x1024" -F "response_format=b64_json" -F "seed=42"
+# knobs exposed on the edits form: negative_prompt, num_inference_steps, guidance_scale,
+# strength, true_cfg_scale, mask_image, reference_image, lora — all untested here.
 ```
 
 ## 5. Launcher reference
@@ -137,7 +151,11 @@ cleaner resident T2I serve.
 
 Open questions, priority order:
 1. Does a steps override (e.g. 20–30) hold quality? Untested — biggest latency lever.
-2. `/v1/images/edits` + image-conditioned prompts — wired in the registry, unexercised.
-3. `n>1` / resolution scaling behavior (throughput vs. per-image latency curve).
+2. `n>1` / resolution scaling behavior (throughput vs. per-image latency curve).
+3. The rest of the edits form knobs (`negative_prompt`, `strength`, `mask_image`, LoRA) — the
+   happy path works (R-082), the control knobs are unexercised.
 4. Coexistence ceiling: MiniMax (DLO, ~8 GiB) + this (33 GiB) + bge-m3 ≈ 43 GiB on GPU0 — fits on
    paper, never tested together.
+
+Measured addendum (R-082): IT2I edits ≈ **23.3 s** steady at 1024×1024/50 steps (~20 s for T2I);
+first request per input shape pays a ~10 s decode-graph capture — measure on request #2.

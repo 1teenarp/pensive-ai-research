@@ -53,6 +53,7 @@ a full entry whenever something failed, surprised you, or moved a number.
 
 | # | Date (local) | Model · stage | Changed | Outcome | Detail |
 |---|---|---|---|---|---|
+| **R-082** | 2026-12-08 22:55 | Qwen/Qwen-Image-2.1 · `/v1/images/edits` first test (IT2I path) | first exercise of the edits path (was "wired, untested"); no server config change | **PASSED.** Multipart portrait→Bond edit (tuxedo, pistol held low, casino bokeh) returned a valid PNG with **identity preserved** (face/glasses/beard kept); first IT2I 33.3 s (one-time decode-graph capture ~10 s), second 23.3 s (graph cached); same seed → identical md5 (deterministic). | [below](#r-082) |
 | **R-081** | 2026-12-08 18:52 | Qwen/Qwen-Image-2.1 · Stage 5 `push` | new: `push-to-pensive.sh` facts-table entry + `--push` verb on the launcher | **PASSED.** `run.sh` (14.3 KB) + `pensive.metadata` (2.4 KB) written into the model dir on /trunk; `--plan` → SKIP (correct: container running + :8102 in use + GPU held by the live serve; weights/tier/RAM ok); `run.sh --status` from the dir works (qwen-image-21 UP 8102, bge-m3 UP 8100). | [below](#r-081) |
 | **R-080** | 2026-12-08 18:26 | Qwen/Qwen-Image-2.1 (`QwenImage21Pipeline`: DiT ~7.1B + Qwen3-VL ~8.8B TE + VAE, bf16, vLLM-Omni diffusion) · Stage 0+2 first run **as-is** — GPU0 :8102, co-located w/ bge-m3 | new model + new launcher; image = omni **0.33** tag (`:minimax-h3-image`) after `:qwen-image21` (0.29.0) proved to carry zero QwenImage21 code; **no offload** (33 GiB whole-card) | **PASSED — ✅ PROVEN first attempt.** UP 105 s; 50 steps @ ~2.7 it/s → **~20 s per 1024² image** (2 reqs, seed 7, valid coherent PNGs); 32.5 GiB resident; EDAC CE delta 0; bge-m3 unaffected; no reboot. | [below](#r-080) |
 | **R-079** | 2026-12-08 18:25 | MiniMaxAI/MiniMax-H3-Image · **taken down** (user directive — free GPU0 for Qwen-Image-2.1) | deliberate stop; snapshot pre-`rm`; no config change | **STOPPED healthy** (UP 9 h at stop; exit 0, OOMKilled=false, CE delta 0). R-077 proven state intact; restore = `serve-minimax-h3-image.sh --serve`; port 8101 freed. | [below](#r-079) |
@@ -147,6 +148,20 @@ a full entry whenever something failed, surprised you, or moved a number.
 ---
 
 ## Entries
+
+### R-082 · 2026-12-08 22:55 local — Qwen-Image-2.1 · `/v1/images/edits` first test (IT2I) — ✅ PASSED
+
+*Author: opencode session (Qwen4), written 2026-12-08 ~23:05 local.*
+
+| | |
+|---|---|
+| **Outcome** | **PASSED.** Multipart edit (user portrait → James-Bond spy shot) returned a valid PNG with identity preserved (face, glasses, beard kept; tuxedo + bow tie, pistol held low in right hand, left hand adjusting jacket, casino bokeh). Deterministic: same seed → identical md5 across repeats. |
+| **Duration** | first IT2I request 33.4 s wall (engine 33.31 s); second 23.3 s wall — the delta is the one-time IT2I decode-graph capture (~10 s in the first denoise step) |
+| **Changed vs. last attempt** | first exercise of the edits/multimodal path (recipe gate 4 was "untested"); no server config change |
+| **Config** | `POST /v1/images/edits` multipart: `image=@file`, `prompt`, `model=qwen-image-21`, `size=1024x1024`, `response_format=b64_json`, `seed=42` |
+| **Read** | full IT2I path completed: multipart upload → image routed as `multi_modal_data` → 50-step denoise @ ~2.35 it/s → PNG. Log line `Captured Qwen-Image-2.1 decode graph for key=('cond', 1, 4224, …)` on the first request explains the +10 s; the second request at the same shape reused it (23.3 s). Rules out "edits broken / IT2I unsupported" — the path the recipe listed as open is real and identity-preserving. |
+| **Lesson** | vLLM-Omni's edits endpoint is **multipart** (OpenAI-style `image=@file` + form fields), not JSON; and IT2I input shapes get their own decode graph — the first request per shape pays a capture cost, later ones don't. Judge IT2I latency on request #2, never #1 (P6). |
+| **Next** | nothing required; Stage-3 levers (steps override, resolution, `n>1`) remain open. Artifacts: `/var/tmp/qwen-image-21-bond.png` (+ source `/var/tmp/bond-source.jpg`). |
 
 ### R-081 · 2026-12-08 18:52 local — Qwen-Image-2.1 · Stage 5 `push` — ✅ PASSED
 

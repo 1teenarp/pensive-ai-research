@@ -237,8 +237,10 @@ Artifacts: `recipe/serve-qwen-image-21.sh` + `recipe/QWEN-IMAGE-21-RECIPE.md`; S
 (R-081). MiniMax-H3-Image stopped per user to free GPU0 (R-079; restore = its launcher).
 - **Open — Stage-3 levers (one variable per attempt):** steps override (biggest latency lever),
   resolution sweep, `n>1` batching.
-- **Open — edits/multimodal path:** wired in the omni registry (`QwenImage21Pipeline` has an
-  image-to-image prompt builder), never exercised here.
+- **Done 2026-12-08 (R-082) — edits/multimodal path:** multipart `/v1/images/edits` verified
+  identity-preserving IT2I (portrait → Bond spy shot); first request per shape pays ~10 s
+  decode-graph capture, steady ~23 s at 1024²/50 steps. Remaining knobs (`strength`,
+  `mask_image`, LoRA, `negative_prompt`) unexercised.
 - **Note:** omni image tags lie — `:qwen-image21` is vLLM 0.29 with no QwenImage21 support;
   the serving image is `:minimax-h3-image` (0.33). KNOWLEDGE §2.
 
