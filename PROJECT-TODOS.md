@@ -230,6 +230,18 @@ active, 1M native ctx, MIT, vendor-published (P12-clean). 510 GB on disk (FP8 de
   offload trim 200→180→160.
 - Artifacts: `recipe/serve-deepseek-v41-flash.sh` (port 8094) + `recipe/DEEPSEEK-V41-FLASH-RECIPE.md`.
 
+### A9. Qwen-Image-2.1 (vLLM-Omni diffusion) — ✅ PROVEN 2026-12-08 (R-080); Stage 3 tuning OPEN
+**Result:** whole-card resident on GPU0 :8102 beside bge-m3 (32.5 GiB, no offload); ~20 s per
+1024² image (50 steps @ ~2.7 it/s, engine counter 19.73 s); UP 105 s; EDAC CE delta 0.
+Artifacts: `recipe/serve-qwen-image-21.sh` + `recipe/QWEN-IMAGE-21-RECIPE.md`; Stage 5 pushed
+(R-081). MiniMax-H3-Image stopped per user to free GPU0 (R-079; restore = its launcher).
+- **Open — Stage-3 levers (one variable per attempt):** steps override (biggest latency lever),
+  resolution sweep, `n>1` batching.
+- **Open — edits/multimodal path:** wired in the omni registry (`QwenImage21Pipeline` has an
+  image-to-image prompt builder), never exercised here.
+- **Note:** omni image tags lie — `:qwen-image21` is vLLM 0.29 with no QwenImage21 support;
+  the serving image is `:minimax-h3-image` (0.33). KNOWLEDGE §2.
+
 ---
 
 ## B. Stability / power-trip — STASHED (hardware debug)

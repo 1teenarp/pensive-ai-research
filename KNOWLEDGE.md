@@ -247,6 +247,17 @@ from the registry instead of `docker save`.
 
 ## 2. Runtimes and images
 
+**vLLM-Omni image tags do not indicate model support** `[measured 2026-12-08]` — the two local
+`vllm/vllm-omni` tags are inverted relative to their names: `:qwen-image21` is vLLM **0.29.0** and
+carries Qwen-Image **1.0** code only (`vllm_omni/diffusion/models/qwen_image/`; zero QwenImage21
+references anywhere in vllm or vllm_omni), while `:minimax-h3-image` is vLLM **0.33.0** and
+registers `QwenImage21Pipeline` in `diffusion/registry.py` + `model_extras/registry.py` +
+`diffusion/model_metadata.py` (multimodal inputs). Evidence: in-image greps of both tags +
+negative `--check` test (R-080).
+**Use:** before serving any omni/diffusion model, grep the pipeline class in the image's registry
+(`grep -q "<PipelineClass>" <vllm_omni>/diffusion/registry.py`) and put that assertion in the
+launcher's `--check` — never choose an image by tag name.
+
 **Which local images register `Glm5Next*`** `[measured 2026-09-16]` — re-verify after any pull;
 this table went stale within a day the first time.
 

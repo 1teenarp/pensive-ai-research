@@ -55,6 +55,15 @@ facts_for(){
   GPU=""; GPUC=0; VRAM=0; RAM=0; OFFL=0; TIER=""; MEASURED=""; PROVEN=""
   RUNLOG=""; RECIPE=""; PORT=0; NOTES=""; ALT=""; BLOCKED=""; SKIP_ALL=0; VHEADROOM=4
   case "$1" in
+    serve-qwen-image-21.sh)
+      DIR="$MODELS_ROOT/Qwen/Qwen-Image-2.1"; REPO="Qwen/Qwen-Image-2.1"; VARIANT=""
+      RUNTIME="vllm-omni"; FORMAT="bf16 DiT ~7.1B (QwenImage21Transformer2DModel, 32L) + Qwen3-VL ~8.8B TE + VAE (diffusers layout, QwenImage21Pipeline)"
+      ARCH="QwenImage21Pipeline"; PTOT=16.6; PACT=7.1; CTX=0; SEQ=0
+      GPU="param:GPU_ID"; GPUC=1; VRAM=33; RAM=0; OFFL=0
+      TIER="proven"; MEASURED="~19.8-20.0 s per 1024x1024 t2i (50 steps @ ~2.7 it/s, 2 reqs seed 7, valid coherent PNGs); UP 105 s; 32.5 GiB VRAM resident GPU0 beside bge-m3 (unaffected); EDAC CE delta 0 (2026-12-08)"; PROVEN="2026-12-08"
+      RUNLOG="R-079..R-081"; RECIPE="recipe/QWEN-IMAGE-21-RECIPE.md"; PORT=8102
+      NOTES="diffusion serve, NOT chat: POST /v1/images/generations (JSON, size WIDTHxHEIGHT, response_format b64_json, seed honored, deterministic); needs a vllm-omni image that REGISTERS QwenImage21Pipeline — vllm/vllm-omni:minimax-h3-image (vLLM 0.33) does; the :qwen-image21 tag (vLLM 0.29, Qwen-Image 1.0 only) does NOT — pick by registry grep, not tag; whole-card residency, NO offload config (~124 GiB pinned host RAM saved vs the h3 DLO profile); edits/multimodal path wired in the omni registry but untested; CO-LOCATED with bge-m3 on GPU0 by design (headroom gate); stop via ./run.sh --stop"
+      ALT=""; BLOCKED="" ;;
     serve-minimax-h3-image.sh)
       DIR="$MODELS_ROOT/MiniMaxAI/MiniMax-H3-Image"; REPO="MiniMaxAI/MiniMax-H3-Image"; VARIANT=""
       RUNTIME="vllm-omni"; FORMAT="bf16 DiT 33.1B + Qwen3-VL-32B bf16 TE + FP32 VAE (diffusers layout)"

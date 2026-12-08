@@ -53,6 +53,9 @@ a full entry whenever something failed, surprised you, or moved a number.
 
 | # | Date (local) | Model · stage | Changed | Outcome | Detail |
 |---|---|---|---|---|---|
+| **R-081** | 2026-12-08 18:52 | Qwen/Qwen-Image-2.1 · Stage 5 `push` | new: `push-to-pensive.sh` facts-table entry + `--push` verb on the launcher | **PASSED.** `run.sh` (14.3 KB) + `pensive.metadata` (2.4 KB) written into the model dir on /trunk; `--plan` → SKIP (correct: container running + :8102 in use + GPU held by the live serve; weights/tier/RAM ok); `run.sh --status` from the dir works (qwen-image-21 UP 8102, bge-m3 UP 8100). | [below](#r-081) |
+| **R-080** | 2026-12-08 18:26 | Qwen/Qwen-Image-2.1 (`QwenImage21Pipeline`: DiT ~7.1B + Qwen3-VL ~8.8B TE + VAE, bf16, vLLM-Omni diffusion) · Stage 0+2 first run **as-is** — GPU0 :8102, co-located w/ bge-m3 | new model + new launcher; image = omni **0.33** tag (`:minimax-h3-image`) after `:qwen-image21` (0.29.0) proved to carry zero QwenImage21 code; **no offload** (33 GiB whole-card) | **PASSED — ✅ PROVEN first attempt.** UP 105 s; 50 steps @ ~2.7 it/s → **~20 s per 1024² image** (2 reqs, seed 7, valid coherent PNGs); 32.5 GiB resident; EDAC CE delta 0; bge-m3 unaffected; no reboot. | [below](#r-080) |
+| **R-079** | 2026-12-08 18:25 | MiniMaxAI/MiniMax-H3-Image · **taken down** (user directive — free GPU0 for Qwen-Image-2.1) | deliberate stop; snapshot pre-`rm`; no config change | **STOPPED healthy** (UP 9 h at stop; exit 0, OOMKilled=false, CE delta 0). R-077 proven state intact; restore = `serve-minimax-h3-image.sh --serve`; port 8101 freed. | [below](#r-079) |
 | **R-078** | 2026-12-08 15:03 | MiniMaxAI/MiniMax-H3-Image · Stage 5 `push` | new: `push-to-pensive.sh` facts-table entry + `--push` verb on the launcher | **PASSED.** `run.sh` (14.6 KB) + `pensive.metadata` (2.6 KB) written into the model dir on /trunk; `--plan` → SKIP (correct: container running + :8101 in use; weights/tier/GPU-headroom/RAM all ok); `run.sh --status` from the dir works (h3-image UP 8101). | [below](#r-078) |
 | **R-077** | 2026-12-08 09:50 | MiniMaxAI/MiniMax-H3-Image (bf16 DiT 33.1B + Qwen3-VL-32B TE, vLLM-Omni diffusion) · Stage 0+2 first run — **co-located with bge-m3 on GPU0** (user directive; NOT via ComfyUI) | new model + new launcher + new image `vllm/vllm-omni:minimax-h3-image` (vLLM 0.33.0 + `model_extras/minimax_h3.py`); DLO layerwise offload (dit+text_encoder); `model_index.json` remote-TE entry removed pre-emptively (4090-recipe fix — the image's `_resolve_text_encoder_root` provably raises on it) | **PASSED — ✅ PROVEN.** UP 300 s; **16.0–16.7 s per 1024×1024 image** (5 requests incl. warm smoke; engine time 16.25–16.74 s); GPU0 9.9 GB total (bge-m3 1.9 + h3 ~8 idle); host RAM 196.6 GiB (~124 GiB pinned); bge-m3 unaffected (:8100 UP throughout); EDAC CE delta **0**. 4/4 Indian-grocery PNGs delivered. | [below](#r-077) |
 | **R-076** | 2026-12-06 07:35 | BAAI/bge-m3 (XLMRobertaModel, embed) · Stage 0+1+2+3 first run — **replaces inkling2-mini on GPU0** (inkling stopped per user; restore cmd in its launcher) | new model + new launcher; GPU0 freed by `serve-inkling2-mini.sh --stop` (user-approved replacement) | **PASSED — ✅ PROVEN.** Stage 0 caught the vLLM 0.33 CLI rename (`--task` removed → `--convert`); dummy UP 60 s; serve UP 65 s (1.73 s weight load, 1.06 GiB). Correctness: embeddings match HF fp32 reference at **cos 0.9999** (5 texts incl. cross-lingual). Measured: 8.9 ms single, 1284 emb/s @ batch-256 (compile default; eager 16.2 ms / 1168). Serving :8100 GPU0. | [below](#r-076) |
@@ -144,6 +147,84 @@ a full entry whenever something failed, surprised you, or moved a number.
 ---
 
 ## Entries
+
+### R-081 · 2026-12-08 18:52 local — Qwen-Image-2.1 · Stage 5 `push` — ✅ PASSED
+
+*Author: opencode session (Qwen4), written 2026-12-08 ~18:55 local.*
+
+| | |
+|---|---|
+| **Outcome** | **PASSED.** `run.sh` (14 313 B) + `pensive.metadata` (2 426 B) written into `/trunk/ai/huggingface/models/Qwen/Qwen-Image-2.1/`; `push-to-pensive.sh --plan` → **SKIP with the correct reasons** (container `qwen-image-21-serve` running, port 8102 in use, no GPU with ≥37 GB free — all held by the live serve itself; weights 33.1 GB / tier=proven / host RAM ok); `run.sh --status` executed **from the model dir** works (qwen-image-21 UP :8102, bge-m3 UP :8100). |
+| **Changed vs. last attempt** | new: facts-table case for `serve-qwen-image-21.sh` in `recipe/push-to-pensive.sh` + the launcher's `--push` passthrough verb |
+| **Read** | Stage 5 contract satisfied: both files present, `--plan` discriminates correctly, `run.sh --status` reproduces the launcher's status view. The published `run.sh` is byte-equivalent behaviour to the launcher (same script, published). |
+| **Lesson** | none new — Stage 5 machinery unchanged since R-078; this row is the model's receipt. |
+| **Next** | Stage-3 tuning (steps override first) or leave as-is; user decision. |
+
+### R-080 · 2026-12-08 18:26 local — Qwen/Qwen-Image-2.1 (`QwenImage21Pipeline`, vLLM-Omni diffusion) · Stages 0+2 first run as-is — **✅ PROVEN, GPU0 :8102**
+
+*Author: opencode session (Qwen4), written 2026-12-08 ~18:40 local.*
+
+| | |
+|---|---|
+| **Outcome** | **PASSED — ✅ PROVEN on the first attempt.** UP 105 s; two 1024×1024 renders (seed 7) returned valid, coherent PNGs (4.2 MB) at ~19.8–20.0 s wall each; EDAC CE delta 0; no host reboot; bge-m3 (:8100) unaffected throughout. |
+| **Duration** | weights 30.2 GiB / 66.6 s; engine init 87.3 s; UP at 105 s; still running at write time |
+| **Image** | `vllm/vllm-omni:minimax-h3-image` (vLLM 0.33.0) — **not** the `:qwen-image21` tag (vLLM 0.29.0, zero QwenImage21 code — verified by grep inside the image + negative `--check` test) |
+| **Host** | driver 595.112.07 matched; RAM 1003 GB total, 880 GB avail; booted 2026-12-05 09:14:16; repo 9f2f96c |
+| **GPUs** | GPU0 35 219 MiB used (bge-m3 1 886 + ours 33 318); GPU1 66 004 MiB (qwen4-fp8, untouched) |
+| **Capture** | not running |
+| **Changed vs. last attempt** | new model — nothing prior to compare against. The one judgment call: **image choice** (registry-grep the 0.33 tag over the model-named 0.29 tag). |
+
+**Config**
+```
+serve /models/model --omni --num-gpus 1 --usp 1 --text-encoder-tp-size 1 --tensor-parallel-size 1 --served-model-name qwen-image-21 --host 0.0.0.0 --port 8000
+```
+(no `--diffusion-offload-config` — unlike MiniMax-H3-Image's 135 GiB, this model's 33 GiB fits
+whole on one card; full residency, zero pinned host RAM.)
+
+**Signature**
+```
+Loading weights took 27.80 seconds
+Model loading took 30.2190 GiB and 66.567234 seconds
+[AsyncOmni] AsyncOmniEngine initialized in 87.28 seconds
+100%|██████████| 50/50 [00:19<00:00,  2.62it/s]   (×2 requests)
+POST /v1/images/generations HTTP/1.1  200 OK  (×2)
+```
+
+**Read:** the full path completed — weights loaded → engine init → HTTP bind (105 s) →
+`/v1/models` lists `qwen-image-21` → two generation 200s with valid PNGs (visually checked:
+coherent photoreal render, deterministic per seed). Rules out any fit/blocker concern for this
+model on this box; it is a whole-card resident serve.
+
+**Lesson:** **omni image tags do not indicate model support.** `:qwen-image21` (0.29.0) carries
+Qwen-Image **1.0** only; `:minimax-h3-image` (0.33.0) is the one that registers
+`QwenImage21Pipeline`. Pick the image by grepping the runtime's model registry, never by tag
+name — and put that grep in `--check` so the next session can't get burned. → KNOWLEDGE §2.
+
+**Next:** Stage-3 levers, one variable per attempt (all untested): steps override, resolution
+sweep, `n>1`, then the edits/multimodal path.
+
+### R-079 · 2026-12-08 18:25 local — MiniMaxAI/MiniMax-H3-Image · **taken down** (user directive) — not a failure
+
+*Author: opencode session (Qwen4), written 2026-12-08 ~18:40 local.*
+
+| | |
+|---|---|
+| **Outcome** | **STOPPED per user directive** to free GPU0 for Qwen-Image-2.1 (R-080). Was UP 9 h healthy at stop; snapshot taken before `rm` (run-log.sh, 18:25). R-077 proven state intact — restore = `bash recipe/serve-minimax-h3-image.sh --serve`. Port 8101 freed. |
+| **Duration** | ran 9 h; snapshot: exit 0, OOMKilled=false, host clean (uptime unchanged since 2026-12-05) |
+| **Image** | vllm/vllm-omni:minimax-h3-image |
+| **Host** | driver 595.112.07 matched; RAM 1003 GB total, 720 GB avail; repo 9f2f96c |
+| **GPUs** | GPU0 9 891 MiB at stop (bge-m3 + h3 DLO); GPU1 66 004 MiB |
+| **Capture** | not running |
+| **Changed vs. last attempt** | n/a — deliberate stop, no config change |
+
+**Read:** healthy serve removed on purpose; EDAC CE delta 0 across the whole window. Nothing
+ruled in or out — this row exists so the GPU0 reassignment is attributable (P9) and the restore
+path is one command away.
+
+**Lesson:** the h3 DLO profile (~8 GiB VRAM + ~124 GiB pinned RAM) and qwen-image-21 (33 GiB
+VRAM, 0 pinned) **fit side-by-side on GPU0 on paper** (~43 GiB + bge-m3) — never tested together.
+
+**Next:** n/a — user decision: qwen-image-21 holds GPU0 until told otherwise.
 
 ### R-078 · 2026-12-08 15:03 local — MiniMax-H3-Image · Stage 5 `push` — ✅ PASSED
 

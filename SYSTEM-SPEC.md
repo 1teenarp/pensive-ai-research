@@ -1,6 +1,14 @@
 # System Specifications — build "pensive"
 
 > **STATUS BANNER (updated 2026-12-03).**
+> - **2026-12-08 (R-079/R-080): GPU0 re-assigned — `minimax-h3-image-serve` (:8101) STOPPED per
+>   user, replaced by `qwen-image-21-serve` (:8102)** — Qwen-Image-2.1 (`QwenImage21Pipeline`:
+>   DiT ~7.1B + Qwen3-VL ~8.8B TE, bf16) served **whole-card resident** (32.5 GiB, NO offload) via
+>   vLLM-Omni 0.33 — image `vllm/vllm-omni:minimax-h3-image` (**the `:qwen-image21` tag is vLLM
+>   0.29 and cannot serve it** — pick omni images by registry grep, KNOWLEDGE §2). **~20 s per
+>   1024² image** (50 steps @ ~2.7 it/s), UP 105 s, EDAC CE delta 0, bge-m3 unaffected. MiniMax
+>   restore = `bash recipe/serve-minimax-h3-image.sh --serve`. Current GPU map: GPU0 = bge-m3
+>   (:8100) + qwen-image-21 (:8102); GPU1 = qwen4-fp8 (:8099).
 > - **2026-12-08 (R-077): GPU0 now ALSO serves `minimax-h3-image-serve` (:8101)** — MiniMax-H3-Image
 >   bf16 (DiT 33.1B + Qwen3-VL-32B TE) via vLLM-Omni `--omni` with layerwise DLO offload: ~8 GiB VRAM,
 >   ~197 GiB host RAM (pinned), **16 s per 1024² image**; co-located with bge-m3 per user directive
