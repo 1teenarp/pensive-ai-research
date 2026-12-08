@@ -274,6 +274,16 @@ vLLM's own `cache_kernels.cu` and the SM90-only NoPE selector is Python — a CU
 neither (the assert also reproduced on a completely different `:nightly` build).
 **Use:** don't pull cu129/cu130 variants expecting a fix.
 
+**`vllm/vllm-openai:latest` is v0.33.0 and the pooling CLI changed: `--task` is GONE, `--convert` is the switch.**
+`[measured 2026-12-06]` `EngineArgs` has no `task` field; pooling selection is
+`--convert {auto,none,embed,classify}` + `--pooler-config`. Two more 0.33 traps hit at first pass:
+`vllm serve --help` **cannot build its parser in a CPU-only container** (device inference during
+parser construction — help-text greps are not a valid CPU-only check; introspect the EngineArgs
+dataclass instead), and `ModelRegistry.is_pooling_model()` now takes a `model_config`, not an arch
+string. Encoder-only pooling models (XLM-R/BERT-family) allocate **no KV cache pool at all** in this
+build — no KV log lines, no max_num_seqs KV constraint. **Use:** for any embed/pooling serve on this
+image, use `--convert`; verify arch support via registry introspection; don't do KV math for encoders.
+
 **SGLang's real DSA-backend flags are `--dsa-prefill-backend` / `--dsa-decode-backend`** with
 `choices = ['flashmla_sparse','flashmla_kv','flashmla_auto','fa3','tilelang','aiter','trtllm']`
 (`[measured 2026-09-16]` in `lmsysorg/sglang:dev-glm52-nvfp4`; `--dsa-attention-backend` /
@@ -598,6 +608,25 @@ block · GQA 64q/4kv heads × 64 dim · native **131,072** ctx · vocab 262,144 
 - **Use:** next Sarvam quant/size inherits this family entry: single-GPU llama.cpp, budget
   `max_tokens` ≥1k for probes, ignore the cosmetic `</s>` "not control-type" GGUF warning
   (generation terminates correctly).
+
+### BGE-M3 — `XLMRobertaModel` (encoder-only embedding)
+*(BAAI/bge-m3, 568M, fp32 checkpoint 2.27 GB pytorch_model.bin — no safetensors; serves bf16 fine)*
+
+XLM-R encoder, 24L × 1024, native ctx 8192. Dense recipe = **CLS token of last hidden state,
+L2-normalized** — and vLLM 0.33's *auto* pooler matches the reference exactly: cross-check vs HF
+transformers fp32 gave **cos 0.9999 on 5 texts** (incl. cross-lingual), despite the auto
+PoolerConfig logging `use_activation=True` (looks wrong, isn't). `[measured 2026-12-06]`
+
+- **The HF repo is multi-function (dense + sparse lexical + ColBERT multi-vector) but vLLM serves
+  DENSE ONLY** — `colbert_linear.pt` / `sparse_linear.pt` are ignored. Not a reranker either (that's
+  `bge-reranker-v2-m3`, a different checkpoint). **Use:** if a workload needs sparse/ColBERT vectors,
+  that's a FlagEmbedding/ONNX path, not a vLLM serve.
+- **Embedding-serve verification is a reference cross-check, not a coherence probe** — fetch
+  `/v1/embeddings` and compare against HF transformers (same image, CPU, fp32) on a handful of texts;
+  ordering tests (similar > unrelated) pass even on a subtly-wrong pooler. `[measured]`
+- **fp32→bf16 costs ~1e-4 cosine here** — validated, don't serve fp32.
+- **Use:** `recipe/serve-bge-m3.sh` (`--convert embed`, compile ON — beat eager on every shape:
+  single 16→9 ms, batch-256 1168→1284 emb/s). Trivial fit on any card. → R-076
 
 ### Any offloaded MoE
 Decode is bandwidth-bound long before it is compute-bound — see the law in §4. The observable: GPU

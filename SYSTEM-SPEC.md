@@ -1,6 +1,15 @@
 # System Specifications — build "pensive"
 
 > **STATUS BANNER (updated 2026-12-03).**
+> - **2026-12-08 (R-077): GPU0 now ALSO serves `minimax-h3-image-serve` (:8101)** — MiniMax-H3-Image
+>   bf16 (DiT 33.1B + Qwen3-VL-32B TE) via vLLM-Omni `--omni` with layerwise DLO offload: ~8 GiB VRAM,
+>   ~197 GiB host RAM (pinned), **16 s per 1024² image**; co-located with bge-m3 per user directive
+>   (bge-m3 unaffected). GPU map: GPU0 = bge-m3 (:8100) + h3-image (:8101); GPU1 = qwen4-fp8 (:8099).
+> - **2026-12-06 (R-076): GPU0 reassigned — `inkling2-mini-serve` (:8098) STOPPED per user and
+>   replaced by `bge-m3-serve` (:8100)** — BAAI/bge-m3 embedding serve (`/v1/embeddings`, dense
+>   vectors only), proven end-to-end, 1.06 GiB resident. Inkling restore = `bash
+>   recipe/serve-inkling2-mini.sh --serve`. **GPU1 stays `qwen4-fp8-serve` (:8099, ~66 GB).**
+>   Current GPU map: GPU0 = bge-m3 (:8100) + ~71 GB free; GPU1 = qwen4-fp8 (~7 GB free).
 > - **2026-12-03 (live-verified reconciliation snapshot): full 1.0 TiB RAM is back** — RMA
 >   replacement DIMMs + a new board are installed; all 4 NUMA nodes populated at ~254–258 GiB
 >   (~222 GiB available at probe; `free -h` / `numactl -H` to re-verify). Driver 595.99.02 matched

@@ -55,6 +55,23 @@ facts_for(){
   GPU=""; GPUC=0; VRAM=0; RAM=0; OFFL=0; TIER=""; MEASURED=""; PROVEN=""
   RUNLOG=""; RECIPE=""; PORT=0; NOTES=""; ALT=""; BLOCKED=""; SKIP_ALL=0; VHEADROOM=4
   case "$1" in
+    serve-minimax-h3-image.sh)
+      DIR="$MODELS_ROOT/MiniMaxAI/MiniMax-H3-Image"; REPO="MiniMaxAI/MiniMax-H3-Image"; VARIANT=""
+      RUNTIME="vllm-omni"; FORMAT="bf16 DiT 33.1B + Qwen3-VL-32B bf16 TE + FP32 VAE (diffusers layout)"
+      ARCH="MiniMaxH3ImagePipeline"; PTOT=67; PACT=33.1; CTX=4096; SEQ=1
+      GPU="param:GPU_ID"; GPUC=1; VRAM=15; RAM=200; OFFL=0
+      TIER="proven"; MEASURED="16.0-16.7 s per 1024x1024 t2i (5 reqs incl. warm smoke); UP 300 s; ~8 GiB VRAM idle on GPU0 + ~197 GiB host RAM (pinned DLO weights); bge-m3 co-located unaffected (2026-12-08)"; PROVEN="2026-12-08"
+      RUNLOG="R-077..R-078"; RECIPE="recipe/MINIMAX-H3-IMAGE-RECIPE.md"; PORT=8101
+      NOTES="diffusion serve, NOT chat: POST /v1/images/generations (+ /v1/images/edits multipart); needs the vllm/vllm-omni image (vLLM 0.33 + --omni); layerwise DLO offload of dit+text_encoder keeps VRAM ~8 GiB at the cost of ~16 s/image; params: DiT 33.1B (active per step) + TE 33.4B (once per request) + VAE 0.6B; CO-LOCATED with bge-m3 on GPU0 by design (headroom gate, not exclusivity); model_index.json remote-TE entry removed pre-launch per the 4090-recipe fix (backup model_index.json.bak-20261208 in dir); 6 steps no CFG; size WIDTHxHEIGHT rendered on a >=2048^2 canvas then LANCZOS-resized; stop via ./run.sh --stop"
+      ALT="unsloth/MiniMax-H3-Image-GGUF=stable-diffusion.cpp path (NOT taken: needs a CUDA >=12.8 build for sm_120 + VAE/Qwen3-VL TE GGUF downloads)"; BLOCKED="" ;;
+    serve-bge-m3.sh)
+      DIR="$MODELS_ROOT/BAAI/bge-m3"; REPO="BAAI/bge-m3"; VARIANT=""
+      RUNTIME="vllm"; FORMAT="fp32 checkpoint (served bf16), dense embeddings"; ARCH="XLMRobertaModel"; PTOT=0.568; PACT=0.568; CTX=8192; SEQ=0
+      GPU="param:GPU_ID"; GPUC=1; VRAM=2; RAM=1; OFFL=0
+      TIER="proven"; MEASURED="8.9 ms single short text; 1284 emb/s @ batch-256 (compiled); cos 0.9999 vs HF fp32 reference (2026-12-06)"; PROVEN="2026-12-06"
+      RUNLOG="R-076"; RECIPE="recipe/BGE-M3-RECIPE.md"; PORT=8100
+      NOTES="embedding (pooling) serve: /v1/embeddings, DENSE vectors only (no sparse/ColBERT via vLLM; no /v1/rerank — bge-m3 is not bge-reranker-v2-m3); no KV pool allocated (encoder-only pooling); vLLM 0.33 pooling switch is --convert embed (--task removed); replaced inkling2-mini-serve on GPU0 per user 2026-12-06 (restore: recipe/serve-inkling2-mini.sh, :8098)"
+      ALT=""; BLOCKED="" ;;
     serve-inkling2-mini.sh)
       DIR="$MODELS_ROOT/thinkingmachines/Inkling-2-Mini"; REPO="thinkingmachines/Inkling-2-Mini"; VARIANT=""
       RUNTIME="vllm"; FORMAT="NVFP4 MoE loop (modelopt), VLM-capable + DSpark-7 draft"; ARCH="Inkling2LoopForConditionalGeneration"; PTOT=30; PACT=6; CTX=512000; SEQ=0

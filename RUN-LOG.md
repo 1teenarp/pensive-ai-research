@@ -53,6 +53,9 @@ a full entry whenever something failed, surprised you, or moved a number.
 
 | # | Date (local) | Model · stage | Changed | Outcome | Detail |
 |---|---|---|---|---|---|
+| **R-078** | 2026-12-08 15:03 | MiniMaxAI/MiniMax-H3-Image · Stage 5 `push` | new: `push-to-pensive.sh` facts-table entry + `--push` verb on the launcher | **PASSED.** `run.sh` (14.6 KB) + `pensive.metadata` (2.6 KB) written into the model dir on /trunk; `--plan` → SKIP (correct: container running + :8101 in use; weights/tier/GPU-headroom/RAM all ok); `run.sh --status` from the dir works (h3-image UP 8101). | [below](#r-078) |
+| **R-077** | 2026-12-08 09:50 | MiniMaxAI/MiniMax-H3-Image (bf16 DiT 33.1B + Qwen3-VL-32B TE, vLLM-Omni diffusion) · Stage 0+2 first run — **co-located with bge-m3 on GPU0** (user directive; NOT via ComfyUI) | new model + new launcher + new image `vllm/vllm-omni:minimax-h3-image` (vLLM 0.33.0 + `model_extras/minimax_h3.py`); DLO layerwise offload (dit+text_encoder); `model_index.json` remote-TE entry removed pre-emptively (4090-recipe fix — the image's `_resolve_text_encoder_root` provably raises on it) | **PASSED — ✅ PROVEN.** UP 300 s; **16.0–16.7 s per 1024×1024 image** (5 requests incl. warm smoke; engine time 16.25–16.74 s); GPU0 9.9 GB total (bge-m3 1.9 + h3 ~8 idle); host RAM 196.6 GiB (~124 GiB pinned); bge-m3 unaffected (:8100 UP throughout); EDAC CE delta **0**. 4/4 Indian-grocery PNGs delivered. | [below](#r-077) |
+| **R-076** | 2026-12-06 07:35 | BAAI/bge-m3 (XLMRobertaModel, embed) · Stage 0+1+2+3 first run — **replaces inkling2-mini on GPU0** (inkling stopped per user; restore cmd in its launcher) | new model + new launcher; GPU0 freed by `serve-inkling2-mini.sh --stop` (user-approved replacement) | **PASSED — ✅ PROVEN.** Stage 0 caught the vLLM 0.33 CLI rename (`--task` removed → `--convert`); dummy UP 60 s; serve UP 65 s (1.73 s weight load, 1.06 GiB). Correctness: embeddings match HF fp32 reference at **cos 0.9999** (5 texts incl. cross-lingual). Measured: 8.9 ms single, 1284 emb/s @ batch-256 (compile default; eager 16.2 ms / 1168). Serving :8100 GPU0. | [below](#r-076) |
 | **R-075** | 2026-12-05 09:34 | Qwen4-35B-A3B-FP8 · Stage 3b — **full 1M context** (`MAX_MODEL_LEN` 131,072→1,048,576) | ONE variable since R-073: context 128k→1,048,576 (native) | **PASSED.** KV arena grew 2,439,078→3,499,341 tok (18.6×→3.34× convention @1M; 1-request KV needs 1M fits 3.3×); 1,035,023-tok prompt served in 70.1 s (~14.8k tok/s prefill). Decode flat at ~157 tok/s. *(Blocked by host-wide driver mismatch until user reboot 2026-12-05 08:5x.)* | [below](#r-075) |
 | **R-074** | 2026-12-04 08:42 | Qwen4-35B-A3B-FP8 · Stage 5 `push` | new: `recipe/push-to-pensive.sh` facts-table entry + push | **PASSED.** `run.sh` + `pensive.metadata` written into the model dir; `--plan` SKIP (correct: container + port 8099 already in use, GPU1 must stay at >=69 GB free — the live serve itself consumes it); `run.sh --status` from the dir works (HTTP 200, Up 9 min). | [below](#r-074) |
 | **R-073** | 2026-12-04 08:36 | Qwen4-35B-A3B-FP8 · Stage 3 **graphs ON + MTP(2) + flashinfer-autotune back on** (all known optimizable paths) | one variable at a time: (a) ENFORCE_EAGER 1→0 → ~10→~130 tok/s (b) MTP 2 tok + index_share → ~157 tok/s + acceptance 53% (c) autotune removed→on (best prefill) | **PASSED.** Graphs captured (PIECEWISE 4/4 + FULL 1/1); KV 2,439,078 tok (18.61× @128k); steady **156–160 tok/s** (3 timing rounds, 400-tok, warmup discarded); avg ~159. Spec: pos0 71%/pos1 35% accept; launcher defaults flipped. GPU1 65.1 GB, 243 W. | [below](#r-073) |
@@ -141,6 +144,123 @@ a full entry whenever something failed, surprised you, or moved a number.
 ---
 
 ## Entries
+
+### R-078 · 2026-12-08 15:03 local — MiniMax-H3-Image · Stage 5 `push` — ✅ PASSED
+
+*Author: opencode session (Qwen4), written 2026-12-08 ~15:05 local.*
+
+**Changed vs. last attempt:** new facts-table entry in `recipe/push-to-pensive.sh`
+(`serve-minimax-h3-image.sh)`: runtime `vllm-omni`, VRAM 15, RAM 200, PORT 8101, tier proven,
+ALT noting the untaken GGUF/sd.cpp path) + the `--push` verb on the launcher.
+
+**Outcome:** `run.sh` + `pensive.metadata` published into
+`/trunk/ai/huggingface/models/MiniMaxAI/MiniMax-H3-Image/`. `--plan` → **SKIP** for the right
+reasons (container `minimax-h3-image-serve` running; port 8101 in use) — the live serve IS the
+skip condition, same as R-074 for qwen4. Weights/tier/GPU-headroom/host-RAM checks all pass.
+`run.sh --status` executed from the model dir reports the live server correctly (self-locating
+preamble + patched REPO_DIR verified in the generated file).
+
+**Lesson:** none new — Stage 5 worked first try because R-077 wrote the launcher to the contract
+from the start (env-var knobs, `set -u`, log/die pair, `--push` hook added at push time).
+
+**Next:** nothing open. The e2e serving helper can now find, size, and run/skip-check this model.
+
+### R-077 · 2026-12-08 09:50 local — MiniMaxAI/MiniMax-H3-Image (vLLM-Omni diffusion, bf16 + DLO) · Stages 0+2 first run — **✅ PROVEN, co-located with bge-m3 on GPU0**
+
+*Author: opencode session (Qwen4), written 2026-12-08 ~10:05 local.*
+
+**Changed vs. last attempt:** first attempt for this model family and for vLLM-Omni on this box.
+One launch, one config: `vllm/vllm-omni:minimax-h3-image` (vLLM 0.33.0) + `--omni` + DLO
+`{"mode":"layer","components":["dit","text_encoder"]}` on GPU0 :8101. The only pre-launch edit to
+model data: removed the remote-TE entry (third element) from `model_index.json` (backup
+`model_index.json.bak-20261208`) — the 4090 community report hit exactly this `ValueError` on this
+image tag, and the image's own `pipeline_minimax_h3_image.py:472` (`_resolve_text_encoder_root`)
+provably raises when a remote source sits next to a local `text_encoder/`. Applied before launch,
+so the 300 s cold start was not burned on a known trap.
+
+**Outcome:** PASSED. Container UP in **300 s** (14 TE shards multi-thread-loaded in ~35 s; DiT +
+VAE + PDD heads after; VAE tile-decode CUDA graphs on). Smoke render OK (3.1 MB PNG), then a
+4-prompt batch: **4/4 images, 16 s each** at 1024×1024 (engine 16.25–16.74 s/request, HTTP 200).
+Co-location held: bge-m3 :8100 UP the whole window (0.85% CPU), GPU0 9.9 GB used of 73.4 GB
+(bge-m3 1.9 + h3-image ~8 idle), GPU1 untouched, host RAM 196.6 GiB for the new container
+(~124 GiB pinned weights as the recipe predicts), EDAC CE delta **0** (baseline 0), no host event.
+
+**Read:** full ladder reached — config parse → pinned-RAM alloc → shard load → component hooks →
+VAE graph capture → serving → generation. Rules in: DLO makes the 135 GB bf16 pipeline fit a 72 GB
+card at ~8 GB idle VRAM. Rules out: nothing about this config; the GGUF/sd.cpp path was never
+exercised (vLLM-Omni cannot load GGUF; host nvcc 12.4 also blocks an sm_120 sd.cpp build).
+
+**Lesson:** for diffusion pipelines, "weights ≫ VRAM" is a throughput question, not a fit question —
+layerwise offload (DLO) trades ~16 s/image here for an 8× smaller VRAM footprint, and co-location
+with a 2 GB embedding serve is then free. Second lesson: when a vendor recipe says "current upstream
+handles X", verify against the *pinned image's* source before trusting it — this image (pushed
+11-10) still has the remote-TE landmine that later upstream fixed.
+
+**Next:** stage-3 only if wanted: direct 2048²/4096² canvases (skip the LANCZOS resize), DLO mode
+tuning, or the sd.cpp GGUF path for a faster-per-image (lower-quality) variant. Nothing open for
+the user's request.
+
+**Config**
+```
+serve /models/model --omni --num-gpus 1 --usp 1 --text-encoder-tp-size 1 --tensor-parallel-size 1
+  --diffusion-offload-config {"mode":"layer","components":["dit","text_encoder"]}
+  --served-model-name h3-image --host 0.0.0.0 --port 8000   (host :8101, GPU0)
+image: vllm/vllm-omni:minimax-h3-image (digest sha256:c43cd048…, vLLM 0.33.0)
+model: /trunk/ai/huggingface/models/MiniMaxAI/MiniMax-H3-Image (123 GB, 12 DiT + 14 TE shards, VAE+heads exact-size)
+```
+
+**Note:** EDAC CE watch armed for the load (baseline 0); `powertrip-capture` NOT armed (light load —
+no 100 GB+ weight burst; DLO streams per layer). Record helper: `bash recipe/run-log.sh --container
+minimax-h3-image-serve --stage serve`.
+
+### R-076 · 2026-12-06 07:35 local — BAAI/bge-m3 (`XLMRobertaModel`, embedding) · Stages 0+1+2+3 first run — **✅ PROVEN, replaces inkling2-mini on GPU0**
+
+**Outcome:** PASS (all stages).
+
+**Changed vs. last attempt:** new model + new launcher (`recipe/serve-bge-m3.sh`). GPU0 freed by
+stopping `inkling2-mini-serve` **per user request** ("serve bge-m3 on the same GPU instead of
+inkling-2-mini") — operational replacement, not a failure; restore = `bash recipe/serve-inkling2-mini.sh --serve`
+(defaults GPU0 :8098, proven config R-064…R-070; inspect snapshot: `evidence/2026-12-06-inkling2-mini-serve-inspect.json`).
+
+**Config:** `vllm/vllm-openai:latest` (v0.33.0), GPU0 :8100, `--convert embed`, `--dtype bfloat16`,
+`--max-model-len 8192` (native), util 0.90, TP1.
+
+**Host at entry:** driver 595.112.07 matched; RAM 1003 GB total / 867 avail; NUMA 251/251/251/247 GB;
+booted 2026-12-05 09:14:16; repo 1f8c348+dirty. GPU0 2 MiB (post-inkling-stop), GPU1 66.0 GB (qwen4-fp8, untouched).
+
+**Read (stage by stage):**
+- **Stage 0** caught a real runtime fact on the first pass: **vLLM 0.33.0 removed `--task`** —
+  pooling selection is now `--convert {auto,none,embed,classify}` (EngineArgs has no `task` field;
+  `is_pooling_model()` signature changed to take a `model_config`). Also: `vllm serve --help` cannot
+  build its parser in a CPU-only container (device inference during parser construction), so help-text
+  greps are not a valid CPU-only check — inspect the EngineArgs dataclass instead.
+- **Stage 1 dummy — UP in 60 s.** `--runner auto` resolved to `pooling`; arch resolved
+  `XLMRobertaModel`; "Found pooling configuration"; auto PoolerConfig `seq_pooling_type=CLS`,
+  `tok_pooling_type=ALL`; FLASH_ATTN backend selected; fp32→bf16 downcast warnings (benign, one per weight).
+- **Stage 2 serve — UP in 65 s.** Weights 1.73 s, **1.06 GiB resident**. No KV-pool sizing lines at
+  all — **encoder-only pooling models allocate no KV cache** in v0.33 (max_num_seqs is not
+  KV-constrained here). Supported tasks: `['embed', 'token_embed']`.
+- **Correctness (the P4 gate for an embed server):** `/v1/embeddings` output L2-norm exactly 1.0;
+  semantic ordering sane (similar pair 0.88, unrelated 0.36); **cross-check vs the HF transformers
+  fp32 reference (CPU, same texts): cos = 0.9999 on all 5 texts** including a cross-lingual German
+  paraphrase → the auto pooler (CLS + normalize, no activation issue) matches the reference dense
+  recipe, and the bf16 downcast costs ~1e-4 cosine. Validated `DTYPE=bfloat16` default with evidence.
+- **Stage 3 A/B (one variable, warmup discarded, n=3-5):** compile (ENFORCE_EAGER=0) beat eager on
+  every shape — single 16.2→**8.9 ms** (−45 %), batch-32 508→**698 emb/s** (+37 %), batch-256
+  1168→**1284 emb/s** (+10 %), long-text prefill ~65k→~67k words/s (flat). Launcher default flipped
+  to compiled; the running container already matches the final defaults.
+
+**Lesson:** embedding models flip several chat-serve assumptions at once — v0.33 renamed the pooling
+switch to `--convert`, encoder-only models allocate no KV pool (so KV math doesn't apply), and the
+verification gate is a **reference-implementation cross-check**, not a coherence probe. All three are
+family-general (any BERT/XLM-R-style encoder serve).
+
+**Next:** nothing blocking. Optional: `--pooler-config` probing is unnecessary (reference match
+proven); sparse/ColBERT outputs are NOT available via vLLM (dense only) — if the user needs bge-m3
+sparse or multi-vector embeddings, that's a FlagEmbedding/ONNX path, not this recipe.
+
+**Note:** `inkling2-mini-serve` had been up 22 h serving :8098; stopped 2026-12-06 07:32 cleanly
+(exit 0 path via `--stop`). qwen4-fp8-serve on GPU1 untouched.
 
 ### R-075 · 2026-12-05 09:34 local — Qwen4-35B-A3B-FP8 · Stage 3b — full 1M context
 
