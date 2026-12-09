@@ -53,6 +53,7 @@ a full entry whenever something failed, surprised you, or moved a number.
 
 | # | Date (local) | Model · stage | Changed | Outcome | Detail |
 |---|---|---|---|---|---|
+| **R-083** | 2026-12-09 06:04 | Qwen/Qwen-Image-2.1 · edits — 5-pass **chained multi-element edit** (portrait → gangsta: gold chain, tilted cap, fat joint in each hand, silver-grillz grin) | first non-square IT2I (`size=auto` → output = input 704×1568); prompt-structure experiment across 5 passes | **PASSED.** All four requested elements landed, identity preserved in every pass (~25 s each). Finding: one long descriptive prompt dropped 3 of 4 elements (pass 1); numbered short imperatives + chained single-element passes ("keep everything identical, change ONLY X") converge cleanly. | [below](#r-083) |
 | **R-082** | 2026-12-08 22:55 | Qwen/Qwen-Image-2.1 · `/v1/images/edits` first test (IT2I path) | first exercise of the edits path (was "wired, untested"); no server config change | **PASSED.** Multipart portrait→Bond edit (tuxedo, pistol held low, casino bokeh) returned a valid PNG with **identity preserved** (face/glasses/beard kept); first IT2I 33.3 s (one-time decode-graph capture ~10 s), second 23.3 s (graph cached); same seed → identical md5 (deterministic). | [below](#r-082) |
 | **R-081** | 2026-12-08 18:52 | Qwen/Qwen-Image-2.1 · Stage 5 `push` | new: `push-to-pensive.sh` facts-table entry + `--push` verb on the launcher | **PASSED.** `run.sh` (14.3 KB) + `pensive.metadata` (2.4 KB) written into the model dir on /trunk; `--plan` → SKIP (correct: container running + :8102 in use + GPU held by the live serve; weights/tier/RAM ok); `run.sh --status` from the dir works (qwen-image-21 UP 8102, bge-m3 UP 8100). | [below](#r-081) |
 | **R-080** | 2026-12-08 18:26 | Qwen/Qwen-Image-2.1 (`QwenImage21Pipeline`: DiT ~7.1B + Qwen3-VL ~8.8B TE + VAE, bf16, vLLM-Omni diffusion) · Stage 0+2 first run **as-is** — GPU0 :8102, co-located w/ bge-m3 | new model + new launcher; image = omni **0.33** tag (`:minimax-h3-image`) after `:qwen-image21` (0.29.0) proved to carry zero QwenImage21 code; **no offload** (33 GiB whole-card) | **PASSED — ✅ PROVEN first attempt.** UP 105 s; 50 steps @ ~2.7 it/s → **~20 s per 1024² image** (2 reqs, seed 7, valid coherent PNGs); 32.5 GiB resident; EDAC CE delta 0; bge-m3 unaffected; no reboot. | [below](#r-080) |
@@ -148,6 +149,19 @@ a full entry whenever something failed, surprised you, or moved a number.
 ---
 
 ## Entries
+
+### R-083 · 2026-12-09 06:04 local — Qwen-Image-2.1 · edits — chained multi-element edit (user portrait → "gangsta") — ✅ PASSED
+
+*Author: opencode session (Qwen4), written 2026-12-09 ~06:05 local.*
+
+| | |
+|---|---|
+| **Outcome** | **PASSED.** Four requested elements (fat gold chain, tilted cap, one fat lit joint in *each* hand, silver-grillz grin) all present in the final image; face/mustache/hair identity preserved in **all five passes**, no facial distortion. |
+| **Duration** | 5 chained IT2I passes, ~25 s each (1024-class canvas 704×1568); still-running server, no restarts |
+| **Changed vs. last attempt** | first **non-square** IT2I: `size=auto` resolves to the *input image's* dimensions (704×1568 out — verified in code: `width, height = pil_images[0].size`), so portrait framing survives end-to-end |
+| **Read** | pass-by-pass: (1) one long descriptive prompt from source → **only 1 of 4 elements applied** (chain); (2) numbered short imperatives from source → cap + chain, joint/grin dropped; (3) chained from (2), "keep everything, change ONLY hands/mouth/cap-tilt" → both joints; (4) chained → cap tilt; (5) chained, mouth-only → grin + silver tooth. Multi-element edits converge by chaining single-element passes, not by longer prompts. |
+| **Lesson** | two transferables: **(a)** for multi-element IT2I edits, run *chained single-element passes* ("keep everything identical — change ONLY X"); identity held across 5 re-renders where one crowded prompt applied 25 % of the asks. **(b)** this PNG encoder emits a **constant byte length per output canvas** regardless of content — identical sizes across different images are normal here; use **md5**, not file size, to tell re-renders from duplicates. |
+| **Next** | nothing open; the recipe §6 now carries the chained-edit playbook. Artifacts: `/var/tmp/qwen-image-21-gangsta{,2,3,4,5}.png` (source `/var/tmp/gangsta-source.jpg`). |
 
 ### R-082 · 2026-12-08 22:55 local — Qwen-Image-2.1 · `/v1/images/edits` first test (IT2I) — ✅ PASSED
 

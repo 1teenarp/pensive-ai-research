@@ -1,7 +1,8 @@
 # Qwen-Image-2.1 on "pensive" — recipe
 
 Date: 2026-12-08. Status: **✅ PROVEN end-to-end (R-080)** — served as-is on first attempt, GPU0 :8102,
-~20 s per 1024² image. Stage 3 tuning levers untested; edits/multimodal path untested.
+~20 s per 1024² image; edits/IT2I path proven (R-082) and hardened into a chained-edit playbook
+for multi-element edits (R-083). Stage 3 tuning levers (steps/resolution/`n>1`) still untested.
 Launcher: `recipe/serve-qwen-image-21.sh` (`--check` → `--serve` → `--wait` → `--verify`)
 
 ## 0. Where this stands (read before running anything)
@@ -159,3 +160,10 @@ Open questions, priority order:
 
 Measured addendum (R-082): IT2I edits ≈ **23.3 s** steady at 1024×1024/50 steps (~20 s for T2I);
 first request per input shape pays a ~10 s decode-graph capture — measure on request #2.
+
+**Chained-edit playbook for multi-element edits (R-083).** One long descriptive prompt applied
+only 1 of 4 requested changes. What works: feed the *previous output* back in with
+"keep EVERYTHING identical — change ONLY <one element>", one element per pass (~25 s/pass);
+identity held across 5 passes. `size=auto` preserves the input aspect (a 704×1568 portrait
+returns 704×1568), so portrait framings survive. Verification gotcha: this PNG encoder emits a
+constant byte length per canvas — compare **md5**, not file size, to tell passes apart.
