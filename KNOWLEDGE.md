@@ -639,6 +639,50 @@ PoolerConfig logging `use_activation=True` (looks wrong, isn't). `[measured 2026
 - **Use:** `recipe/serve-bge-m3.sh` (`--convert embed`, compile ON — beat eager on every shape:
   single 16→9 ms, batch-256 1168→1284 emb/s). Trivial fit on any card. → R-076
 
+### DeepSeek-V4.1-Flash — `DeepseekV41ForCausalLM`
+*(deepseek-ai/DeepSeek-V4.1-Flash + `-1214` re-release — weight-identical, R-084 · FP8-dense + FP4-expert hybrid, 475 GiB on disk · nvidia NVFP4 sibling 380 GB also on disk)*
+
+763 B total = 552 B backbone + **196 B Engram lookup tables** (layers 1 & 14) · 40-layer CED · CSA2
+sparse attention + Lightning Indexer · 1 M native ctx · **DSpark** spec head (method `dspark`;
+`mtp` is rejected) · multimodal (ViT 32 L). `[measured intake 2026-10-12, re-verified R-084]`
+
+- **On sm_120 this model needs a CUDA ≥ 13 image — hard compile-time gate, not a flag.** DeepGEMM's
+  sm_120f JIT kernels (mHC `tf32_hc_prenorm_gemm` + FP4 experts) `#error` out on nvcc 12.9:
+  *"DeepGEMM SM120 kernels require CUDA 13.0 or newer"*. It fires at the **first forward**
+  (`profile_run`) — i.e. after the full weight load, ~1 h in. The whole cu129 image family
+  (v0.31.0-cu129, -tcfix) is structurally dead for it here. `vllm/vllm-openai:nightly`
+  (0.34.1rc1.dev353, **nvcc 13.2**, torch 2.14+cu130) — **Stage-2 proven end-to-end** (R-086).
+  **Use:** for any DeepGEMM-JIT model, check `nvcc --version` in the image + grep the vendored
+  headers for `#error` *before* a real load — 10 s retires the whole image family. `[measured R-085]`
+- **Host construction footprint plateaus at ~786 GiB Shmem** (TP2, `--cpu-offload-gb 200`/worker) —
+  it FITS in 1003 GiB when ZFS ARC yields (479→38 GiB observed); the 751 GiB-era closures
+  (R-044/R-048, "no plateau") were the host wall, not a structural limit. **Use:** on any
+  pinned-offload run here, budget Shmem ≈ 790 GiB + MemAvailable floor ~120 GiB; the memsample
+  curve is the evidence, not the progress bar. `[measured R-085]`
+- **Engram pins 188.8 GiB of host RAM outside `--cpu-offload-gb`** (4 tables × 47.21 GiB/rank at
+  TP2; fp8+ue8m0 at runtime even when the checkpoint is mxfp4) — a fixed extra term in every
+  host-RAM budget. `[measured 2026-10 A6, re-measured R-085]`
+- **Weight load off /trunk/ai is multi-pass and HDD-bound** — single-HDD ZFS pool "lake"
+  (~250 MiB/s device ceiling shared by both TP readers); the "48/48 100%" bar is the placement
+  pass only, reads continue ~45 min after it (tcfix total: 54 min, ~2.2 passes, ~1 TB read).
+  **Use:** budget ≥ 1 h per real load; `sdd` at peak is normal, not a stuck run. `[measured R-085]`
+- KV/attention on sm_120 comes up clean: `fp8_ds_mla` (this family's `qk_rope_head_dim: 64`
+  satisfies the kernel — the GLM NoPE `pe_dim==64` trap does NOT apply),
+  `FLASHINFER_MLA_SPARSE_DSV41`/`DEEPSEEK_SPARSE_SWA`/`DEEPSEEK_V41_INDEXER` backends, FP8
+  indexer cache, KV block 128. → R-084/R-085, `DEEPSEEK-V41-FLASH-RECIPE.md`
+- **Measured Stage-2 floor (eager, c=1, 65k ctx): 3.4 tok/s decode (ITL 298 ms), TTFT 2.66 s, KV
+  arena 7.4M tok = 112.9× concurrency.** Decode is **host-weight-stall-bound, NOT launch-bound**
+  (corrected by R-089): CUDA graphs captured cleanly and changed ITL 298→295 ms (1.0×) because
+  during decode the GPUs sit at 100 % util @ ~91 W — spin/stall, not compute. ~99 % of weights are
+  host-resident (GPU slice 3.16 GiB/rank vs a 57.4 GiB KV arena) and stream per token over UVA/PCIe
+  at ~0.2 GB/s effective — the P-B bulk-H2D ceiling (~160 tok/s) over-predicts ~50×. **Use:** the
+  levers that amortize the *step* (batching, spec decode) or move weights into VRAM
+  (`--kv-cache-memory-bytes` shrink) — not graphs/compile/AR micro-tuning. `[measured R-086/R-089]`
+- **Parsers (nightly registry keys): `--tool-call-parser deepseek_v41` and
+  `--reasoning-parser deepseek_v41`.** OpenWebUI's `tool_choice="auto"` requires
+  `--enable-auto-tool-choice` + a tool parser or the request 400s; the reasoning parser splits the
+  card's thinking preamble out of `content`. `[observed R-087]`
+
 ### Any offloaded MoE
 Decode is bandwidth-bound long before it is compute-bound — see the law in §4. The observable: GPU
 at 100 % SM with **~0 % HBM utilization** means starved on weight delivery, not busy.
@@ -738,6 +782,12 @@ to knowledge instead of noise.
 **P-K · For offloaded MoE decode, "CPU offload" has two regimes with different bottlenecks.**
 Regime A (vLLM `--cpu-offload-gb`): weights live in RAM and are **streamed to the GPU every token**
 → PCIe/H2D-bandwidth bound (P-B law: `tok/s ≈ H2D GB/s ÷ active weight bytes per token`).
+**Refinement 2026-12-15 (R-089/R-090/R-096, DeepSeek-V4.1-Flash, measured):** P-B's *bulk* H2D
+ceiling over-predicts regime A by ~50× — UVA expert fetch is small scattered reads at ~0.2 GB/s
+effective, and the decode GPUs sit at **100 % util @ ~91 W (spin/stall signature)**. Consequences:
+launch-side tuning measures 1.0× (CUDA graphs: 295 vs 298 ms), batch scaling is sublinear (2.31×
+aggregate at 8-way — the per-step expert union grows with batch), and the lever that works is
+**weight residency, not bandwidth tricks** — see P-N. `[measured]`
 Regime B (KTransformers/kt-kernel): routed experts **execute on the CPU**, so the cost moves to
 host-DRAM read bandwidth + CPU int8/fp8 GEMM; the GPU only runs attention/dense/shared. On a box
 with large RAM and a weak GPU↔GPU / GPU↔host interconnect (this box: no NVLink, P2P silently
@@ -764,6 +814,9 @@ speed/width, a faster ISA). Leave the server at the highest `--max-running-reque
 bs=1 users are unaffected (their graph is unchanged) and multi-user traffic batches instead of
 queues.
 *Generalized from the GLM-5.3-Flash KT concurrency sweep (R-028).*
+*Scope note 2026-12-15: regime-B finding. Regime A (vLLM UVA offload) DOES show real aggregate
+scaling — DeepSeek-V4.1-Flash seqs=8 → 2.31× (R-090/R-096) — because its per-step cost grows with
+the expert union, not one shared DRAM stream. Regime A's structural lever is weight residency: P-N.*
 
 **P-M · A `--gpus device=N` pin under `--privileged` doesn't pin.** Privileged mode exposes ALL
 host devices and the NVIDIA runtime injects `NVIDIA_VISIBLE_DEVICES=all`, silently overriding the
@@ -776,6 +829,27 @@ physical GPU0, leaving the requested GPU1 idle]`
 placement with `nvidia-smi --query-compute-apps` (P4: verify the effect, not the invocation);
 a placement mistake on this box means two servers can silently share one 72 GB card and OOM
 mid-load.
+
+**P-N · On UVA-offloaded MoE, `--cpu-offload-gb` is a VRAM↔host-stream exchange rate — but only below the offloader's natural size.**
+The offloader takes `min(cap, offloadable)` (natural size ~138.74 GiB/worker on DeepSeek-V4.1-Flash
+TP2 — read the "Total CPU offloaded parameters" log line). Caps **above** it are inert (200 and 160
+both measured neutral, R-093), and shrinking the KV arena does **not** move weights — placement is
+fixed at load time (R-092). Push the cap **below** the natural size and the difference becomes
+GPU-resident at load, buying decode ITL near-linearly: **~2 ms per GiB moved per rank**
+(298→260→217→209→196 ms for caps 200→120→100→95→90; **1.52× total**, 3.4→5.09 tok/s
+single-stream; aggregate lifted 7.8→11.6 tok/s at 8-way). Read `Model loading took X GiB` to
+track residency (3.16→21.59→41.03→45.65→51.34).
+**Use:** the sequence is (1) shrink `--kv-cache-memory-bytes` to real need (7.4M-token arena →
+777k tokens still 11.86× concurrency @ 65k, covering the seqs×ctx worst case), (2) walk the cap
+down below `min(cap, offloadable)` one step per session, (3) stop when VRAM margin < ~10–15
+GiB/card (capture spikes + fragmentation + creep), (4) re-measure aggregate — residency lifts
+batching too. The ladder ran linear to the floor here (marginal rate 1.75–2.29 ms/GiB, no taper
+at the edge), but the last step trades away the headroom that protects against overnight VRAM
+creep (+2.1 GiB/18 h observed) — settle with a written watch rule, not just a measurement. The
+exchange rate is model/stack-specific: verify it on the first two steps, don't assume 2 ms/GiB.
+*Generalized from DeepSeek-V4.1-Flash R-092→R-098; mechanism (load-time placement fixed by cap;
+stream cost ∝ host-resident active bytes) should hold for any regime-A serve.*
+`[measured R-092…R-098]`
 
 ---
 

@@ -312,6 +312,20 @@ steady 175 MB/s ZFS read is safer than a 3–5 GB/s NVMe burst.
 
 **Stage-3 increment order** (one per session, measure after each): context → spec decode →
 concurrency → KV dtype → CUDA graphs (if eager in stage 2) → EP → offload trim.
+*(2026-12-15 correction for stall-bound UVA-offload models: the weight-residency/offload-cap
+exchange outranks everything here — graphs measured 1.0× and spec decode negative on
+DeepSeek-V4.1-Flash; see KNOWLEDGE P-K refinement + P-N, R-089…R-096.)*
+
+**Dev-copy for multi-attempt tuning (2026-12-15, proven on DeepSeek-V4.1-Flash):** when a recipe
+will need repeated reloads (every Stage-3 lever costs a full load), copy the weights once to local
+NVMe (root LV, e.g. `/home/<user>/models-cache/<model>`) and run attempts with a `MODEL=` override —
+11× faster weight loads on an HDD-backed ZFS volume (43 min → 3.5 min; launch cycle 66 → ~20 min).
+Rules: verify the copy before trusting it (per-file size+path fingerprint **and** sampled shard
+md5s, first/middle/last); `rsync -a` from the ZFS source runs at the HDD's sequential ceiling
+(~286 MB/s measured); canonical recipe/launcher defaults stay on the archive volume; **delete the
+copy after user confirmation** (it is dev scratch, not storage). Containers are ephemeral — also
+mount a persistent JIT/compile cache (`/root/.cache/vllm` on NVMe) so TileLang/DeepGEMM/inductor
+work isn't redone per launch.
 
 **If a stage fails, you stop and classify (§10) before changing anything.** A Stage-1 death is a
 *software* finding — grab `docker logs`, the exit code, and the last log line before doing anything

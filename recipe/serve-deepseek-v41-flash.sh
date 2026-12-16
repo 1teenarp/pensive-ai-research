@@ -25,15 +25,57 @@
 # Alternative (untested here): vllm/vllm-openai:cu134-nightly (official cu13.4, 2026-10-12)
 # — the cu13 torchcodec should match a cu13 runtime; use if audio/video input matters.
 #
+# 2026-12-14 (REOPEN): deepseek-ai/DeepSeek-V4.1-Flash-1214 verified the same weights as the R-044
+# build — 48/48 shard sizes identical, config.json identical, index total_size identical (475.2 GiB).
+# This is a reopen of the FP8 path, not a new model. R-044 closed it on the 751 GiB machine
+# (structural ~667 GiB + construction-time pinning ramp OOM'd the host). Reopen conditions met:
+# RAM now 1003 GiB (+ ~479 GiB reclaimable ZFS ARC on top), iommu=pt P2P live (R-049/R-050),
+# driver 595.112.07 matched, ECC clean (0 CE this boot), clean poweroff 12-12 (not a trip).
+# Stage 0 re-passed 2026-12-14 on BOTH v0.31.0-cu129-tcfix AND vllm/vllm-openai:nightly
+# (0.34.1rc1.dev353). NO --dummy runs for this model, ever (R-045/R-046: the dummy tool itself
+# materializes every layer and OOMs the host; all structural gates were already proven in A2–A7).
+# A host-RAM sampler (5 s MemAvailable+Shmem) is armed on --serve to capture the ramp curve — the
+# exact datum R-047/R-048 had to improvise.
+#
+# 2026-12-14/15 OUTCOME (R-085→R-086): attempt #1 on tcfix PROVED the reopen (ramp plateaued at
+# 786 GiB Shmem, weights loaded 54 min, P2P/CUMEM confirmed) but DIED at profile_run: DeepGEMM's
+# sm_120f JIT kernels hard-`#error` "require CUDA 13.0 or newer" — the whole cu129 image family is
+# structurally dead for this model on sm_120. Attempt #2 on `nightly` (nvcc 13.2), ONE variable
+# changed: **STAGE 2 PASSED** — bound :8094 in 66 min (weights 2596 s), steady 3.4 tok/s decode
+# (ITL 298 ms, eager c=1 — conservative floor by design), TTFT 2.66 s, KV arena 7.4M tokens
+# (112.9× @ 65k), Shmem plateau 786 GiB stable, 0 CE. IMAGE default is now nightly. Stage 3
+# levers (graphs → DSpark → ctx/offload) per recipe §4.
+#
+# 2026-12-15 OPTIMIZATION SESSION (R-089…R-096) — defaults below are the verified end-state:
+# graphs perf-neutral (decode is stall-bound: 100% util @ ~91 W; 295 vs 298 ms); seqs=8 → 2.3×
+# aggregate; dspark REJECTED (0.51× — 1.13 s rounds at 31% acceptance vs 298 ms steps); arena
+# 57→12 GiB frees VRAM (placement-neutral by itself); **the offload cap is the real lever** —
+# below the offloader's natural ~138.74 GiB/worker it forces GPU residency at ~2 ms ITL per GiB
+# moved: 200→120→100 = 1.37× (298→217 ms, 3.4→4.62 tok/s single-stream). FINAL verified:
+# 4.60 tok/s single, 10.6 tok/s 8-way aggregate. NVMe dev-copy (MODEL= override) cuts loads
+# 66→~20 min; canonical MODEL default stays on /trunk.
+#
+# 2026-12-16 RESIDENCY LADDER CONTINUED (R-097/R-098): arena 12→6 GiB (777k tok = 11.86× — still
+# covers 8×65k worst case) bought two more cap steps: 95 → 209 ms/4.79 tok/s, 90 → **196 ms /
+# 5.09 tok/s single-stream (1.52× vs the 298 ms baseline) and 11.6 tok/s 8-way aggregate**.
+# Marginal rate held ~2.3 ms/GiB at the edge; margin settled at ~9.8 GiB/card — the documented
+# floor. Defaults promoted to cap 90 + 6 GiB arena. WATCH RULE: overnight VRAM creep was
+# +2.1 GiB/18h at cap-100 — if margin <5 GiB or loads misbehave, back off to 92/95.
+#
 # VRAM math (recipe §2): 510 GB weights vs ~128 GB usable (2x72 @ util 0.92) -> ~382 GB offload
-# -> ~200 GB/worker at TP2 (auto-resolved below). Host RAM 751 GiB live (898 nameplate) — fits
-# with headroom. MoE H2D stream ~124 MB/token aggregate (7 active experts x FP4) -> NOT the
-# bottleneck at ~10 GB/s H2D. Expect comm-bound decode ~20-45 tok/s [inferred] — MEASURE.
+# -> ~200 GB/worker at TP2 (auto-resolved below; floor ~179/wkr per R-044). Host RAM was 751 GiB
+# when R-044 closed this path; 1003 GiB live since the 2026-12-03 RMA — see reopen note above.
+# MoE H2D stream ~124 MB/token aggregate (7 active experts x FP4) -> NOT the bottleneck at
+# ~10 GB/s H2D. Expect comm-bound decode ~20-45 tok/s [inferred, pre-P2P-fix] — MEASURE.
 #
 # KNOWN BOX QUIRKS baked in (P3 — never hand-copy a launch command):
-#   NCCL_P2P_DISABLE=1             no NVLink; P2P writes silently discarded on this board
-#                                  (R-038 integrity gate, 2026-10-06) — correctness guard,
-#                                  never lift to "test throughput".
+#   NCCL_P2P_DISABLE=0 (default)   knob since the 2026-12-14 reopen. Was hardcoded 1 (R-038: P2P
+#                                  writes silently discarded — a property of the PRE-iommu=pt
+#                                  board). R-049/R-050 fixed peer DMA via iommu=pt (NCCL selects
+#                                  P2P/CUMEM, 19.7-19.8 GB/s busbw@256M = 3.7x the host-bounce
+#                                  path). check_p2p_prereq() REFUSES P2P=0 unless iommu=pt is on
+#                                  the kernel cmdline — same gate as serve-qwen38-flash-next-fp8.sh.
+#                                  Set NCCL_P2P_DISABLE=1 to restore the old guard.
 #   --disable-custom-all-reduce    CUSTOM all-reduce CUDA error on sm_120 (PYNCCL fallback).
 #   NCCL_CUMEM_HOST_ENABLE=auto    memory-less-NUMA-node guard, probed every launch (P1/P3).
 #   --max-parallel-loading-workers 1 + spawn: burst reduction on a load-fragile box.
@@ -51,22 +93,41 @@
 #   bash serve-deepseek-v41-flash.sh --stop       # idempotent
 #   (start/restart aliases: --start, --restart — same as --serve/--dummy path)
 # Env overrides:
-#   MODEL  /trunk/ai/huggingface/models/deepseek-ai/DeepSeek-V4.1-Flash
-#   IMAGE  vllm/vllm-openai:v0.31.0-cu129
+#   MODEL  /trunk/ai/huggingface/models/deepseek-ai/DeepSeek-V4.1-Flash-1214
+#   IMAGE  vllm/vllm-openai:nightly   (0.34.1rc1.dev353, nvcc 13.2 — CUDA≥13 REQUIRED, see below)
 #   NAME   deepseek-v41-flash-serve    PORT 8094
 #   TP=2 PP=1                          (TP*PP must be 2)
-#   CPU_OFFLOAD_GB=                    empty = auto-resolve by TP (TP2 -> 200, TP1 -> 440),
-#                                      per-worker --cpu-offload-gb
+#   CPU_OFFLOAD_GB=                    empty = auto-resolve by TP (TP2 -> 100, TP1 -> 440 untested),
+#                                      per-worker --cpu-offload-gb. THE decode lever: the offloader's
+#                                      natural size is ~138.74 GiB/worker — caps ≥ that are inert;
+#                                      caps below force GPU residency at ~2 ms ITL per GiB moved (R-093…R-095).
 #   MAX_MODEL_LEN=65536                raise after reading the Stage-2 "GPU KV cache size" line
 #                                      (890 B/tok FP4 per card vs ~80 KB/tok bf16 fallback changes
 #                                      what fits — read the log, don't assume)
-#   MAX_NUM_SEQS=1  GPU_MEM_UTIL=0.92  ENFORCE_EAGER=1 (stage-2 conservative; 0 = stage-3 lever 1)
+#   MAX_NUM_SEQS=8  GPU_MEM_UTIL=0.92  ENFORCE_EAGER=0  (R-096 verified config: 8-way aggregate
+#                                      10.6 tok/s, single-stream-neutral; graphs perf-neutral here —
+#                                      set 1 for faster launches if preferred)
+#   KV_CACHE_MEMORY_BYTES=12884901888  12 GiB explicit KV arena (R-092/R-095): 1.55M tok = 23.7×
+#                                      @ 65k; frees ~45 GiB/card for weight residency. 0 = vLLM default.
 #   SPEC_METHOD=""                     set "dspark" for the built-in speculative decoder
 #                                      (stage-3 lever 2; "mtp" is REJECTED for this model)
 #   SPEC_TOKENS=3                      dspark n_predict=3; must divide/be consistent with it
+#   TOOL_CALL_PARSER=deepseek_v41      --enable-auto-tool-choice --tool-call-parser (R-087:
+#                                      OpenWebUI tool_choice="auto" needs it; "" = disable)
+#   REASONING_PARSER=deepseek_v41      --reasoning-parser (splits thinking preamble into
+#                                      reasoning_content; "" = disable)
 #   LOAD_FORMAT=auto                   "dummy" for stage 1 (also forced by --dummy)
 #   GPU_POWER_CAP=250                  nvidia-smi -pl (needs root; warn-only readback, P4)
 #   NCCL_CUMEM_HOST_ENABLE=auto|0|1
+#   NCCL_P2P_DISABLE=0             0 = allow P2P (requires iommu=pt — preflight refuses otherwise,
+#                                  KNOWLEDGE §1 / R-049/R-050); 1 = old R-038 correctness guard
+#   NCCL_DEBUG=""                  set INFO for the first P2P serve to read back NCCL channel
+#                                  selection from docker logs (P4: verify the effect)
+#   MEMSAMPLE_LOG=/var/tmp/v41fp8-memsample.log
+#                                  host-RAM sampler output (5 s MemAvailable+Shmem; --serve only)
+#   VLLM_CACHE_HOST=/buffer/vllm-cache/deepseek-v41-flash
+#                                  persistent JIT/compile cache mount (-> /root/.cache/vllm +
+#                                  TORCHINDUCTOR_CACHE_DIR). Restart-time only; clear on image change.
 #   BIND_HOST="" / API_KEY=""          same conventions as the Qwen launchers
 #   WAIT_TIMEOUT=3600                  --wait deadline (s); 510 GB cold load can exceed 30 min
 #
@@ -77,31 +138,48 @@ REPO_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 # e2e serving workflow. Idempotent; facts live in recipe/push-to-pensive.sh.
 if [ "${1:-}" = "--push" ]; then exec bash "$REPO_DIR/recipe/push-to-pensive.sh" --from-launcher "${BASH_SOURCE[0]}"; fi
 
-MODEL="${MODEL:-/trunk/ai/huggingface/models/deepseek-ai/DeepSeek-V4.1-Flash}"
-IMAGE="${IMAGE:-vllm/vllm-openai:v0.31.0-cu129-tcfix}"
+MODEL="${MODEL:-/trunk/ai/huggingface/models/deepseek-ai/DeepSeek-V4.1-Flash-1214}"
+IMAGE="${IMAGE:-vllm/vllm-openai:nightly}"
 NAME="${NAME:-deepseek-v41-flash-serve}"
 PORT="${PORT:-8094}"
-SERVED_MODEL="${SERVED_MODEL:-deepseek-ai/DeepSeek-V4.1-Flash}"
+SERVED_MODEL="${SERVED_MODEL:-deepseek-ai/DeepSeek-V4.1-Flash-1214}"
 GPU_POWER_CAP="${GPU_POWER_CAP:-250}"
 MAX_MODEL_LEN="${MAX_MODEL_LEN:-65536}"
-MAX_NUM_SEQS="${MAX_NUM_SEQS:-1}"
+MAX_NUM_SEQS="${MAX_NUM_SEQS:-8}"        # R-090/R-096: 2.3× aggregate scaling, single-stream-neutral; the 12 GiB arena still holds 23.7× concurrency @ 65k
 GPU_MEM_UTIL="${GPU_MEM_UTIL:-0.92}"
-ENFORCE_EAGER="${ENFORCE_EAGER:-1}"
+ENFORCE_EAGER="${ENFORCE_EAGER:-0}"      # 0 = CUDA graphs ON — the verified config (R-096). Graphs are perf-neutral here (R-089: decode is stall-bound), so set 1 for faster launches if preferred.
 CPU_OFFLOAD_GB="${CPU_OFFLOAD_GB:-}"
 KV_OFFLOADING_SIZE="${KV_OFFLOADING_SIZE:-0}"
 KV_OFFLOADING_BACKEND="${KV_OFFLOADING_BACKEND:-native}"
+# Explicit KV-arena size (bytes) instead of "give the rest of VRAM to KV" (nightly has the flag:
+# arg_utils --kv-cache-memory-bytes). Attempt-#4 lever for the R-089 stall diagnosis: the 57.4 GiB
+# arena crowds VRAM that host-streamed weights need. 0 = vLLM default sizing. Whether freed VRAM
+# actually returns to weight residency is the experiment — read back "GPU KV cache size" +
+# "Model loading took X GiB" (P4) at launch.
+KV_CACHE_MEMORY_BYTES="${KV_CACHE_MEMORY_BYTES:-6442450944}"   # 6 GiB (R-097/R-098): 777,527 tok = 11.86× @ 65k — covers 8×65k worst case; the freed ~6 GiB/card funds the deeper offload-cap cut. 0 = vLLM default (57 GiB arena).
 LOAD_FORMAT="${LOAD_FORMAT:-auto}"
 NCCL_CUMEM_HOST_ENABLE="${NCCL_CUMEM_HOST_ENABLE:-auto}"
+NCCL_P2P_DISABLE="${NCCL_P2P_DISABLE:-0}"
+NCCL_DEBUG="${NCCL_DEBUG:-}"
+MEMSAMPLE_LOG="${MEMSAMPLE_LOG:-/var/tmp/v41fp8-memsample.log}"
 TP="${TP:-2}"
 PP="${PP:-1}"
 SPEC_METHOD="${SPEC_METHOD:-}"
 SPEC_TOKENS="${SPEC_TOKENS:-3}"
+# Tool-call + reasoning parsers (nightly registry names — vllm/tool_parsers/__init__.py and
+# vllm/reasoning/__init__.py both key "deepseek_v41"). Added 2026-12-15 (R-087): OpenWebUI's
+# tool_choice="auto" needs --enable-auto-tool-choice + --tool-call-parser; the reasoning parser
+# splits the model's thinking preamble into reasoning_content instead of leaking it into content.
+# Set either to "" to disable that half.
+TOOL_CALL_PARSER="${TOOL_CALL_PARSER:-deepseek_v41}"
+REASONING_PARSER="${REASONING_PARSER:-deepseek_v41}"
 SERVE_LOG="${SERVE_LOG:-/var/tmp/serve-deepseek-v41-flash.log}"
 BIND_HOST="${BIND_HOST:-}"
 API_KEY="${API_KEY:-}"
 WAIT_TIMEOUT="${WAIT_TIMEOUT:-3600}"
-# Other launchers that can hold the GPUs (exclusivity gate).
-PEERS="deepseek-v41-flash-nvfp4-serve qwen38-flash-serve qwen38-fp8-serve qwen38-fp8-seqs2-serve glm53-flash-serve glm53-flash-kt-serve"
+# Other launchers that can hold the GPUs (exclusivity gate). Updated 2026-12-14 with the
+# image/embedding serves that landed since October (all Exited at time of writing — verified).
+PEERS="deepseek-v41-flash-nvfp4-serve qwen38-flash-serve qwen38-fp8-serve qwen38-fp8-seqs2-serve glm53-flash-serve glm53-flash-kt-serve bge-m3-serve qwen-image-21-serve minimax-h3-image-serve qwen4-fp8-serve inkling-vllm inkling-llamacpp"
 
 log(){ echo "[v41flash] $*"; }
 die(){ log "ERROR: $*"; exit 1; }
@@ -203,8 +281,11 @@ resolve_offload_gb(){
     return 0
   fi
   case "$TP" in
-    1) CPU_OFFLOAD_GB=440 ;;
-    2) CPU_OFFLOAD_GB=200 ;;
+    1) CPU_OFFLOAD_GB=440 ;;   # TP1 UNTESTED for this model — values assume the TP2 natural offload (~138.74 GiB/worker)
+    2) CPU_OFFLOAD_GB=90 ;;    # R-094…R-098: cap BELOW the offloader's natural size forces GPU residency — the VRAM↔host-stream
+                               # exchange (~2 ms ITL per GiB moved per rank). Ladder 200→120→100→95→90 = 1.52× decode
+                               # (298→196 ms, 3.4→5.09 tok/s). Margin floor at 90: ~9.8 GiB/card — WATCH it (overnight VRAM
+                               # creep was +2.1 GiB/18h at cap-100); back off to 92/95 if margin <5 GiB or load misbehaves.
     *) die "auto CPU_OFFLOAD_GB undefined for TP=$TP — set CPU_OFFLOAD_GB explicitly (per worker)" ;;
   esac
   log "auto-resolved CPU_OFFLOAD_GB=$CPU_OFFLOAD_GB per worker (TP=$TP, ~$(( CPU_OFFLOAD_GB * TP )) GB host total)"
@@ -308,6 +389,44 @@ drop_caches(){
   sync && (echo 3 > /proc/sys/vm/drop_caches 2>/dev/null || log "warn: drop_caches needs root (continuing)")
 }
 
+check_p2p_prereq(){
+  # Copied from serve-qwen38-flash-next-fp8.sh (R-049/R-050 pattern). NCCL P2P works ONLY with
+  # iommu=pt on the kernel cmdline. Without it the driver reports P2P OK while every peer write
+  # silently lands as zeros — and a kernel/GRUB change can remove the flag without warning.
+  # Fail loudly here instead of serving silently-corrupted collectives.
+  [ "$NCCL_P2P_DISABLE" = "0" ] || { log "NCCL_P2P_DISABLE=1 — old R-038 correctness guard active (P2P off)"; return 0; }
+  if ! grep -q 'iommu=pt' /proc/cmdline; then
+    die "NCCL_P2P_DISABLE=0 but 'iommu=pt' is missing from /proc/cmdline — peer writes will silently corrupt (KNOWLEDGE §1, R-049/R-050). Add iommu=pt to GRUB and reboot, or run with NCCL_P2P_DISABLE=1."
+  fi
+  log "iommu=pt present in /proc/cmdline — P2P allowed (NCCL_P2P_DISABLE=0)"
+}
+
+arm_memsample(){
+  # Host-RAM curve during load — the exact datum R-047/R-048 needed and had no built-in for.
+  # 5 s MemAvailable + Shmem samples; tolerates a 30 s startup grace (container may not exist
+  # yet), then stops on its own once $NAME is observed dead/gone.
+  local out="$MEMSAMPLE_LOG"
+  MEMSAMPLE_OUT="$out" MEMSAMPLE_NAME="$NAME" nohup bash -c '
+    alive=0; grace=6
+    while :; do
+      st="$(docker inspect -f "{{.State.Status}}" "$MEMSAMPLE_NAME" 2>/dev/null || echo gone)"
+      if [ "$st" = "running" ] || [ "$st" = "created" ]; then
+        alive=1
+      elif [ "$alive" = "0" ] && [ "$grace" -gt 0 ]; then
+        grace=$((grace-1))
+      else
+        echo "$(date -Is) container=$MEMSAMPLE_NAME status=$st — sampler stopping" >> "$MEMSAMPLE_OUT"
+        break
+      fi
+      ma="$(grep -E "^MemAvailable:" /proc/meminfo | tr -s " " | cut -d" " -f2)"
+      sh="$(grep -E "^Shmem:" /proc/meminfo | tr -s " " | cut -d" " -f2)"
+      echo "$(date -Is) status=$st MemAvailable=$(( ${ma:-0} / 1048576 ))GiB Shmem=$(( ${sh:-0} / 1048576 ))GiB" >> "$MEMSAMPLE_OUT"
+      sleep 5
+    done
+  ' >/dev/null 2>&1 &
+  log "memory sampler armed -> $out (5 s interval; stops when $NAME is not running)"
+}
+
 start_serve(){
   local extra=()
   [ "$ENFORCE_EAGER" = "1" ] && extra+=(--enforce-eager)
@@ -315,6 +434,10 @@ start_serve(){
   local offload_args=()
   if [ "${CPU_OFFLOAD_GB:-0}" != "0" ]; then
     offload_args+=(--cpu-offload-gb "$CPU_OFFLOAD_GB")
+  fi
+  if [ "${KV_CACHE_MEMORY_BYTES:-0}" != "0" ]; then
+    offload_args+=(--kv-cache-memory-bytes "$KV_CACHE_MEMORY_BYTES")
+    log "explicit KV arena: --kv-cache-memory-bytes $KV_CACHE_MEMORY_BYTES (~$(( KV_CACHE_MEMORY_BYTES / 1073741824 )) GiB)"
   fi
   if [ "${KV_OFFLOADING_SIZE:-0}" != "0" ]; then
     offload_args+=(--kv-offloading-size "$KV_OFFLOADING_SIZE" --kv-offloading-backend "$KV_OFFLOADING_BACKEND")
@@ -333,17 +456,55 @@ start_serve(){
   if [ -n "$SPEC_METHOD" ]; then
     spec_args+=(--speculative-config "{\"method\":\"${SPEC_METHOD}\",\"num_speculative_tokens\":${SPEC_TOKENS}}")
   fi
+  local parser_args=()
+  [ -n "$TOOL_CALL_PARSER" ] && parser_args+=(--enable-auto-tool-choice --tool-call-parser "$TOOL_CALL_PARSER")
+  [ -n "$REASONING_PARSER" ] && parser_args+=(--reasoning-parser "$REASONING_PARSER")
+  local nccl_env=(-e "NCCL_P2P_DISABLE=$NCCL_P2P_DISABLE")
+  [ -n "$NCCL_DEBUG" ] && nccl_env+=(-e "NCCL_DEBUG=$NCCL_DEBUG")
+  # Persistent JIT/compile cache (R-088 infra): containers are ephemeral, so DeepGEMM/TileLang/
+  # inductor caches rebuild on every restart. Host dir is created by docker (as root) if absent.
+  # CLEAR IT WHEN THE IMAGE CHANGES — stale inductor/deep_gemm entries across vLLM versions are
+  # a classic mystery-failure source. No steady-state perf effect; restart-time only.
+  local cache_dir="${VLLM_CACHE_HOST:-/buffer/vllm-cache/deepseek-v41-flash}"
+  mkdir -p "$cache_dir" 2>/dev/null || log "note: $cache_dir not creatable as $(id -un) — docker will create it as root"
+  local cache_env=(-v "$cache_dir:/root/.cache/vllm" -e "TORCHINDUCTOR_CACHE_DIR=/root/.cache/vllm/torchinductor")
   local api_args=()
   [ -n "$API_KEY" ] && api_args+=(--api-key "$API_KEY")
   local publish="$PORT:8000"
   [ -n "$BIND_HOST" ] && publish="$BIND_HOST:$PORT:8000"
-  docker rm -f "$NAME" >/dev/null 2>&1
-  log "launching $NAME (model=$MODEL, served=$SERVED_MODEL, TP=$TP PP=$PP, ctx=$MAX_MODEL_LEN, seqs=$MAX_NUM_SEQS, eager=$ENFORCE_EAGER, load_format=$LOAD_FORMAT, cpu_offload=${CPU_OFFLOAD_GB}GB/wkr, kv_offload=${KV_OFFLOADING_SIZE}GiB/${KV_OFFLOADING_BACKEND}, spec=${SPEC_METHOD:-none}/${SPEC_TOKENS}, NCCL_CUMEM_HOST_ENABLE=${RESOLVED_CUMEM_HOST_ENABLE:-<default>}, publish=${BIND_HOST:-<all-ifaces>}:${PORT}, auth=$([ -n "$API_KEY" ] && echo on || echo off))"
+  # VERIFY the old container is actually gone before running (R-088 incident 2026-12-15: the
+  # silent `docker rm -f` failed, `docker run` hit a name-conflict that landed only in
+  # $SERVE_LOG, and the OLD container kept serving the old config — --wait would have reported
+  # READY against it, a false positive. Now: removal is checked, failures die loudly.)
+  if docker ps -a --format '{{.Names}}' | grep -qx "$NAME"; then
+    log "removing existing container $NAME ..."
+    if ! docker rm -f "$NAME"; then
+      # R-088b: `docker rm -f` has errored on the RUNNING v41 container twice (786 GiB pinned
+      # teardown; 2026-12-15 02:58 + 03:41). The CLI error is IMMEDIATE but the SIGKILL lands
+      # 20-25 MINUTES later (process stuck in D-state unpinning). Fallback: explicit kill,
+      # wait up to 25 min for exit, then remove the exited container (fast, proven).
+      log "rm -f failed — falling back to kill + wait-for-exit (up to 25 min) + rm"
+      docker kill "$NAME" 2>/dev/null || true
+      local i st
+      for i in $(seq 1 300); do
+        st="$(docker inspect -f '{{.State.Status}}' "$NAME" 2>/dev/null || echo gone)"
+        { [ "$st" = "exited" ] || [ "$st" = "gone" ]; } && break
+        sleep 5
+      done
+      log "container status after wait: ${st:-unknown} (${i} polls)"
+      docker rm "$NAME" >/dev/null 2>&1 || true
+    fi
+    if docker ps -a --format '{{.Names}}' | grep -qx "$NAME"; then
+      die "cannot remove container $NAME after kill+wait — resolve manually (docker events; journalctl -k; docker rm -f $NAME), then re-run"
+    fi
+  fi
+  log "launching $NAME (model=$MODEL, served=$SERVED_MODEL, TP=$TP PP=$PP, ctx=$MAX_MODEL_LEN, seqs=$MAX_NUM_SEQS, eager=$ENFORCE_EAGER, load_format=$LOAD_FORMAT, cpu_offload=${CPU_OFFLOAD_GB}GB/wkr, kv_offload=${KV_OFFLOADING_SIZE}GiB/${KV_OFFLOADING_BACKEND}, spec=${SPEC_METHOD:-none}/${SPEC_TOKENS}, tool_parser=${TOOL_CALL_PARSER:-none}, reasoning_parser=${REASONING_PARSER:-none}, NCCL_CUMEM_HOST_ENABLE=${RESOLVED_CUMEM_HOST_ENABLE:-<default>}, publish=${BIND_HOST:-<all-ifaces>}:${PORT}, auth=$([ -n "$API_KEY" ] && echo on || echo off))"
   nohup docker run -d --name "$NAME" \
     --gpus all --shm-size 16g --ipc=host \
     --cap-add SYS_PTRACE --security-opt seccomp=unconfined --security-opt apparmor=unconfined \
     -v "$MODEL":/model:ro -p "$publish" \
-    -e NCCL_P2P_DISABLE=1 \
+    "${cache_env[@]}" \
+    "${nccl_env[@]}" \
     -e VLLM_WORKER_MULTIPROC_METHOD=spawn \
     "${alloc_conf_env[@]}" \
     "${cumem_env[@]}" \
@@ -355,7 +516,7 @@ start_serve(){
     --max-parallel-loading-workers 1 \
     --host 0.0.0.0 \
     "${api_args[@]}" \
-    "${offload_args[@]}" "${spec_args[@]}" "${extra[@]}" \
+    "${offload_args[@]}" "${spec_args[@]}" "${parser_args[@]}" "${extra[@]}" \
     > "$SERVE_LOG" 2>&1 &
   log "serve launching; log=$SERVE_LOG (docker run -d returns fast; real output: docker logs -f $NAME)"
 }
@@ -384,7 +545,11 @@ status(){
   docker ps -a --filter name="$NAME" --format 'serve: {{.Names}} {{.Status}}'
   docker ps -a --filter name=powertrip-capture --format 'capture: {{.Names}} {{.Status}}'
   nvidia-smi --query-gpu=index,memory.used,power.draw --format=csv,noheader | sed 's/^/  gpu /'
-  curl -s -o /dev/null -w '  http :'$PORT' -> %{http_code}\n' "http://localhost:$PORT/v1/models" --max-time 5 || true
+  curl -s -o /dev/null -w '  http :'"$PORT"' -> %{http_code}\n' "http://localhost:$PORT/v1/models" --max-time 5 || true
+  if [ -f "$MEMSAMPLE_LOG" ]; then
+    echo "  memsample ($MEMSAMPLE_LOG) last 3:"
+    tail -3 "$MEMSAMPLE_LOG" | sed 's/^/    /'
+  fi
 }
 
 ACTION="${1:---help}"
@@ -405,6 +570,7 @@ case "$ACTION" in
     ;;
   --dummy)
     check_image; check_model_present config; require_gpus_free
+    check_p2p_prereq
     LOAD_FORMAT="dummy"
     arm_capture "$SKIP_CAP"; arm_edac_watch "$SKIP_EDAC"
     apply_power_cap; check_capture_alive; check_numa_topology
@@ -415,21 +581,26 @@ case "$ACTION" in
     ;;
   --serve)
     check_image; check_model_present all; require_gpus_free
+    check_p2p_prereq
     arm_capture "$SKIP_CAP"; arm_edac_watch "$SKIP_EDAC"
     apply_power_cap; check_capture_alive; check_numa_topology
     resolve_offload_gb
     drop_caches
     docker rm -f "$NAME" >/dev/null 2>&1
     start_serve
+    arm_memsample
     ;;
   --start|--restart)
     [ "$LOAD_FORMAT" = "auto" ] && LOAD_FORMAT="auto"
     check_image; check_model_present all; require_gpus_free
+    check_p2p_prereq
     arm_capture "$SKIP_CAP"; arm_edac_watch "$SKIP_EDAC"
     apply_power_cap; check_capture_alive; check_numa_topology
+    resolve_offload_gb
     drop_caches
     docker rm -f "$NAME" >/dev/null 2>&1
     start_serve
+    arm_memsample
     ;;
   --wait)  wait_ready ;;
   --logs)  exec docker logs -f "$NAME" ;;
@@ -439,7 +610,8 @@ case "$ACTION" in
     cat <<EOF
 usage: $0 [--check|--dummy|--serve|--start|--restart|--wait|--logs|--stop|--status] [--no-capture] [--no-edac]
 env: MODEL IMAGE NAME PORT SERVED_MODEL TP PP CPU_OFFLOAD_GB MAX_MODEL_LEN MAX_NUM_SEQS
-     GPU_MEM_UTIL ENFORCE_EAGER SPEC_METHOD SPEC_TOKENS CPU_OFFLOAD... (see header)
+     GPU_MEM_UTIL ENFORCE_EAGER SPEC_METHOD SPEC_TOKENS NCCL_P2P_DISABLE NCCL_DEBUG (see header)
+     NOTE: --dummy is FORBIDDEN for this model (R-045/R-046: the dummy loader OOMs the host).
 see recipe/DEEPSEEK-V41-FLASH-RECIPE.md for the staged plan and fit math
 EOF
     ;;

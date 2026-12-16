@@ -53,6 +53,21 @@ a full entry whenever something failed, surprised you, or moved a number.
 
 | # | Date (local) | Model · stage | Changed | Outcome | Detail |
 |---|---|---|---|---|---|
+| **R-098** | 2026-12-16 03:55 | deepseek-ai/DeepSeek-V4.1-Flash-1214 · stage `tune` — **residency ladder step B: cap 90** | ONE lever vs R-097: `CPU_OFFLOAD_GB` 95→**90** (arena 6 GiB kept) | **WIN — 196 ms / 5.09 tok/s single-stream (1.52× vs the 298 ms baseline) + 11.6 tok/s 8-way aggregate.** Placement exact: 51.34 GiB/rank, GPU 61.9 GiB/card, margin ~9.8 GiB (the documented floor). Marginal rate held 2.29 ms/GiB. Host: Shmem 604, MemAvail 335 GiB. **Settled at cap 90; defaults promoted; margin watch rule documented** (creep +2.1 GiB/18h at cap-100 → back off to 92/95 if margin <5 GiB). | [below](#r-098) |
+| **R-097** | 2026-12-16 03:30 | deepseek-ai/DeepSeek-V4.1-Flash-1214 · stage `tune` — **residency ladder step A: cap 95 + arena 6 GiB** | ONE coupled change vs R-096: arena 12→6 GiB **and** cap 100→95 (arena alone is inert per R-092 — the shrink buys the cap room) | **WIN — 209 ms / 4.79 tok/s** (predicted 207/4.83, within 1 %). Offload line 96.05 (cap binding), GPU slice **45.65 GiB/rank**, KV 777,527 tok = 11.86× @ 65k (covers 8×65k worst case), GPU 56.0 GiB/card → margin **15.6 GiB** (better than before). Marginal rate 1.75 ms/GiB. | [below](#r-097) |
+| **R-096** | 2026-12-15 09:00 | deepseek-ai/DeepSeek-V4.1-Flash-1214 · stage `tune` — **FINAL verification of recommended config** | The full recommended config in one launch: cap-100 + seqs=8 + 12 GiB arena + graphs + parsers + NVMe model path | **PASSED — all three probes.** Single-stream **217 ms / 4.60 tok/s** (reproduces R-095). 8-way aggregate **10.6 tok/s** (2.31× scaling; +36 % over R-090's 7.8 at cap-200). Tool-call smoke: `tool_calls` + reasoning split ✓. **Launcher defaults promoted to the verified config; server left running on :8094.** | [below](#r-096) |
+| **R-095** | 2026-12-15 08:28 | deepseek-ai/DeepSeek-V4.1-Flash-1214 · stage `tune` — **offload cap 100** | ONE lever vs R-094: `CPU_OFFLOAD_GB` 120→**100** | **WIN — 217 ms/tok → 4.62 tok/s (1.37× total vs 298 baseline).** Placement exact: offload line 100.69, GPU slice **41.03 GiB/rank**, GPU 58.8 GiB/card (margin 14.6), Shmem 642, MemAvail **293 GiB**. Wall 112.7 s vs 154 s for the probe. Marginal: 2.2 ms/GiB moved (vs 1.96 for 160→120) — near-linear, **but 95 is rejected on margin** (~9 GiB left, +5% only); 90 infeasible. Cap-100 is the settle point. | [below](#r-095) |
+| **R-094** | 2026-12-15 07:58 | deepseek-ai/DeepSeek-V4.1-Flash-1214 · stage `tune` — **offload cap 120** | ONE lever vs R-093: `CPU_OFFLOAD_GB` 160→**120** (below the offloader's natural 138.74) + 12 GiB arena | **WIN — placement responded: 1.14×.** "Model loading took **21.59 GiB**" (was 3.16 — +18.4 GiB/rank GPU-resident), offload line pins the cap exactly (**120.22**), GPU 38.8 GiB/card, Shmem 785→715, MemAvail 150→219. **ITL 260 ms → 3.84 tok/s** (from 296–298). The moved weights are on the per-token hot path. Probe: cap-100 (+~20 GiB/rank, ~59 GiB/card est.) is the next step; ~85–90 is the VRAM floor. | [below](#r-094) |
+| **R-093** | 2026-12-15 07:22 | deepseek-ai/DeepSeek-V4.1-Flash-1214 · stage `tune` — **offload cap 200→160** | ONE lever vs R-092: `CPU_OFFLOAD_GB=160` (12 GiB arena kept) | **NEUTRAL (296 ms = baseline) — and the readbacks explain why: "Total CPU offloaded parameters: 138.74" GiB/worker.** The UVA offloader offloads *everything offloadable*; the cap was never binding at 200 **or** 160. Placement identical (3.16 GiB GPU slice, 19.2 GiB/card used, Shmem 785). **The cap only binds below ~139** → attempt #6 tries 120 (forces ~19 GiB/worker GPU-resident into the 54 GiB idle/card). | [below](#r-093) |
+| **R-092** | 2026-12-15 06:59 | deepseek-ai/DeepSeek-V4.1-Flash-1214 · stage `tune` — **KV arena shrink** | ONE lever: `--kv-cache-memory-bytes 12 GiB` (from the default 57.4 GiB arena) | **PLACEMENT-NEUTRAL.** Arena exactly as specified (1,555,068 tok = 23.73× @ 65k — ample for seqs≤8); **"Model loading took 3.16 GiB" unchanged** — freed VRAM does NOT return to weight residency (placement is fixed by the `--cpu-offload-gb` cap at load time). ITL 297 ms = baseline. GPU usage 65.3→**19.2 GiB/card — ~54 GiB/card now idle**, which is what makes attempt #5 (offload-cap shift) possible. | [below](#r-092) |
+| **R-091** | 2026-12-15 06:16 | deepseek-ai/DeepSeek-V4.1-Flash-1214 · stage `tune` — **dspark spec decode** | ONE lever: `SPEC_METHOD=dspark SPEC_TOKENS=3` (seqs back to 1 vs R-090; in-checkpoint `mtp.*` draft, 99 params) | **REJECTED — 0.51× (581 ms/tok vs 295–298).** Mechanism engaged (263 rounds, 3 drafts/round, **31 % acceptance** @ temp 1.0; **81 % / 3.43 tok-per-round** on a greedy probe) but each round costs ~1.13 s ≈ 3.8× a normal step (draft passes + batch-verify re-pay the host-streaming cost, expert-union grows per R-090). Break-even needs round < ~1.0 s at 2 tok/round — structurally unreachable on a stall-bound stack. Free wins found en route: **parallel tool calls verified (4 in one response)**; **`reasoning_effort`/`enable_thinking` supported by the shipped chat template**. | [below](#r-091) |
+| **R-090** | 2026-12-15 05:34 | deepseek-ai/DeepSeek-V4.1-Flash-1214 · stage `tune` — **concurrency** | ONE lever: `MAX_NUM_SEQS` 1→8 (graphs+NVMe kept from R-089) | **MEASURED: aggregate 7.8 tok/s at 8-way (2.3× scaling), single-stream unchanged (297 ms / 3.4 tok/s).** 8/8 streams clean, 3072 tok, 0 errors. Per-stream under load ~1.0 tok/s (ITL ~1 s). KV arena 7.34M tok (111.99×). Per-step time grew 297→~1000 ms with batch → expert-fetch volume scales with batch (union ≤48 distinct routed experts/layer vs 6) — decode is partly **data-bound**, not fixed-overhead-bound. | [below](#r-090) |
+| **R-089** | 2026-12-15 04:55 | deepseek-ai/DeepSeek-V4.1-Flash-1214 · stage `tune` — **CUDA graphs** | ONE lever: `ENFORCE_EAGER=0` (breakable-cudagraph auto-on). Also: NVMe `MODEL=` path (load speed only) + JIT cache mount (infra). | **NULL RESULT (valuable): graphs captured, decode unchanged — 295 ms ITL vs 298 ms eager baseline (1.0×).** Bottleneck classified: **memory-stall-bound, not launch-bound** — during decode GPUs sit at 100 % util @ ~91–95 W (spin, not compute); ~99 % of weights are host-resident (GPU slice 3.16 GiB/rank) streamed via UVA/PCIe per token. Corrects R-086's "launch-latency-bound" read. NVMe load: weights **234 s vs 2596 s** (11×). TTFT 2.74 s ≈ baseline. 0 CE, host steady. | [below](#r-089) |
+| **R-088** | 2026-12-15 03:29 | deepseek-ai/DeepSeek-V4.1-Flash-1214 · **infra** — launch incident + NVMe dev-copy | Launcher: rm-verification + kill/wait/rm fallback. Host: 475 GiB weight copy HDD→NVMe (`/home/praneet/models-cache/`) for dev-attempt reloads. | **Incident, no model failure.** Attempt #1 (graphs, `ENFORCE_EAGER=0`) launched 03:29:52, reached 46/48 shards, then died exit 137 at ~03:5x — killed by the operator's own `--stop` (03:41): **`docker rm -f` returned an immediate error but its SIGKILL landed ~20 min later** (same signature as 02:58 on the R-087 container). Host healthy throughout (0 CE, Shmem→0, GPUs freed). Graphs re-run queued from the NVMe copy. | [below](#r-088) |
+| **R-087** | 2026-12-15 02:43 | deepseek-ai/DeepSeek-V4.1-Flash-1214 · stage `tune` — **parsers on** (user-reported OpenWebUI 400) | ONE change since R-086: +`--enable-auto-tool-choice --tool-call-parser deepseek_v41 --reasoning-parser deepseek_v41` (names from nightly's lazy registries). Full 66-min reload to apply (startup-only args). | **PASSED.** Tool test (the OpenWebUI path): `finish_reason=tool_calls`, `get_weather({"location":"San Francisco"})` ✓. Reasoning split: plain chat → `content='391'`, thinking isolated in `reasoning` ✓. Warmup 200 @ 4.2 s. Host steady: Shmem 786 GiB / MemAvail 154 GiB, 0 CE. Recipe blocker #7 closed; launcher knobs `TOOL_CALL_PARSER`/`REASONING_PARSER`. | [below](#r-087) |
+| **R-086** | 2026-12-14 23:41 | deepseek-ai/DeepSeek-V4.1-Flash-1214 · stage `serve` — **STAGE 2 on nightly** | ONE variable since R-085: IMAGE cu129-tcfix → `nightly` (nvcc 13.2). Everything else identical. | **PASSED — ✅ PROVEN (conservative baseline).** Bound :8094 at ~00:48 (66 min total; weights 2596 s = 43.3 min). Steady-state **3.4 tok/s** (ITL 298 ms over 511 intervals, TTFT 2.66 s), coherent output both probes. KV arena **7,399,739 tokens** = 112.9× concurrency @ 65k. Host steady: Shmem 786 GiB plateau, MemAvailable 112 GiB, 0 CE. CUDA-13 JIT gate PASSED (DeepGEMM UE8M0+PDL, TileLang mHC kernels). Next: Stage 3 lever 1 — CUDA graphs. | [below](#r-086) |
+| **R-085** | 2026-12-14 22:27 | deepseek-ai/DeepSeek-V4.1-Flash-1214 · stage `serve` — reopen attempt #1 (tcfix) | First real serve since R-048. Documented host changes since: RAM 751→1003 GiB, `iommu=pt` (P2P on), driver 595. Experiment: does construction fit in 1003 GiB? | **FAILED at profile_run — `DeepGEMM SM120 kernels require CUDA 13.0 or newer`** (hard `#error`; tcfix image is cu129; exit 1 @ 65m, host unharmed, 0 CE, no kernel OOM). **Reopen hypothesis VALIDATED**: ramp **plateaued at 786 GiB Shmem** (ARC yielded 479→38 GiB; MemAvailable steady ~145), weights loaded 3258 s off the single-HDD ZFS pool, P2P/CUMEM confirmed, all CSA2/sparse backends + Engram 4×47.21 GiB pinned OK. Next: same flags on `nightly` (nvcc 13.2) — one variable. | [below](#r-085) |
+| **R-084** | 2026-12-14 22:23 | deepseek-ai/DeepSeek-V4.1-Flash-1214 · stage `check` — **FP8 path REOPEN (R-044)** | reopen under changed host: RAM 751→1003 GiB (RMA), `iommu=pt` P2P live, driver 595; `-1214` repo verified **weight-identical** to the R-044 build (48/48 shard sizes, config, index totals all match) | **PASSED** on `v0.31.0-cu129-tcfix` + probe on `nightly` (0.34.1rc1.dev353): ARCH_OK `DeepseekV41ForCausalLM`, DSPARK_OK, MODELCONFIG_OK (quant fp8, bf16). Launcher updated: `-1214` defaults, P2P guard retired (knob + iommu preflight, R-050 pattern), 5 s host-RAM sampler on `--serve`, dummy forbidden noted. | [below](#r-084) |
 | **R-083** | 2026-12-09 06:04 | Qwen/Qwen-Image-2.1 · edits — 5-pass **chained multi-element edit** (portrait → gangsta: gold chain, tilted cap, fat joint in each hand, silver-grillz grin) | first non-square IT2I (`size=auto` → output = input 704×1568); prompt-structure experiment across 5 passes | **PASSED.** All four requested elements landed, identity preserved in every pass (~25 s each). Finding: one long descriptive prompt dropped 3 of 4 elements (pass 1); numbered short imperatives + chained single-element passes ("keep everything identical, change ONLY X") converge cleanly. | [below](#r-083) |
 | **R-082** | 2026-12-08 22:55 | Qwen/Qwen-Image-2.1 · `/v1/images/edits` first test (IT2I path) | first exercise of the edits path (was "wired, untested"); no server config change | **PASSED.** Multipart portrait→Bond edit (tuxedo, pistol held low, casino bokeh) returned a valid PNG with **identity preserved** (face/glasses/beard kept); first IT2I 33.3 s (one-time decode-graph capture ~10 s), second 23.3 s (graph cached); same seed → identical md5 (deterministic). | [below](#r-082) |
 | **R-081** | 2026-12-08 18:52 | Qwen/Qwen-Image-2.1 · Stage 5 `push` | new: `push-to-pensive.sh` facts-table entry + `--push` verb on the launcher | **PASSED.** `run.sh` (14.3 KB) + `pensive.metadata` (2.4 KB) written into the model dir on /trunk; `--plan` → SKIP (correct: container running + :8102 in use + GPU held by the live serve; weights/tier/RAM ok); `run.sh --status` from the dir works (qwen-image-21 UP 8102, bge-m3 UP 8100). | [below](#r-081) |
@@ -149,6 +164,423 @@ a full entry whenever something failed, surprised you, or moved a number.
 ---
 
 ## Entries
+
+### R-098 · 2026-12-16 03:55 local — deepseek-ai/DeepSeek-V4.1-Flash-1214 · stage `tune` — residency ladder step B (cap 90): **5.09 tok/s single, 11.6 aggregate — ladder settled at the margin floor**
+
+| | |
+|---|---|
+| **Outcome** | **WIN — ITL 196 ms → 5.09 tok/s single-stream** (predicted 197–200; wall 102.2 s for the probe). **8-way aggregate 11.6 tok/s** (3072 tok / 264.2 s, 8/8 clean, 2.28× scaling). Full ladder: **298 → 217 (cap 100) → 209 (cap 95) → 196 ms (cap 90) = 1.52× total**, single-stream 3.4 → 5.09 tok/s. |
+| **Duration** | launch ~03:55 → READY ~04:20 (~25 min, NVMe + warm cache); probes ~6 min |
+| **Changed vs. last attempt** | ONE lever vs R-097: `CPU_OFFLOAD_GB` 95→90 (arena 6 GiB kept). |
+
+**Read:** placement followed the 1:1 cap rule exactly — "Model loading took **51.34 GiB**" (45.65 → 51.34 = +5.69 for cap −5), GPU **63,396 MiB/card → margin ~9.8 GiB**, the documented comfort floor. The marginal rate **held at 2.29 ms/GiB** at the edge of the ladder (vs 1.96 / 2.21 / 1.75 earlier) — no taper measured, so the exchange law (P-N) looks linear down to the margin floor. Host side improved throughout: Shmem 604 GiB, MemAvailable **335 GiB**.
+
+**Why settle here:** cap 85 would need ~69 GiB/card (margin ~3 GiB) — infeasible; the ladder's last step is the floor. **Watch rule (documented in the launcher):** overnight VRAM creep measured +2.1 GiB/18 h at cap-100 (R-096→R-097 morning); if margin <5 GiB or load-time behavior degrades, back off to 92, then 95. Failure mode at this depth would be a clean load/capture OOM — none observed.
+
+**Lesson:** the residency exchange is the dominant decode lever for host-streamed MoE and it is *linear* down to a ~10 GiB/card margin — but it trades away exactly the headroom that protects against creep and spikes, so the last step should always come with a written watch rule, not just a measurement.
+
+**Next:** defaults promoted (cap 90 auto @ TP2, 6 GiB arena). Remaining session items: doc pass (recipe/catalog/KNOWLEDGE/SYSTEM-SPEC), Strata/Basalt survey note (user question, 2026-12-16), user decisions (NVMe dev-copy retention, old duplicate dir, commit).
+
+### R-097 · 2026-12-16 03:30 local — deepseek-ai/DeepSeek-V4.1-Flash-1214 · stage `tune` — residency ladder step A (cap 95 + arena 6 GiB): 4.79 tok/s, margin IMPROVED
+
+| | |
+|---|---|
+| **Outcome** | **WIN — ITL 209 ms → 4.79 tok/s** (predicted 207/4.83 — within 1 %). The coupled change (arena 12→6 GiB **plus** cap 100→95) is one logical variable: arena shrink alone is inert (R-092), it exists to buy the cap room. |
+| **Duration** | launch ~03:30 → READY ~03:55 (~25 min); probe ~2 min |
+| **Changed vs. last attempt** | `KV_CACHE_MEMORY_BYTES` 12 GiB→6 GiB + `CPU_OFFLOAD_GB` 100→95. |
+
+**Read:** offload line **96.05** (cap binding, natural-size rule intact), GPU slice **45.65 GiB/rank** (+4.62), KV arena **777,527 tok = 11.86× @ 65k** — still covers the 8×65k worst case (524k). GPU usage *fell* to 56.0 GiB/card → margin **15.6 GiB**, better than the 12.1 it had after overnight creep at cap-100. Marginal rate 1.75 ms/GiB this step. Host: MemAvailable 335 GiB, Shmem 642→604 GiB territory.
+
+**Lesson:** shrinking an over-provisioned KV arena is the *funding mechanism* for deeper weight residency — the two knobs are coupled even though neither moves placement alone. Size the arena to worst-case concurrency (seqs × ctx), not to the pool capacity.
+
+### R-096 · 2026-12-15 09:00 local — deepseek-ai/DeepSeek-V4.1-Flash-1214 · stage `tune` — FINAL verification: recommended config confirmed, defaults promoted, server left running
+
+| | |
+|---|---|
+| **Outcome** | **PASSED — all three probes on the combined recommended config** (cap-100 + seqs=8 + 12 GiB arena + graphs + parsers + NVMe model path): single-stream **217 ms / 4.60 tok/s** (reproduces R-095's 4.62 exactly); **8-way aggregate 10.6 tok/s** (3072 tok / 288.5 s, 8/8 clean, 2.31× scaling — +36 % over R-090's 7.8 at cap-200, consistent with the single-stream gain); tool-call smoke ✓ (`tool_calls` + reasoning split). **Launcher defaults promoted; server left running on :8094.** |
+| **Duration** | launch ~09:00 → READY ~09:25 (~25 min, NVMe + warm cache); probes ~10 min |
+| **Changed vs. last attempt** | None — this is the R-095 config + `MAX_NUM_SEQS=8`, run once as the combined-config receipt (single-stream neutrality of seqs was established in R-090). |
+
+**Config (now the launcher defaults)**
+```
+--cpu-offload-gb 100 --kv-cache-memory-bytes 12884901888 --max-num-seqs 8 --max-model-len 65536
+--gpu-memory-utilization 0.92 (graphs ON; no --enforce-eager) --enable-auto-tool-choice
+--tool-call-parser deepseek_v41 --reasoning-parser deepseek_v41 --disable-custom-all-reduce
+NCCL_P2P_DISABLE=0 (iommu=pt preflight) · MODEL=/trunk canonical (NVMe dev-copy via MODEL= override)
+```
+
+**Read:** the optimization arc closed: 3.4 → **4.60 tok/s** single-stream (1.37×) and 7.8 → **10.6 tok/s** aggregate (1.36×), with the launch cycle cut 66 → ~20 min by the NVMe dev-copy. Six lever families measured and permanently documented (graphs neutral/stall-bound; seqs sub-linear 2.3×; dspark rejected; arena placement-neutral; offload-cap the exchange-rate winner; custom-AR/arch untouched per R-053).
+
+**Lesson:** the cap→residency→ITL exchange (~2 ms per GiB per rank) is only findable as a *sequence*: shrink the arena first (room), then push the cap under the offloader's natural size (binding), then walk down while watching margin. Each step was one variable; each read the load-time placement lines before measuring tokens.
+
+**Next:** doc pass (recipe §0/§4/§5/§6, catalog, KNOWLEDGE family + §4 pattern, SYSTEM-SPEC banner, AGENTS.md dev-copy SOP step — user-conditional, condition met). Then user decisions: NVMe dev-copy retention, old duplicate `-Flash` dir (~490 GB, /trunk 94 % full), and whether to keep the server up as-is.
+
+### R-095 · 2026-12-15 08:28 local — deepseek-ai/DeepSeek-V4.1-Flash-1214 · stage `tune` — offload cap 100: **4.62 tok/s, 1.37× total — settle point**
+
+| | |
+|---|---|
+| **Outcome** | **WIN — ITL 217 ms/tok → 4.62 tok/s single-stream** (probe wall 112.7 s vs 154.1 s at baseline, identical request). Ladder: 298 (eager) → 296 (cap 160, neutral) → 260 (cap 120) → **217 (cap 100) = 1.37× total**. |
+| **Duration** | launch 07:58:22 → READY ~08:52 (~54 min incl. the measurement cycle; load itself 433 s) |
+| **Changed vs. last attempt** | ONE lever vs R-094: `CPU_OFFLOAD_GB` 120→100 (12 GiB arena kept). |
+
+**Read:** placement tracked the cap exactly again — "Total CPU offloaded parameters: **100.69**", "Model loading took **41.03 GiB**" (3.16 → 21.59 → 41.03 across caps 200/120/100), GPU **58.8 GiB/card** (margin 14.6 of 73.4), Shmem **642 GiB** (785 → 715 → 642), MemAvailable **293 GiB** (150 → 219 → 293). The offload-cap → VRAM-residency → ITL chain is now a measured, monotone lever: **~2 ms of ITL per GiB moved per rank** (1.96 for 160→120, 2.2 for 120→100 — near-linear, slight diminishing).
+
+**Why settle at 100 and not push:** cap 95 would add ~5.7 GiB/rank (~12 ms, +5%) but leaves only ~9 GiB/card margin — thin for capture spikes and fragmentation; cap 90 (~70 GiB/card used) is infeasible. A measured 1.37× with 14.6 GiB of headroom beats a speculative 1.44× with 9. **Open lever (documented, not taken):** arena 12→6 GiB frees 6 more GiB/card, which converts to speed only via a further cap cut (R-092: arena size doesn't move placement) — a future increment if +5–8% is wanted.
+
+**Lesson:** on UVA-offloaded MoE, `--cpu-offload-gb` below the offloader's natural size is a **direct VRAM↔host-stream exchange rate** (~2 ms/token per GiB moved per rank here) — the single most effective decode lever found for this model, and it only becomes visible once the KV arena is shrunk to make room (R-092) and the cap is pushed under `min(cap, offloadable)` (R-093). Read the "Total CPU offloaded parameters" line to know where you are on the exchange.
+
+**Next:** final verification run — the full recommended config in one launch: cap-100 + `MAX_NUM_SEQS=8` + 12 GiB arena + graphs + parsers + NVMe model path (launched ~09:00, watcher armed). Probes: single-stream (expect ~217 ms) + 8-way aggregate (R-090 measured 7.8 tok/s at cap-200; lower per-step host traffic should lift it) + a tool-call smoke for the receipt. Then launcher-default promotion + full doc pass.
+
+### R-094 · 2026-12-15 07:58 local — deepseek-ai/DeepSeek-V4.1-Flash-1214 · stage `tune` — offload cap 120: **first placement win (1.14×)**
+
+| | |
+|---|---|
+| **Outcome** | **WIN — placement responded.** "Model loading took **21.59 GiB**" (was 3.16 — +18.4 GiB/rank GPU-resident); offload line pinned the cap exactly (**120.22**); GPU 38.8 GiB/card; Shmem 785→715; MemAvail 150→219. **ITL 260 ms → 3.84 tok/s** (from 296–298) — the moved weights are on the per-token hot path. |
+| **Duration** | launch 07:22 → READY ~07:47 (~25 min; weights 176 s — warm JIT cache) |
+| **Changed vs. last attempt** | ONE lever vs R-093: `CPU_OFFLOAD_GB` 160→**120** — the first cap *below* the offloader's natural 138.74, which is the condition R-093's null result implied. |
+
+**Read:** the cap semantics are now fully mapped: offloader takes `min(cap, offloadable≈138.74/worker)`; caps ≥139 are inert (R-093), caps <139 force the difference GPU-resident at load time (R-094/R-095). The 12 GiB arena (R-092) is the precondition — it's what leaves room for the forced residency.
+
+**Lesson:** when a placement knob reads "neutral," check whether the knob was ever *binding* — the offloader's actual size ("Total CPU offloaded parameters") is the number the cap must undercut to do anything.
+
+### R-093 · 2026-12-15 07:22 local — deepseek-ai/DeepSeek-V4.1-Flash-1214 · stage `tune` — offload cap 200→160: **neutral — and the offloader's true size finally visible (138.74 GiB/worker)**
+
+| | |
+|---|---|
+| **Outcome** | **NEUTRAL.** ITL **296 ms = baseline** (3.4 tok/s). Every readback identical to R-092: "Model loading took **3.16 GiB**", GPU **19.2 GiB/card**, Shmem **785 GiB**. The cap reduction moved no weights. |
+| **Duration** | launch 07:22 → READY ~07:47 (~25 min; weights 176 s — warm JIT cache keeps launch times falling: 66 → 27 → 17 → 25 min) |
+| **Changed vs. last attempt** | ONE lever vs R-092: `CPU_OFFLOAD_GB` 200→160 (explicit; 12 GiB arena kept). |
+
+**Read — the discovery that explains the null:** the logs finally show the UVA offloader's real size — **"Total CPU offloaded parameters: 138.74"** (GiB/worker, logged once the big modules materialize; earlier lines are 0.38/0.45 for small ones). The arithmetic closes: 2 × 138.74 (UVA) + 188.8 (Engram) + 6.3 (GPU slice) ≈ **473 GiB ≈ the 475.2 GiB checkpoint**. So the offloader already offloads *everything offloadable*, and **the cap was never binding — at 200 or at 160**. (Residual bookkeeping, honestly flagged: 785 − 466 ≈ **319 GiB of Shmem remains unattributed** — candidate: loader staging pins that survive load, matching R-045's "~243 GiB pinned unattributed" precedent; the alternative reading — pool ≈ 298 GiB/worker with the 138.74 line counting something narrower — is not distinguishable from outside. Either reading agrees on the operative fact: **cap 200→160 changed nothing measurable**.)
+
+**Consequence:** the cap only binds **below ~139**. Attempt #6 sets `CPU_OFFLOAD_GB=120` — the first value under the real offload size — which should force ~19 GiB/worker of weights GPU-resident (54 GiB/card idle since R-092 makes room). Readbacks that decide it: "Model loading took X GiB" (> 3.16 = placement responded), `nvidia-smi` (> 19.2), Shmem (< 785), then ITL vs 296. If 120 moves nothing, the cap is not a placement knob at any value and the fetch-bound verdict is final.
+
+**Lesson:** `--cpu-offload-gb` is a **ceiling, not a target** — the offloader takes min(cap, offloadable), and offloadable was already under both caps tested. Read the "Total CPU offloaded parameters" line before doing pool arithmetic; the R-044-era "400 GB pool" was always a cap, never a footprint.
+
+### R-092 · 2026-12-15 06:59 local — deepseek-ai/DeepSeek-V4.1-Flash-1214 · stage `tune` — KV-arena shrink (`--kv-cache-memory-bytes`): placement-neutral; unlocks the offload-cap experiment
+
+| | |
+|---|---|
+| **Outcome** | **The knob works, the hypothesis doesn't.** Arena exactly as specified — "reserved 12.0 GiB memory for KV Cache as specified by kv_cache_memory_bytes" → **1,555,068 tokens = 23.73× concurrency @ 65k** (ample for seqs≤8; the 7.4M-token arena was 112× over-provisioned as predicted). But **"Model loading took 3.16 GiB" is unchanged** — the freed VRAM does NOT return to weight residency. ITL **297 ms = baseline** (3.4 tok/s), as expected with identical placement. |
+| **Duration** | launch 06:59:14 → READY ~07:16 (NVMe, ~17 min — weights 211 s; the JIT cache mount is now paying off: no TileLang recompile storm) |
+| **Changed vs. last attempt** | ONE lever vs the R-089 baseline: explicit 12 GiB KV arena (spec decode off — R-091 rejected). |
+
+**Read:** weight placement is fixed by the `--cpu-offload-gb` cap **at load time**; KV sizing happens after and cannot move weights. The visible consequence: GPU usage dropped 65.3 → **19.2 GiB/card** — **~54 GiB/card of VRAM now sits idle**. That idle headroom is the precondition for attempt #5: lower the offload cap (200→160/worker) so the load-time placement has somewhere to put ~40 GiB/worker of weights that currently stream over UVA/PCIe every token. If "Model loading took X GiB" rises above 3.16 and ITL drops, the stall has a tunable price; if X stays 3.16, the cap is not the placement knob and the fetch-bound verdict stands.
+
+**Lesson:** `--kv-cache-memory-bytes` (nightly) is a *capacity* knob, not a *placement* knob — on offloaded-MoE stacks, VRAM freed from KV does not flow back to weights automatically. When a model is host-stream-bound, look for the load-time placement control (offload cap) and free VRAM for it *first*.
+
+**Next:** attempt #5 — `CPU_OFFLOAD_GB=160` + 12 GiB arena (launched 07:2x, watcher armed). Readbacks: "Model loading took X GiB" (placement moved?), `nvidia-smi` usage (up from 19.2?), Shmem (down ~80 GiB from 785?), then ITL vs 297 ms. Failure mode is clean: VRAM overflow at load → container exit, record, stop.
+
+### R-091 · 2026-12-15 06:16 local — deepseek-ai/DeepSeek-V4.1-Flash-1214 · stage `tune` — dspark spec decode: **REJECTED (0.51×) — structurally unwinnable on a stall-bound stack**; two free wins found
+
+| | |
+|---|---|
+| **Outcome** | **REJECTED as a default.** `SPEC_METHOD=dspark SPEC_TOKENS=3` (in-checkpoint `mtp.*` draft — "DSpark draft model loaded: 99 params", `DSparkDeepseekV4ForCausalLM`): single-stream **581 ms/tok (1.7 tok/s) vs the 295–298 ms baseline = 0.51×**. The mechanism engaged correctly (263 draft rounds, 3.0 drafts/round = n_predict ✓, lossless by construction) but the economics fail: **~1.13 s per round ≈ 3.8× a normal step**, for 1.94 accepted tok/round at 31 % acceptance. |
+| **Duration** | launch 06:16:09 → READY ~06:45 (NVMe, ~29 min); measurement + probes ~06:45–06:58 |
+| **Changed vs. last attempt** | ONE lever vs the R-089 baseline: spec on (seqs back to 1). |
+
+**Read — why it can't win here (the structural argument):**
+- Acceptance is workload-dependent: **31 % on the temp-1.0 creative probe vs 81 % / 3.43 tok-per-round on a greedy deterministic probe** (measured live, no reload). Even at perfect greedy acceptance, effective speed = acceptance ÷ round-cost: 3.43 tok / 1.13 s ≈ 3.0 tok/s ≈ baseline. Break-even needs round cost < ~1.0 s at 2 tok/round; we measured 1.13 s.
+- Round cost is high **because of R-089/R-090's cost model**: every draft pass and the batched verification re-pay the host-weight streaming cost (UVA/PCIe expert fetch), and batch-3 verification grows the per-layer expert union (≤18 distinct routed experts vs 6). Spec decode wins where a step is cheap relative to the tokens it yields — on a stall-bound, host-resident-weight MoE, steps are expensive and batches grow, so the arithmetic inverts.
+- Calibration from the field (unsloth DeepSeek-V4.1-Flash guide, 2026-12-14): **DSpark ≈ 1.3–1.5× on 1017, with a separately trained drafter (+8 GB) on a llama.cpp stack** — a different runtime and a stronger draft than the in-checkpoint one. Their number is consistent with a stack where steps are cheaper; it does not transfer to vLLM+UVA here.
+- One limitation logged: the draft "does not support external multimodal embeddings" — image input + spec decode is off the table regardless.
+
+**Free wins found en route (no reload needed, verified live):**
+1. **Parallel tool calling works** — a two-tool/two-city prompt returned **4 well-formed `tool_calls` in one response** (the 1214 headline feature) through the `deepseek_v41` parser. OpenWebUI agent flows get multi-action rounds.
+2. **`reasoning_effort` (1–100) and `enable_thinking` are supported by the shipped `chat_template.jinja`** (13/4 mentions) → passable as `chat_template_kwargs` via the API. On a 3.4 tok/s thinking model this is the cheapest UX lever available: lower effort = shorter thinking = fewer tokens = faster answers. Default per card: 75 ("high"); DeepSeek sampling: temp 1.0, top_p 1.0, no top-k/min-p.
+
+**Lesson:** on host-streaming (UVA/offloaded) MoE, speculative decoding's draft+verify passes multiply the *expensive* part (weight fetches) while batching grows the expert union — measure the round-cost/acceptance arithmetic **before** enabling it; the lossless-by-construction argument says nothing about wall-clock when steps are stall-bound.
+
+**Process note:** the R-089-era `--wait` watcher exited 2 with a bash syntax error at the end — the launcher file was edited **while the background watcher was executing it** (bash reads scripts incrementally; the edit corrupted its read stream). Harmless here (READY had printed; container unaffected), but the rule is: **never edit a launcher while one of its background verbs is running.**
+
+**Next:** attempt #4 — `--kv-cache-memory-bytes 12 GiB` arena shrink (launched 06:59:14, watcher armed): does freed VRAM return to weight residency (read back "Model loading took X GiB" vs the 3.16 GiB/rank baseline) and does ITL move? Then the session's final doc pass + recommended-config decision.
+
+### R-090 · 2026-12-15 05:34 local — deepseek-ai/DeepSeek-V4.1-Flash-1214 · stage `tune` — concurrency `MAX_NUM_SEQS=8`: **2.3× aggregate, sub-linear by design**
+
+| | |
+|---|---|
+| **Outcome** | **MEASURED.** Single-stream: **297 ms ITL / 3.4 tok/s — unchanged** (admission cap, not per-request cost; wall 154.8 s for the 512-tok probe). 8-way concurrent (8×384 tok): **3072 tokens in 391.8 s = 7.8 tok/s aggregate (2.3× single-stream**; linear-ideal 27.2). 8/8 streams completed, 0 errors. |
+| **Duration** | launch 05:34:50 → READY ~06:05 (~30 min; NVMe weights 238 s; capture for 8 batch shapes) |
+| **Changed vs. last attempt** | ONE lever: `MAX_NUM_SEQS` 1→8. Graphs (R-089) + NVMe path kept — R-089 proved graphs perf-neutral, they stay as baseline infra. |
+
+**Config**
+```
+R-089 config + --max-num-seqs 8   (KV arena 7,339,255 tok = 111.99× @ 65k — admission, not memory, was the cap)
+```
+
+**Read:** per-request latency is untouched (297 ms) but per-**step** time grew 297 → ~1000 ms at full 8-batch (per-stream ~1.0 tok/s under load). The growth tracks expert-fetch volume: 8 tokens touch the union of up to 8×6 = 48 distinct routed experts per layer vs 6 single-stream — so the UVA/PCIe stream scales with batch, sub-linearly in tokens but nearly linearly in bytes. Decode here is **partly data-bound**, not purely fixed-overhead-bound — which is why batching yields 2.3× and not 8×, and why graphs yielded 1.0× (R-089). The two null/modest results together map the cost model: step ≈ (fetch bytes) × (PCIe latency-bandwidth for scattered reads) + small fixed part.
+
+**Lesson:** on UVA-offloaded MoE, batch scaling is capped by how expert-fetch *bytes* grow with batch — the union-of-experts effect. Measure the knee (1/2/4/8) rather than assuming amortization; speculative decoding is the lever that adds accepted tokens to an already-paid step without multiplying fetched bytes proportionally.
+
+**Next:** attempt #3 — `SPEC_METHOD=dspark SPEC_TOKENS=3` (seqs back to 1: one variable vs the R-089 baseline; the repo-verified method for `deepseek_v41`, draft in-checkpoint under `mtp.*`). Measure single-stream + acceptance from `spec_decode_*` metrics. If dspark lands, a combined dspark+seqs run follows; then the `--kv-cache-memory-bytes` arena-shrink rebalance (attempt #4) against the R-089 baseline.
+
+**Note:** artifacts `/tmp/opencode/conc-{1..8}.json` (8/8 valid); memsample steady through the run; 0 CE.
+
+### R-089 · 2026-12-15 04:55 local — deepseek-ai/DeepSeek-V4.1-Flash-1214 · stage `tune` — CUDA graphs: **NULL RESULT — decode is memory-stall-bound, not launch-bound**
+
+| | |
+|---|---|
+| **Outcome** | **Graphs work, speed doesn't move.** `ENFORCE_EAGER=0` → capture completed (PIECEWISE 2/2, FULL 1/1, decoder-replay graphs; "CUDA Graph is empty" warnings = encoder passes, benign) — but the 512-tok probe measured **ITL 295 ms/tok (3.4 tok/s) vs the 298 ms eager baseline: 1.0×**. TTFT 2.74 s ≈ 2.66 s baseline. The null result is the finding. |
+| **Duration** | launch 04:55:42 → READY ~05:23 (**~27 min** vs 66 min on HDD — NVMe weights loaded in **234 s vs 2596 s, 11×**) |
+| **Image** | `vllm/vllm-openai:nightly` (unchanged) — model from `/home/praneet/models-cache/DeepSeek-V4.1-Flash-1214` (verified copy, R-088) |
+| **Host** | steady: Shmem 785 GiB / MemAvailable 152 GiB; 0 CE; GPUs 65.3 GiB/card; JIT cache mount working (`modelinfos`+`torchinductor` persisted from the killed run; TileLang recompile ~30 s) |
+| **Changed vs. last attempt** | ONE lever: graphs on (R-087 baseline otherwise identical). NVMe path + cache mount are speed/infra only — no steady-state effect. |
+
+**Config**
+```
+R-087 config − --enforce-eager (VLLM_USE_BREAKABLE_CUDAGRAPH auto=1) + MODEL=<NVMe copy>
+```
+
+**Read — the decisive observation:** during active decode both GPUs read **100 % utilization at 91–95 W** (idle ~15 W, cap 300 W) — the AGENTS.md E2 spin signature: SMs occupied but **not computing**. With launch overhead eliminated by graphs and ITL unchanged, the ~295 ms/step is **memory stalls**: ~99 % of weights are host-resident (GPU slice 3.16 GiB/rank; the 57.4 GiB KV arena crowds VRAM) and every token streams its experts/engram over UVA/PCIe. **This corrects R-086's "launch-latency-bound" conclusion** — the stall was already dominant in eager (298 ≈ 295 ms means launches were a small slice of the step). Consequences for the queue: seqs=8 amortizes the stall across tokens (attempt #2, running); dspark amortizes it across accepted draft tokens (attempt #3); and the expert's `--kv-cache-memory` idea — which I rejected for "KV isn't the constraint" — is **right for the wrong reason I missed**: the knob exists (`--kv-cache-memory-bytes`, arg_utils:1407) and a smaller arena could hand ~40+ GiB/card back to weight residency (attempt #4, pending existence-test that placement actually uses it).
+
+**Lesson:** on host-resident-weight models, check decode GPU util-vs-power FIRST (E2): 100 % util at ~⅓ idle power = stall-bound, and no amount of launch-overhead removal (graphs, compile, AR tuning) will move it — batching and speculative decoding (which amortize the *step*, not the *stream*) and VRAM/weight-residency rebalancing are the only levers that can.
+
+**Next:** attempt #2 `MAX_NUM_SEQS=8` (launched 05:4x, watcher armed) → measure single-stream ITL (expect ~unchanged) + 8-way concurrent aggregate → attempt #3 `SPEC_METHOD=dspark` → attempt #4 `--kv-cache-memory-bytes` rebalance.
+
+**Note:** expert-suggestion triage adopted/adjusted (R-088 Note): graphs-first ordering retained but reclassified by measurement; seqs/dspark confirmed as the real levers; `util→1.0` still rejected (graph/capture headroom); custom-AR still off (R-053 arch-blocked).
+
+### R-088 · 2026-12-15 03:29 local — deepseek-ai/DeepSeek-V4.1-Flash-1214 · infra — launch incident (`docker rm -f` delayed SIGKILL) + NVMe dev-copy for optimization sessions
+
+| | |
+|---|---|
+| **Outcome** | **No model failure — an infra incident during the optimization session.** Attempt #1 (CUDA graphs, `ENFORCE_EAGER=0`, launched 03:29:52 on HDD) reached 46/48 shards, then exited 137: the operator's `--stop` at 03:41 issued `docker rm -f`, which **returned an immediate error** ("no … running") but whose **SIGKILL landed ~20 minutes later**, mid-load. Host healthy throughout: 0 CE, Shmem→0, GPUs freed, no kernel OOM. The graphs experiment is re-queued from the NVMe dev-copy (below). |
+| **Changed vs. last attempt** | Infra only: (1) launcher removal path hardened — verify removal, `die` loudly on failure, fallback `kill → wait ≤25 min → rm`; (2) weights copied HDD→NVMe for dev-attempt reloads; (3) JIT/compile cache mounted persistently (`/buffer/vllm-cache/deepseek-v41-flash` → `/root/.cache/vllm`, `TORCHINDUCTOR_CACHE_DIR`). No serving-config change. |
+
+**Read — two incidents, one mechanism.** At 02:58 the same `docker rm -f` on the *running* R-087
+container errored silently; the new `docker run` hit a name-conflict into `SERVE_LOG` (evidence:
+`/var/tmp/serve-deepseek-v41-flash.log.r088a-conflict`) while the old container kept serving — and
+`--wait` would have reported **READY against the wrong config** (false positive; caught only by
+Cmd/CreatedAt inspection). That container then took a SIGKILL at 03:24:02 of initially unattributable
+origin. At 03:41 the same pattern repeated *on purpose*: `--stop`'s `rm -f` errored fast, the
+container looked alive a minute later ("Up 42 minutes", 46/48 loading), and the delayed kill
+completed it. **Mechanism (inferred, consistent across both):** `rm -f` on a container holding
+~786 GiB pinned host memory — the CLI errors immediately while the daemon's SIGKILL sits in a
+D-state unpin for 20–25 min before the process dies. The 03:24 kill was almost certainly the 02:58
+`rm -f` landing late.
+
+**Lesson:** (1) `docker rm -f`'s exit status is untrustworthy in BOTH directions on this workload —
+never assume "failed = still alive"; use kill → patient wait → rm, and treat a fast error as a
+*pending* kill. (2) Post-launch verification must check container **identity** (CreatedAt, Cmd), not
+just port liveness — a surviving old container makes `--wait` a false positive. Both are now
+enforced in `start_serve`. (3) For multi-attempt tuning of huge offloaded models, the 43–66 min HDD
+reload dominates the session: **dev-copy weights to local NVMe** (`MODEL=` override), keep the
+canonical recipe on `/trunk`, verify the copy (byte counts + sampled shard md5), delete after user
+confirmation. Candidate for the SOP (AGENTS.md §6/§B) once proven this session.
+
+**Next:** verify the copy → relaunch attempt #1 (graphs) with `MODEL=/home/praneet/models-cache/DeepSeek-V4.1-Flash-1214` → measure vs the 298 ms ITL baseline → attempt #2 (`MAX_NUM_SEQS=8`) → attempt #3 (`SPEC_METHOD=dspark`, the repo-verified method for this family — NOT `deepseek_mtp`, which vLLM rejects for `deepseek_v41`).
+
+**Note:** rsync running ~04:07→~04:45 (510 GB at the HDD's ~250 MiB/s ceiling). Expert-suggestion triage (2026-12-15 session): adopted graphs-first ordering, seqs=8, dspark, cache persistence; rejected `gpu_memory_utilization→1.0`/`--kv-cache-memory` (contradicts graph headroom; KV is 112× over-provisioned) and dropping `--disable-custom-all-reduce` (R-053: sm_120 arch-blocked even with `iommu=pt`).
+
+### R-087 · 2026-12-15 02:43 local — deepseek-ai/DeepSeek-V4.1-Flash-1214 · stage `tune` — parsers on (tool-call + reasoning) — ✅ PASSED
+
+| | |
+|---|---|
+| **Outcome** | **PASSED.** User-reported OpenWebUI failure — `"auto" tool choice requires --enable-auto-tool-choice and --tool-call-parser to be set` — fixed. Tool calling and reasoning separation both verified live. Recipe blocker #7 closed. |
+| **Duration** | restart ~01:10 → rebind ~66 min later (full weight reload — parser flags are engine-startup args, not runtime-toggleable); verification at 02:43 |
+| **Image** | `vllm/vllm-openai:nightly` (unchanged since R-086) |
+| **Host** | steady after reload: Shmem 786 GiB plateau / MemAvailable 154 GiB; 0 CE; GPUs 65.4 GiB/card; capture + EDAC watch ran throughout |
+| **Changed vs. last attempt** | ONE thing: added `--enable-auto-tool-choice --tool-call-parser deepseek_v41 --reasoning-parser deepseek_v41` (verified in container Cmd + startup.py non-default-args log). Everything else identical to R-086. |
+
+**Config**
+```
+R-086 config + --enable-auto-tool-choice --tool-call-parser deepseek_v41 --reasoning-parser deepseek_v41
+(wired as launcher env knobs TOOL_CALL_PARSER / REASONING_PARSER, defaults deepseek_v41, "" disables)
+```
+
+**Signature** (verification, P6-warmup discarded first)
+```
+tool test:  finish_reason=tool_calls | tool_calls=[get_weather {"location": "San Francisco"}] | reasoning="The user wants weather in San Francisco. Call the tool." | content=""
+plain chat: content='391' | reasoning='We need answer just number. 17*23 = 391.' | finish=stop
+warmup:     http 200 in 4.2s
+```
+
+**Read:** the engine accepted both parsers (startup log: `enable_auto_tool_choice: True, tool_call_parser: 'deepseek_v41'`). The tool path OpenWebUI uses now returns well-formed `tool_calls`; the reasoning parser splits the card's thinking preamble into `reasoning` instead of leaking it into `content` — a display fix for every chat UI, not just OpenWebUI. Parser names came from the nightly's lazy registries (`vllm/tool_parsers/__init__.py` + `vllm/reasoning/__init__.py`, both key `deepseek_v41`) — the recipe's blocker-#7 grep, finally run, on the image that actually serves.
+
+**Lesson:** if a chat UI is part of the target workload, parsers belong in the **Stage-2 launch**, not a later stage — they're startup-only args, so discovering the need later costs a full 66-min reload on an offloaded model. Cheap intake question: "will anything drive tool calls or expect a reasoning field?"
+
+**Next:** Stage 3 lever 1 — `ENFORCE_EAGER=0` (CUDA graphs), one variable, measure after; then DSpark (`SPEC_METHOD=dspark`), concurrency, ctx/offload trims per recipe §4.
+
+**Note:** docs updated same session: launcher (env knobs + header + usage), recipe §5 table + blocker #7 RESOLVED, KNOWLEDGE §3 family entry (parser names + measured floor + PROVEN status), catalog rows (FP8 ✅ PROVEN; NVFP4 reopen-candidate + R-085 correction). Server left running on :8094.
+
+### R-086 · 2026-12-14 23:41 local — deepseek-ai/DeepSeek-V4.1-Flash-1214 · stage `serve` (nightly) — ✅ **STAGE 2 PASSED — PROVEN (conservative baseline), :8094**
+
+| | |
+|---|---|
+| **Outcome** | **PASSED.** Server bound `:8094` and answered coherently. The 751 GiB-era closure (R-044) is fully retired: construction survives on 1003 GiB, and the CUDA-13 gate (R-085) is cleared by `nightly`. First end-to-end serve of the DeepSeek-V4.1 family on this box. |
+| **Duration** | 66 min launch→bind (23:41:57 → ~00:48). Weights: **2596 s (43.3 min)** load, model_runner 2978 s; then DeepGEMM/TileLang JIT + KV init + bind ~14 min |
+| **Image** | `vllm/vllm-openai:nightly` = 0.34.1rc1.dev353+g94e09ea83, **nvcc 13.2**, torch 2.14.0+cu130 — ONE variable changed since R-085 |
+| **Host** | driver 595.112.07 matched; RAM 1003 GB total; steady-state **Shmem 786 GiB plateau / MemAvailable 112 GiB**; NUMA all populated; 0 CE/UE this window; power caps 300 W (250 needs root — warn-and-continue); drop_caches skipped (needs root); ARC buffer spent from R-085 (38 GiB) yet plateau identical |
+| **GPUs** | 65,284 MiB/card (model slice 3.16 GiB + KV 57.36 GiB + overhead) @ util 0.92; P2P/CUMEM live |
+| **Capture** | armed and writing throughout (klog fresh at every check); EDAC watch ran |
+| **Changed vs. last attempt** | `IMAGE` only: tcfix (cu129) → nightly (cu13.2). Flags, offload, gates all identical to R-085. |
+
+**Config**
+```
+serve /model --tensor-parallel-size 2 --pipeline-parallel-size 1 --served-model-name deepseek-ai/DeepSeek-V4.1-Flash-1214 --max-model-len 65536 --max-num-seqs 1 --gpu-memory-utilization 0.92 --disable-custom-all-reduce --max-parallel-loading-workers 1 --host 0.0.0.0 --cpu-offload-gb 200 --enforce-eager   (NCCL_P2P_DISABLE=0, NCCL_DEBUG=INFO, memsample armed)
+```
+
+**Signature** (key readbacks, P4)
+```
+Loading weights took 2596.28 seconds | Model loading took 3.16 GiB memory and 2977.89 seconds
+DeepGEMM PDL enabled / E8M0 enabled on current platform   ← the R-085 #error gate, cleared
+TileLang compiles mhc_pre_big_fuse_with_norm_tilelang / mhc_post_tilelang (12-16 s each)
+Using DeepSeek's fp8_ds_mla KV cache format | BLHNC KV cache layout
+GPU KV cache size: 7,399,739 tokens, Maximum concurrency for 65,536 tokens: 112.91x
+READY: deepseek-v41-flash-serve answering on :8094
+```
+
+**Measured (server counters, steady state — 512-tok request, warmup discarded per P6):**
+- **Decode: ITL 298 ms/token → 3.4 tok/s** (511 intervals; cumulative avg 297 ms — steady, not warmup)
+- **TTFT: 2.66 s** (41-tok prompt); end-to-end 3.3 tok/s
+- Coherence: `17*23 → 391` ✓; 512-tok creative request ✓ (reasoning-preamble style per the card)
+- KV arena 7.4 M tok → **112.9× concurrency headroom at 65k ctx** — KV is nowhere near the constraint
+- Encoder cache: 8192 image-tokens (multimodal path live, untested beyond init)
+
+**Read:** every stage cleared in order: NCCL P2P init → backend select (fp8_ds_mla, DSV41 sparse,
+FP8 indexer) → Engram 4×47.21 GiB/rank → ramp plateau 786 GiB → weights 43 min → DeepGEMM JIT on
+CUDA 13.2 → KV arena → bind. R-085's single blocker was the toolkit version; nothing else changed.
+The 3.4 tok/s floor is the *designed* conservative baseline (eager = no CUDA graphs = no JIT warmup,
+per the startup log; UVA-offload expert streaming on top). P-B's ~160 tok/s bandwidth ceiling is NOT
+the binding constraint — per-step launch/dispatch latency is. That is exactly what Stage-3 lever 1
+(graphs) and lever 2 (DSpark, ~2.5–3× on the Qwen sibling) attack; the recipe's 20–45 tok/s band
+stands as the post-tuning expectation [inferred], with 3.4 now the measured floor.
+
+**Lesson:** on a 400-GB-offload MoE in eager mode, decode speed is launch-latency-bound, not
+bandwidth-bound — the P-B ceiling over-predicts by ~50× here. Judge the Stage-2 gate on coherence
+and stability (it passed decisively); carry the speed number into Stage 3 as a floor, not a verdict.
+
+**Next:** Stage 3 lever 1 — `ENFORCE_EAGER=0` (CUDA graphs), one variable, measure after. Then DSpark
+(`SPEC_METHOD=dspark`, tokens 3), then context/offload levers per recipe §4.
+
+**Note:** server LEFT RUNNING on :8094 (`restart: no`; P8). memsample curve complete:
+`/var/tmp/v41fp8-memsample.log` (both attempts). No tool/reasoning parsers set (text baseline,
+recipe blocker #7 still open). No spec decode (speculative_config=None). Smoke-test artifacts:
+`/tmp/opencode/v41-measured.json`.
+
+### R-085 · 2026-12-14 22:27 local — deepseek-ai/DeepSeek-V4.1-Flash-1214 · stage `serve` (reopen attempt #1, tcfix) — ❌ FAILED at profile_run: DeepGEMM sm_120 requires CUDA ≥ 13.0 — but the reopen hypothesis is VALIDATED
+
+| | |
+|---|---|
+| **Outcome** | **FAILED at KV-memory profiling (`profile_run`)** — DeepGEMM's vendored sm_120 kernels hard-gate `#error "DeepGEMM SM120 kernels require CUDA 13.0 or newer"`; the tcfix image ships CUDA 12.9. Container exited 1; host unharmed (no OOM, no reset, 0 CE, MemAvailable ~145 GiB steady to the last second). **Everything before the first DeepGEMM JIT call worked** — including the thing R-044/R-048 said was impossible: construction in 1003 GiB. |
+| **Duration** | 65m23s (22:27:57 → 23:31 exit 1; weights load alone took 3258 s = 54.3 min) |
+| **Image** | `vllm/vllm-openai:v0.31.0-cu129-tcfix` (CUDA 12.9) |
+| **Host** | driver 595.112.07 matched; RAM 1003 GB total; NUMA 251/251/251/247 GB all populated; booted 2026-12-14 16:37 (clean poweroff 12-12); repo 7753ba1; ZFS ARC yielded **479 → 37.7 GiB** under the pinned pool |
+| **GPUs** | idle after exit (2 MiB); P2P **confirmed live** during the run (`via P2P/CUMEM` channels, `isAllCudaP2p 1`, chunksize 131072) |
+| **Capture** | armed and writing throughout (klog mtime fresh at snapshot); EDAC watch ran; **0 CE / 0 UE this window** |
+| **Changed vs. last attempt** | First real serve since R-048 (2026-10-18). All deltas are documented host state, not flags: RAM 751→1003 GiB, `iommu=pt` (P2P on; R-048 ran P2P-disabled), driver 580→595, new `-1214` path (weight-identical, R-084). The experiment: **does construction fit in 1003 GiB?** |
+
+**Config**
+```
+serve /model --tensor-parallel-size 2 --pipeline-parallel-size 1 --served-model-name deepseek-ai/DeepSeek-V4.1-Flash-1214 --max-model-len 65536 --max-num-seqs 1 --gpu-memory-utilization 0.92 --disable-custom-all-reduce --max-parallel-loading-workers 1 --host 0.0.0.0 --cpu-offload-gb 200 --enforce-eager   (NCCL_P2P_DISABLE=0, NCCL_DEBUG=INFO, memsample armed)
+```
+
+**Signature**
+```
+RuntimeError: Assertion error (deep_jit/utils/command.hpp:35): exit_code == 0: command failed with exit code 1:
+cd /root/.cache/vllm/deep_gemm/tmp/1056-... && /usr/local/cuda/bin/nvcc .../kernel.cu --cubin --gpu-architecture=sm_120f ...
+sm120_utils.cuh:30:2: error: #error "DeepGEMM SM120 kernels require CUDA 13.0 or newer"
+  (via mhc_pre → vllm/utils/deep_gemm.py:947 tf32_hc_prenorm_gemm, inside profile_run → _dummy_run → execute_model → deepseek_v41/nvidia/vl_model.py:293)
+```
+
+**Read — the run got further than any V4.1-Flash attempt in repo history, and it answers R-048's open
+question.** Stages reached, in order:
+
+1. NCCL init clean, TP2, **P2P/CUMEM channels** — the guard retirement (R-050 pattern) works for this
+   launcher too; collectives no longer host-bounce.
+2. Backend select clean on sm_120: `fp8_ds_mla` KV (this model's `qk_rope_head_dim: 64` satisfies the
+   kernel — the GLM NoPE trap does not apply), `FLASHINFER_MLA_SPARSE_DSV41` /
+   `DEEPSEEK_SPARSE_SWA` / `DEEPSEEK_V41_INDEXER` (KV block 128), `DeepGemmFP4Experts` MoE,
+   `EmulationMxfp8LinearKernel` for dense MXFP8.
+3. Engram pinned: 4 tables × 47.21 GiB/rank = 188.8 GiB total — **byte-identical to October's A6**.
+4. **The construction ramp PLATEAUED at 786 GiB Shmem** (was: "no plateau found" to the 672 GiB wall on
+   the 751 GiB host). MemAvailable steady 143–152 GiB while ARC yielded 479→37.7 GiB. **R-044/R-048's
+   closure reason is falsified on this host: 1003 GiB + reclaimable ARC absorbs the ramp.**
+5. Weights loaded complete: 48/48 shards, 3258 s. Load is **multi-pass off the single-HDD ZFS pool
+   "lake" (/trunk/ai, ata-WDC 18 TB)**: ~250 MiB/s device ceiling shared by both readers, ~1030 GiB
+   cumulative read ≈ 2.2 passes; the "100%" progress bar at 9:23 was the placement pass only, and the
+   disk kept saturating for ~45 min afterwards (user-observed `sdd` peak — that observation is what
+   surfaced the phase). `Model loading took 1.91 GiB memory and 3680 s` per rank (GPU-resident slice;
+   the rest is the pinned offload pool).
+6. Died at the **first DeepGEMM JIT invocation** — the mHC hyperconnection kernel
+   (`tf32_hc_prenorm_gemm`) during `profile_run`. nvcc 12.9 cannot build the sm_120f kernels; the
+   vendored headers `#error` out. Both workers hit it; engine torn down; clean exit 1.
+
+**Rules in:** the RAM reopen (condition a) — host absorbs construction; every backend/pin/init stage
+up to the first JIT kernel; P2P guard retirement. **Rules out:** the entire cu129 image family for this
+model on sm_120 — structural, not tunable (P-H shape: the gate is a compile-time `#error` in the
+kernel library, and the October dummy runs died *before* profile_run, which is why A2–A7 never saw it).
+**Still unmeasured:** whether nightly (CUDA 13.2) compiles and runs the sm_120f kernels, and whether its
+loader changes the 54-min multi-pass read.
+
+**Lesson:** when a backend selector names a **JIT-compiled kernel library** (DeepGEMM), check that
+library's toolkit requirement against the image's `nvcc --version` *before* burning a 1-hour load — the
+`#error` fires only at the first forward, i.e. after weights, pins, and backends are all done. Ten
+seconds (`nvcc --version` + grep the vendored headers for `#error`) retires the cu129 path on the spot.
+Corollary: a "proven" stage-0 image proves *registration*, not *kernel toolchain compatibility*.
+
+**Next:** ONE variable — `IMAGE=vllm/vllm-openai:nightly` (nvcc **13.2**, torch 2.14.0+cu130, vLLM
+0.34.1rc1.dev353+g94e09ea83; stage 0 passed in R-084; same official base that `pensive/inkling2-mini`
+serves from). Identical flags, identical gates, memsample armed. If the JIT gate passes, expect the
+same ~35–55 min HDD-bound load before the bind.
+
+**Note:** memsample curve preserved at `/var/tmp/v41fp8-memsample.log` (ramp → plateau → collapse at
+teardown: Shmem 786→0 over ~36 s after SIGKILL). No leaked shm segments (`ipcs -m` clean). GPUs freed.
+Container kept for forensics until the entry was written, then reusable for `run-log.sh` re-snapshot.
+
+### R-084 · 2026-12-14 22:23 local — deepseek-ai/DeepSeek-V4.1-Flash-1214 · stage `check` — **FP8 path REOPEN (R-044)** — ✅ PASSED (tcfix + nightly)
+
+| | |
+|---|---|
+| **Outcome** | **PASSED — stage 0 on both candidate images.** The FP8 path R-044 closed is reopened: its closure was RAM-bound (751 GiB), and the host now has 1003 GiB. Not a new model — `-1214` is a re-release of the same weights (see Read). |
+| **Duration** | n/a (CPU-only check; no container left running) |
+| **Image** | `vllm/vllm-openai:v0.31.0-cu129-tcfix` (default, proven) + `vllm/vllm-openai:nightly` = 0.34.1rc1.dev353 (probe — reopen condition "upstream fix" is now a live option) |
+| **Host** | driver 595.112.07 matched; RAM 1003 GB total, 507 GB avail **plus 479 GiB reclaimable ZFS ARC** (c_max 1002 GiB); NUMA 251/251/251/247 GB — all four nodes populated; booted 2026-12-14 16:37 after a **clean poweroff 12-12 21:21** (not a trip); 0 CE this boot; repo 7753ba1 |
+| **GPUs** | 0, 2 MiB, 300.00 W; 1, 2 MiB, 300.00 W — both idle, no peers running |
+| **Capture** | not armed (stage 0 is CPU-only; arms with `--serve`) |
+| **Changed vs. last attempt** | Last contact with this model = R-048 (2026-10-18). Host changed underneath since: RAM 751→1003 GiB (RMA DIMMs + new board), `iommu=pt` (P2P live, R-049/R-050), driver 580→595. Model side: new `-1214` repo path, verified **weight-identical** to the R-044 build. |
+
+**Config**
+```
+MODEL=/trunk/ai/huggingface/models/deepseek-ai/DeepSeek-V4.1-Flash-1214 \
+  IMAGE=vllm/vllm-openai:{v0.31.0-cu129-tcfix,nightly} \
+  bash recipe/serve-deepseek-v41-flash.sh --check
+```
+
+**Signature**
+```
+vllm version: 0.31.0 / 0.34.1rc1.dev353+g94e09ea83
+ARCH_OK: DeepseekV41ForCausalLM registered
+DSPARK_OK: DSparkV41DraftModel registered (spec method "dspark")
+MODELCONFIG_OK | arch: DeepseekV41ForCausalLM | quant: fp8 | dtype: torch.bfloat16
+```
+(both images; `Failed to import from vllm._C` lines are expected in the CPU-only check container)
+
+**Read:** Identity established before anything else: `diff` of all 48 shard byte-sizes → identical;
+`config.json` diff → empty; index `total_size` → 475.2 GiB in both repos. So `-1214` is the R-044
+FP8 build re-uploaded, and this attempt is a **reopen, not an intake**. Stage 0 then re-proved what
+October proved: arch + DSpark draft registered and `ModelConfig` parses the checkpoint on both the
+proven tcfix image and the much newer nightly. Ruled out: arch-support loss, image staleness,
+checkpoint corruption. Still open (unchanged from R-044/R-048): whether the construction-time
+pinning ramp now fits — the ramp OOM'd the 751 GiB host at ≥672 GiB with **no plateau found**; the
+structural estimate is ~667 GiB (400 GB offload cap + 188.8 GiB Engram pin + ~78 GiB overhead) and
+the headroom today is ~950+ GiB (MemAvailable 507 + ARC yielding).
+
+**Lesson:** a re-released repo can be proven weight-identical in seconds — shard byte-sizes +
+config diff + index `total_size` — without re-running intake or re-downloading. Check identity
+before treating a new suffix as a new model; it decides whether you're doing intake or a reopen.
+
+**Next:** Stage 2 conservative real serve on tcfix (the RAM variable alone; nightly is the
+fallback if the ramp OOMs again): `TP=2 CPU_OFFLOAD_GB=200 MAX_MODEL_LEN=65536 MAX_NUM_SEQS=1
+ENFORCE_EAGER=1`, memory sampler armed, no dummy (R-045/R-046 — the dummy tool itself OOMs the
+host; every structural gate was already proven in A2–A7). First serve with the P2P guard retired:
+run `NCCL_DEBUG=INFO` and read back the channel selection from the logs (P4).
+
+**Note:** launcher updated same day (`recipe/serve-deepseek-v41-flash.sh`): MODEL/SERVED_MODEL →
+`-1214`; `NCCL_P2P_DISABLE` hardcoded 1 → knob default 0 with `check_p2p_prereq()` (refuses P2P=0
+without `iommu=pt` on the cmdline — R-049/R-050 pattern from serve-qwen38-flash-next-fp8.sh);
+`arm_memsample()` (5 s MemAvailable+Shmem → `/var/tmp/v41fp8-memsample.log`, self-stopping,
+tested against an exited container); PEERS extended to current GPU-holders (all Exited at probe);
+usage text flags dummy-forbidden. Stage-0 re-run after the edits: PASS.
 
 ### R-083 · 2026-12-09 06:04 local — Qwen-Image-2.1 · edits — chained multi-element edit (user portrait → "gangsta") — ✅ PASSED
 

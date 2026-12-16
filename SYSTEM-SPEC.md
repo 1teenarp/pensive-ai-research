@@ -1,6 +1,26 @@
 # System Specifications — build "pensive"
 
-> **STATUS BANNER (updated 2026-12-03).**
+> **STATUS BANNER (updated 2026-12-15).**
+> - **2026-12-14/15 (R-084→R-096): DeepSeek-V4.1-Flash-1214 FP8 REOPENED, PROVEN, AND OPTIMIZED —
+>   serving :8094 on `vllm/vllm-openai:nightly`.** The `-1214` repo is weight-identical to the R-044
+>   build; its 751 GiB-era closure was the host wall, not structure — on 1003 GiB the construction
+>   ramp **plateaus at 786 GiB Shmem** (ARC yields 479→38 GiB). tcfix/cu129 is **structurally dead**
+>   for this model on sm_120: DeepGEMM sm_120f kernels hard-require **CUDA ≥ 13** (KNOWLEDGE §3).
+>   **Measured (optimized config — offload cap 90/wkr + 6 GiB arena + seqs 8 + graphs + parsers,
+>   the launcher defaults after the R-097/R-098 residency ladder): 5.09 tok/s single-stream
+>   (ITL 196 ms), 11.6 tok/s 8-way aggregate**, TTFT ~2.8 s; parallel tool calls +
+>   `reasoning_effort` template knob verified live. Ladder 200→90 = 1.52× (P-N exchange,
+>   ~2 ms ITL per GiB moved per rank, linear to the ~9.8 GiB/card margin floor + watch rule). Decode is
+>   **host-weight-stall-bound** (100 % util @ ~91 W — R-089 corrected the earlier "launch-bound"
+>   read); the winning lever is the offload-cap↔VRAM-residency exchange (~2 ms ITL per GiB moved,
+>   KNOWLEDGE P-N); dspark spec rejected (0.51×). Launch cycle: 66 min from HDD → **~20 min from the
+>   NVMe dev-copy** (SOP step added to AGENTS.md §6; dev copy at `/home/praneet/models-cache/`,
+>   pending user confirmation to keep/delete). Host facts re-verified this boot: driver
+>   **595.112.07** matched; **GPU0→NUMA node 3, GPU1→node 2** (GPU1 was node 0 pre-board-replacement
+>   — re-probe, don't trust old docs); `iommu=pt` live, NCCL P2P/CUMEM confirmed under load;
+>   /trunk/ai = single-HDD ZFS pool "lake" (~250 MiB/s ceiling); clean poweroff 12-12 21:21 (not a
+>   trip); 0 CE/UE. Power caps still 300 W (250 needs root); drop_caches needs root — both
+>   warn-and-continue in launchers.
 > - **2026-12-08 (R-079/R-080): GPU0 re-assigned — `minimax-h3-image-serve` (:8101) STOPPED per
 >   user, replaced by `qwen-image-21-serve` (:8102)** — Qwen-Image-2.1 (`QwenImage21Pipeline`:
 >   DiT ~7.1B + Qwen3-VL ~8.8B TE, bf16) served **whole-card resident** (32.5 GiB, NO offload) via
