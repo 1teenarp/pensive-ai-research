@@ -262,7 +262,7 @@ host; it isn't documented in this repo yet.
 | [`SYSTEM-SPEC.md`](SYSTEM-SPEC.md) | Hardware/software spec + live status banner of anything currently broken. |
 | [`recipe/MODEL-CATALOG.md`](recipe/MODEL-CATALOG.md) | Every model on disk, fit verdicts, Recipes A/B/C with measured numbers and bottleneck forensics. |
 | [`recipe/GLM-53-FLASH-RECIPE.md`](recipe/GLM-53-FLASH-RECIPE.md) · [`-NVFP4-`](recipe/GLM-53-FLASH-NVFP4-RECIPE.md) · [`-KT-`](recipe/GLM-53-FLASH-KT-RECIPE.md) | Staged per-model recipes for the GLM-5.3-Flash paths: FP8, NVFP4 (offload tier), and KTransformers CPU-experts (fastest). |
-| [`recipe/DEEPSEEK-V41-FLASH-RECIPE.md`](recipe/DEEPSEEK-V41-FLASH-RECIPE.md) | DeepSeek-V4.1-Flash — intake, the FP8 dead end (R-044), and the NVFP4 construction-OOM close-out (R-045→R-048). Both paths closed; kept as the host-memory forensics reference. |
+| [`recipe/DEEPSEEK-V41-FLASH-RECIPE.md`](recipe/DEEPSEEK-V41-FLASH-RECIPE.md) | DeepSeek-V4.1-Flash — intake, the October closures (R-044…R-048), then the **December reopen: PROVEN on nightly + optimized (R-084…R-098)** — 5.09 tok/s single, 11.6 tok/s 8-way aggregate; residency ladder (P-N), CUDA-13 gate, Strata/Basalt survey. |
 | [`kvcache.md`](kvcache.md) | KV-cache research: quantization options and the A4.0 stepped campaign for Qwen3.8-Flash-Next (seqs=2 verdict). |
 | [`README-ramoffload-research.md`](README-ramoffload-research.md) | Serving models larger than VRAM: theory, provider comparison, empirical results, bottleneck benchmark. |
 | [`README-3gpu.md`](README-3gpu.md) | What a third GPU would unlock (~220 GB VRAM) — speculative capability assessment. |
@@ -271,6 +271,7 @@ host; it isn't documented in this repo yet.
 | [`dmesg-report.md`](dmesg-report.md) | Kernel/dmesg error survey (MCE history, network link-flap). |
 | [`powertrip-capture-readme.md`](powertrip-capture-readme.md) | What the telemetry logger captures and how. |
 | [`KNOWLEDGE.md`](KNOWLEDGE.md) | **Decision-shaping facts** — this hardware, each runtime image, each model *family*, the generalized patterns, and the known non-issues. Read before designing a recipe. |
+| [`RESEARCH-llm-inference-pipeline.md`](RESEARCH-llm-inference-pipeline.md) | **Pipeline research synthesis** — stages A–K of the LLM inference pipeline: every high-level path and technique, this box's measured evidence, third-party engine study (Strata/Basalt/Unsloth/KT), cross-cutting laws, and the P12-compliant adoption roadmap. |
 | [`RUN-LOG.md`](RUN-LOG.md) | **Attempt ledger** — every stage run against every model, chronological, pass or fail, with the one variable that changed and what was learned. |
 | [`RESUME-NOTE.md`](RESUME-NOTE.md) | "Bring the server back up" quick note + standing decisions. |
 | [`PROJECT-TODOS.md`](PROJECT-TODOS.md) | Open and closed work, split serving vs. stability. |

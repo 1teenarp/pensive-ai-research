@@ -14,8 +14,10 @@
 >   **host-weight-stall-bound** (100 % util @ ~91 W — R-089 corrected the earlier "launch-bound"
 >   read); the winning lever is the offload-cap↔VRAM-residency exchange (~2 ms ITL per GiB moved,
 >   KNOWLEDGE P-N); dspark spec rejected (0.51×). Launch cycle: 66 min from HDD → **~20 min from the
->   NVMe dev-copy** (SOP step added to AGENTS.md §6; dev copy at `/home/praneet/models-cache/`,
->   pending user confirmation to keep/delete). Host facts re-verified this boot: driver
+>   NVMe dev-copy** (SOP step added to AGENTS.md §6; dev copy at `/home/praneet/models-cache/` —
+>   **kept per user directive 2026-12-16** for future recipe work; the old weight-identical
+>   `deepseek-ai/DeepSeek-V4.1-Flash` dir was **deleted** on user confirmation, /trunk/ai free
+>   1.1→1.4 T). Host facts re-verified this boot: driver
 >   **595.112.07** matched; **GPU0→NUMA node 3, GPU1→node 2** (GPU1 was node 0 pre-board-replacement
 >   — re-probe, don't trust old docs); `iommu=pt` live, NCCL P2P/CUMEM confirmed under load;
 >   /trunk/ai = single-HDD ZFS pool "lake" (~250 MiB/s ceiling); clean poweroff 12-12 21:21 (not a
