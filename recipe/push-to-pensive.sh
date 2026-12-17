@@ -146,13 +146,13 @@ facts_for(){
       NOTES="superseded: same model dir as the KT recipe — KT (5.81 tok/s) owns run.sh there; this launcher stays available in the repo"
       ALT=""; BLOCKED=""; SKIP_ALL=1 ;;
     serve-deepseek-v41-flash.sh)
-      DIR="$MODELS_ROOT/deepseek-ai/DeepSeek-V4.1-Flash"; REPO="deepseek-ai/DeepSeek-V4.1-Flash"; VARIANT=""
-      RUNTIME="vllm"; FORMAT="FP8 MoE"; ARCH="DeepseekV4ForCausalLM"; PTOT=763; PACT=16; CTX=1000000; SEQ=1
-      GPU="fixed:0,1"; GPUC=2; VRAM=72; RAM=672; OFFL=0
-      TIER="blocked"; MEASURED=""; PROVEN=""
-      RUNLOG="R-042..R-044"; RECIPE="recipe/DEEPSEEK-V41-FLASH-RECIPE.md"; PORT=8094
-      NOTES="model *construction* ramps host memory >=672 GiB with no plateau — cannot complete at TP2 in 751 GiB"
-      ALT=""; BLOCKED="construction-time host-RAM ramp (R-044); reopen only with more RAM or an upstream fix" ;;
+      DIR="$MODELS_ROOT/deepseek-ai/DeepSeek-V4.1-Flash-1214"; REPO="deepseek-ai/DeepSeek-V4.1-Flash-1214"; VARIANT=""
+      RUNTIME="vllm"; FORMAT="FP8 MoE"; ARCH="DeepseekV41ForCausalLM"; PTOT=763; PACT=16; CTX=1048576; SEQ=12
+      GPU="fixed:0,1"; GPUC=2; VRAM=65; RAM=786; OFFL=90
+      TIER="proven"; MEASURED="9.25 tok/s single (ITL 103.8 ms), 17.23 aggregate @ c=12; ctx ladder 65K->256K->512K PROVEN: prefill ~1.15 ms/tok LINEAR (512K prompt ~10 min), deep-ctx ITL = short-ctx ITL, needles perfect at 30/85% of 438K, 2x218K concurrent wait=0 (2026-12-17)"; PROVEN="2026-12-15"
+      RUNLOG="R-042..R-105"; RECIPE="recipe/DEEPSEEK-V41-FLASH-RECIPE.md"; PORT=8094
+      NOTES="NEVER --dummy (the dummy tool OOMs the host, R-045/R-046). Image: vllm/vllm-openai:nightly (0.34.1rc1.dev353) — CUDA >= 13 REQUIRED (DeepGEMM sm_120 #error on cu129, R-085). Verified config: TP2, offload cap 90/wkr + --cpu-offload-params experts (all dense GPU-resident; declaration-order default re-streams early dense per token, #54593), 6 GiB KV arena (--kv-cache-memory-bytes), seqs 12, ctx 524288, graphs, deepseek_v41 tool+reasoning parsers. Host steady: Shmem 608 GiB (construction peak 786), MemAvail ~330. The KV arena readback is ctx-DEPENDENT (sparse-KV: bounded HiSparseHot + SWA replay; only 4 indexer layers linear) — re-read 'Maximum concurrency' after every ctx change. preempt counter = 1/request (hisparse spill path), NOT KV pressure. 1M ctx untested (arena readback would decide)."
+      ALT="serve-deepseek-v41-flash-nvfp4.sh=NVFP4 sibling (different model dir, blocked/untested)"; BLOCKED="" ;;
     serve-qwen4-35b-a3b-fp8.sh)
       DIR="$MODELS_ROOT/Qwen/Qwen4-35B-A3B-FP8"; REPO="Qwen/Qwen4-35B-A3B-FP8"; VARIANT=""
       RUNTIME="vllm"; FORMAT="FP8 MoE (dedicated qwen4 image, native NVFP4 KV)"; ARCH="Qwen4MoeForConditionalGeneration"; PTOT=35; PACT=3; CTX=1048576; SEQ=1
@@ -168,7 +168,7 @@ facts_for(){
       TIER="blocked"; MEASURED=""; PROVEN=""
       RUNLOG="R-042..R-048"; RECIPE="recipe/DEEPSEEK-V41-FLASH-RECIPE.md"; PORT=8095
       NOTES="weights ARE on disk (429 GB, download completed after R-042) but cannot serve: model *construction* ramps host memory >=672 GiB with no plateau (R-045/R-046); dummy loader accumulation measured live"
-      ALT=""; BLOCKED="construction-time host-RAM ramp (R-045..R-048); reopen only with more RAM, a KT-style CPU-expert path, or an upstream fix" ;;
+      ALT=""; BLOCKED="construction-time host-RAM ramp (R-045..R-048) — measured on the 751 GiB host; the FP8 sibling is PROVEN on 1003 GiB (ramp plateaus 786 GiB, R-085/R-086) so the reopen condition is MET, but NVFP4 itself was never retried (untested); needs a CUDA >= 13 image (R-085)" ;;
     *) return 1 ;;
   esac
 }
