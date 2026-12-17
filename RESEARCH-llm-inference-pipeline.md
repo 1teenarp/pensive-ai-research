@@ -27,7 +27,7 @@ provenance*. Section 6 lists the candidates.
 |---|---|---|---|
 | A | Acquisition & storage | Where do bytes live; how fast can they be read | NVMe dev-copy: loads 66→~20 min (R-088) |
 | B | Weight loading & placement | How weights get into the memory hierarchy at start | Load-time placement is fixed by `--cpu-offload-gb` (R-092/R-093) |
-| C | Memory hierarchy & residency | Which tier holds what while serving | Offload-cap↔residency exchange: 1.52× single-stream (R-094…R-098, P-N) |
+| C | Memory hierarchy & residency | Which tier holds what while serving | **Placement composition** (`--cpu-offload-params experts`: all dense GPU-resident): 1.90× single-stream (R-101, P-O); offload-cap↔residency exchange: 1.52× (R-094…R-098, P-N) |
 | D | Compute & kernels | What executes the math, and what toolchain it needs | CUDA ≥ 13 gate for DeepGEMM sm_120 (R-085); graphs = 1.0× here (R-089) |
 | E | Prefill | How the prompt is read | Chunking, prompt-skip, prefix caching, prefetch overlap `[vendor]` |
 | F | Batching & scheduling | How concurrent requests share a step | seqs=8 → 2.3× aggregate `[measured R-090/R-096]` |
@@ -485,14 +485,18 @@ regime-B port); prototype the calibrated-window idea against vLLM upstream; ngra
 3. Regime choice:
    a. vLLM regime A (default): TP first; shrink KV arena to worst-case concurrency (seqs×ctx);
       walk --cpu-offload-gb below the offloader's natural size (~2 ms/GiB/rank, P-N) to the
-      ~10 GiB margin floor; settle with a watch rule.  → 5.09 tok/s single, 11.6 aggregate here
+      ~10 GiB margin floor; settle with a watch rule; THEN fix placement composition
+      (--cpu-offload-params experts — 1.90×, P-O, R-101).  → 9.26 tok/s single, 15.3 aggregate
+      here (post-R-101; was 5.09/11.6 at declaration-order placement)
    b. Regime B (KT/Strata-class): CPU-computed experts; wins when the PCIe stream is the wall
       (P-K: 2.4× on GLM). Needs runtime support for the arch — check before promising.
    c. Third-party engine (Basalt/Strata): P12-barred as a serving path; study source, port
       methods (§6 below). Hardware-compatible here (sm_120, driver ≥R580, CUDA 13) — noted,
       not adopted.
-4. Execution levers in measured payoff order for regime A: residency ladder > seqs (2.3× agg) >
-   graphs (1.0× here) > spec decode (negative until steps are cheap) > AR/compile micro-tuning.
+4. Execution levers in measured payoff order for regime A: **placement composition
+   (`--cpu-offload-params experts` — 1.90×, R-101, P-O)** > residency ladder (1.52×) > seqs
+   (2.3× agg pre-promotion; knee measured R-100) > graphs (1.0× here) > spec decode (negative
+   until steps are cheap — every drafter family, R-091/R-100) > AR/compile micro-tuning.
 5. Client surface: parsers at launch (startup-only args — a missed parser costs a full reload,
    R-087); reasoning_effort as the UX dial; parallel tool calls where the model supports them.
 6. Diagnostics throughout: E2 table, spin signature, memsample curves, counter-first E1.
@@ -503,6 +507,51 @@ regime-B port); prototype the calibrated-window idea against vLLM upstream; ngra
 ## 15. P12-compliant adoption roadmap (study → port → file)
 
 Ranked by expected payoff for this box, all within "official image + vendor weights":
+
+> **Status update 2026-12-16 (R-100/R-101 session)** — items executed, in order:
+> **#1 KV footprint: CLOSED as a local knob, REFRAMED as an integration gap.** Both FP4 paths
+> raise on sm_120 by explicit gate (`nvfp4_ds_mla`: "FlashMLA decodes only on SM100";
+> `indexer_kv_dtype='mxfp4'`: "sm_120 (consumer Blackwell) … not supported") — but the bundled
+> FlashInfer 0.7.4 *ships* the sm120 DSV4_1 kernels (`_sparse_mla_sm120`, `ue8m0_g32`,
+> `extra_fp4`, `cake_sparse_mla_dsv41_mixed`) and vLLM passes only `pow2_fp32`; SGLang PR
+> #45851 is the wiring precedent. Issue drafted (`evidence/upstream-issue-drafts-v41-sm120.md`),
+> filing pending user decision. The arena-shrink-funds-more-cap-steps payoff therefore does not
+> exist on this box today.
+> **#2 Expert prefetch: NOT what upstream ships.** dev353's prefetch offloader (#29941/#51710
+> lineage) is layer-granular whole-tensor DMA per forward — re-streams all 384 experts/token
+> (decode disaster), a prefill/fit mechanism. No router-aware expert prefetch exists upstream;
+> #66368 (EPLB residency, +5% theirs) + #57794 (no-lookahead argument) are the direction.
+> Became comment material for #54593 instead.
+> **#2b NEW — placement semantics (#54593): the session's biggest win, CONFIRMED (R-101).** Our
+> build fills the cap budget in declaration order (attn-before-ffn per layer, layers 0→N; #54610
+> closed **unmerged** 2026-10-20), so at cap-90 the earliest layers' *hot dense* weights were
+> host-resident and re-streamed every token. `--cpu-offload-params experts` at the identical cap:
+> **ITL 196.7→103.7 ms (1.90× single-stream), aggregate 11.92→15.30 @ c=8, margin improved**
+> (GPU slice 51.34→50.56 GiB/rank — totals barely moved; composition did). Promoted to launcher
+> default; KNOWLEDGE §2 + **P-O**. Their B70 reference point (2.6×) is the same mechanism.
+> **#3 Spec decode: retired by arithmetic.** The R-100 knee curve (ITL 196.7/284.8/429.1/661.4 ms
+> at c=1/2/4/8) prices ngram/lookup verification at c=K+1 steps before acceptance — prose
+> acceptance lands ≤ baseline, consistent with R-091's structural verdict for every drafter
+> family. Not run; the knee data bounds it.
+> **#5 PP/split-vs-TP: retired by analysis + P-I.** Streaming bytes are identical under PP2
+> (half the layers × full experts = half the experts × all layers), P2P collectives are already
+> cheap post-`iommu=pt`, and P-I says PP never helps batch-1 decode. No experiment.
+> **#6 Engram disk_offload:** still untested; RAM-headroom lever only (MemAvail 333 GiB — no
+> pressure). Deferred.
+> **Stage-F knee (open since R-090): CLOSED** — at cap-90 default placement the marginal aggregate
+> gain decays +1.9→+1.1→+0.7 tok/s per 4 streams; after the R-101 placement fix + R-102's
+> `MAX_NUM_SEQS` 8→12 the knee reads 9.25/10.87/12.37/15.30/**17.23** tok/s at c=1/2/4/8/12 with
+> ITL ∝ rows^0.77 verified to c=12 — 12 = the arena's full-context capacity (11.86× @ 65k).
+> **Post-script 2026-12-16 evening (R-102/R-103):** seqs=12 promoted (+12.6 % aggregate);
+> cap-85 skipped on re-computed math (~+5 %: experts-only placement halves the exchange rate —
+> moved bytes are pure experts, ~1.6 % touched per token); **"unattributed Shmem" solved =
+> driver-held ghost pages (~361 GiB), NUMA placement uncontrolled (node 0 holds ~TP1's whole
+> footprint)**; **PCIe = Gen4 x16 under load, bulk pinned 27.5 GB/s vs UVA stream ~14.7 → ~2×
+> headroom**, NUMA-preferred-entrypoint experiment documented as the next candidate; P-B/P-K
+> byte-miscount corrections filed; **vllm#75012 + #54593 comment posted** (user-approved).
+> **Stage-C open #3 (KT regime B): evidence upgraded** — yuzuri-deepseek-v4.1-flash-1017
+> (SGLang+kt-kernel, AVX2 MXFP4 experts, engram-from-disk, 1M ctx) reports 57 tok/s on 2×16 GB
+> cards; P12-barred, kt-kernel patches offered upstream (KT #2276); standing reopen.
 
 1. **KV footprint investigation** (Stage C open #1): determine why vLLM's sparse-KV arena costs
    ~8.5 KB/token vs the ~890 B/token native spec — if the FP4-KV path can be enabled/fixed, the

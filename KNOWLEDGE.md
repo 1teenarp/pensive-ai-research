@@ -93,6 +93,15 @@ on both cards), so the large-BAR prerequisite is already satisfied and is not wh
 TP2 decode round depends on — so it is worth a BIOS trip on its own merits, independently of whether
 P2P is ever revived. It is also the cheaper of the two, since it pays off even if P2P stays dead.
 → `PROJECT-TODOS.md` A4.6
+**⚠️ CORRECTION 2026-12-16 (R-102, current board): the Gen3 cap is GONE — links negotiate
+Gen4 x16 under load.** Both GPUs (now `0000:01:00.0` / `0000:45:00.0`) show `max_link_speed`
+32.0 GT/s and `current_link_speed` **16.0 GT/s × 16** while the weight load was streaming (idle
+shows 2.5 GT/s — power-down, not the negotiated rate; always read under load). The 2026-09-24
+measurement was the OLD board (replaced 2026-12-03, RMA). Effective UVA decode streaming measures
+~13.7–14.5 GiB/s (R-101 A/B, three placements agreeing) ≈ **45 % of the Gen4-x16 link** — the
+~10.2 GB/s pinned-H2D figure above predates both the board swap and `iommu=pt`; treat it as stale
+until re-measured. **Use:** the ~2× link headroom is what makes NUMA locality of the offloaded
+pages a live question (see the ghost-pages entry at the end of §1), not a solved bandwidth wall.
 
 **`iommu=pt` is NOT set on this host** — AMD-Vi runs in `Translated` mode (kern.log
 `Default domain type: Translated`; no `iommu=` flag in `/proc/cmdline`). `[measured 2026-09-24]`
@@ -242,6 +251,30 @@ can't re-read** (seen on `lmsysorg/sglang:dev-glm52-nvfp4`: exit 0, 31 KB file; 
 Trivy hits in daemon mode). `[observed 2026-09-16]` Running containers and `docker export` are
 unaffected. **Use:** to audit such an image, `docker export` + `trivy rootfs`; to move it, re-pull
 from the registry instead of `docker save`.
+
+**~60 % of the "Shmem" on a UVA-offloaded serve is driver-held GHOST PAGES — invisible in every
+process's RSS, and the resolution of the long "unattributed Shmem" mystery.** `[measured
+2026-12-16, R-102; accounting mechanism [inferred], numbers [measured]]` DeepSeek-V4.1-Flash
+cap-90 + experts-only run: host Shmem 608 GiB, but all living container processes sum to ~247 GiB
+RSS; the container's cgroup `memory.numa_stat` charges the full 608 GiB as **shmem** spread
+**N0=185.5 / N2=237.4 / N3=182.5 GiB** (N1≈0). Mechanism: `UVAOffloader._maybe_offload_to_cpu`
+does `cpu_data = p.data.to("cpu").pin_memory()` then `p.data = get_accelerator_view_from_cpu_tensor(cpu_data)` —
+the pinned CPU tensor is a **local variable, freed immediately** after the device view is created.
+The pages survive only because the nvidia driver holds the registration (GPU DMA needs no CPU-side
+mapping), so they stay charged to the cgroup and to host Shmem while appearing in no `numa_maps`.
+This is R-093's "319 GiB unattributed" (same order, same mechanism) and R-045's "~243 GiB pinned
+unattributed" ancestor. Two consequences: **(1) accounting** — audit host RAM on offloaded runs
+with the cgroup `memory.numa_stat`, never process RSS; expect ~600 GiB plateau ≈ ~250 live + ~360
+ghost. **(2) NUMA placement is uncontrolled** — the pages land wherever the allocating thread
+faulted them, NOT per vLLM's per-worker CPU affinity (which IS set: TP0→node-3 CPUs, TP1→node-2
+CPUs, matching GPU0→node3 / GPU1→node2). The N0 charge (185.5 GiB) ≈ TP1's full expected footprint
+(94.4 engram + 90.7 experts = 185.1) — **suspected (unproven; no root for page tracing) that TP1's
+hot weights are DMA-read from a node with no GPU**. A container-level `--cpuset-mems 2,3` fix is
+NOT safe: the load path stages ~326 GiB/worker (VmHWM) and 2×326 > the 512 GiB on nodes 2+3.
+**Use:** (a) when ITL looks bandwidth-limited, check the per-node shmem split before blaming the
+model — a hot-path charge on a GPU-less node is a free A/B candidate; (b) treat the ghost pages as
+live data, not reclaimable garbage — they hold the weights the GPU streams; (c) upstream-worthy
+(placement + accounting), draft noted in `evidence/upstream-issue-drafts-v41-sm120.md`.
 
 ---
 
@@ -448,6 +481,37 @@ weights, our own image from official wheels). Stage-3 levers in order: concurren
 **Use:** for any GGUF model or any model that fits one card, this image is the fastest path to
 proven on this box. Stage ladder: `fit-params` (CPU) → `--serve` → `--wait`; no dummy stage exists
 and none is needed at 40 s loads.
+
+**`--cpu-offload-gb` fills its budget in DECLARATION ORDER — on MoE that puts the hottest dense
+weights on the host first. `--cpu-offload-params experts` is the workaround, and it is worth ~2×.**
+`[measured 2026-12-16, R-100/R-101, vllm 0.34.1rc1.dev353]` In `model_executor/offloader/uva.py`,
+`make_layers` feeds whole decoder layers 0→N and `_maybe_offload_to_cpu` walks
+`named_parameters()` (attention registers before `ffn`) until the cap is full — **no sparse-expert
+prioritization exists anywhere in the tree**. Upstream knows: issue #54593 (open) + fix PR #54610
+(**closed unmerged 2026-10-20**; their B70/Qwen3.8-Flash-Next measurement: 2.74→7.11 tok/s from
+placement semantics alone). The explicit filter uses dot-delimited segment matching:
+`experts` matches `ffn.experts.*` but NOT `ffn.shared_experts.*` (underscore ≠ dot boundary).
+Measured on DeepSeek-V4.1-Flash-1214 TP2 @ cap-90, one flag, everything else identical:
+**ITL 196.7 → 103.7 ms single-stream (1.90×)**; GPU slice 51.34→50.56 GiB/rank, offload line
+90.33→90.7 — same cap, same budget, **composition** changed: all dense/attention GPU-resident,
+host holds experts only. The byte arithmetic closes: per-token host reads fall from ~3.5–4.5 GiB
+early-layer dense + experts to ~1.4 GiB experts-only.
+**Use:** on ANY offloaded MoE, A/B `--cpu-offload-params experts` before (or alongside) walking
+the cap ladder — placement semantics are a variable independent of cap value (→ P-O). Read the
+load-time lines ("Total CPU offloaded parameters", "Model loading took X GiB") to see what moved.
+
+**vLLM's prefetch offloader (`--offload-group-size/--offload-prefetch-step`, #29941/#51710
+lineage) is layer-granular bulk DMA per forward — a prefill/fit mechanism, NOT expert prefetch
+for decode.** `[source-verified 2026-12-16, dev353]` `model_executor/offloader/prefetch.py`: a
+static GPU buffer pool (`prefetch_step` slots, round-robin per layer) + whole-tensor H2D copies of
+every whitelisted param of every offloaded layer, event-joined into CUDA graphs. On wide MoE that
+re-streams ALL experts per token per offloaded layer (~3.8 GB/rank/layer for V4.1-Flash) vs the
+selective UVA path's ~60 MB (6-active) — a decode disaster; their own benchmarks are 8k-token
+prefills with 1 output token. No router-aware expert prefetch exists upstream; the real direction
+is #66368 (EPLB-slot residency, learned placement, +5% decode on their box, 7 unmerged PRs) +
+#57794 (the no-lookahead argument for why per-token swap-on-demand cannot work).
+**Use:** never reach for `--offload-*` to fix stall-bound decode; for decode the levers are
+residency (cap ladder, P-N), placement (`--cpu-offload-params`, above), and batching (P-J/R-090).
 
 ---
 
@@ -674,14 +738,52 @@ sparse attention + Lightning Indexer · 1 M native ctx · **DSpark** spec head (
   arena 7.4M tok = 112.9× concurrency.** Decode is **host-weight-stall-bound, NOT launch-bound**
   (corrected by R-089): CUDA graphs captured cleanly and changed ITL 298→295 ms (1.0×) because
   during decode the GPUs sit at 100 % util @ ~91 W — spin/stall, not compute. ~99 % of weights are
-  host-resident (GPU slice 3.16 GiB/rank vs a 57.4 GiB KV arena) and stream per token over UVA/PCIe
-  at ~0.2 GB/s effective — the P-B bulk-H2D ceiling (~160 tok/s) over-predicts ~50×. **Use:** the
+  host-resident (GPU slice 3.16 GiB/rank vs a 57.4 GiB KV arena) and stream per token over UVA/PCIe.
+  **Correction 2026-12-16 (R-101/R-102):** the stream is priced at **~13.7–14.5 GiB/s effective**
+  (three placements agreeing — the earlier "~0.2 GB/s effective, P-B over-predicts 50×" was an
+  artifact of P-B's per-layer/per-token byte miscount; true host bytes ≈ 2.2 GiB/rank experts +
+  ~2 GiB dense at cap-200, ≈ 4.2 GiB ÷ 298 ms). The link is Gen4 x16 (§1) → ~45 % utilization, so
+  the remaining bandwidth headroom is a placement/locality question, not a wall. **Use:** the
   levers that amortize the *step* (batching, spec decode) or move weights into VRAM
-  (`--kv-cache-memory-bytes` shrink) — not graphs/compile/AR micro-tuning. `[measured R-086/R-089]`
+  (`--kv-cache-memory-bytes` shrink, offload-cap ladder, `--cpu-offload-params`) — not
+  graphs/compile/AR micro-tuning. `[measured R-086/R-089, corrected R-101/R-102]`
 - **Parsers (nightly registry keys): `--tool-call-parser deepseek_v41` and
   `--reasoning-parser deepseek_v41`.** OpenWebUI's `tool_choice="auto"` requires
   `--enable-auto-tool-choice` + a tool parser or the request 400s; the reasoning parser splits the
   card's thinking preamble out of `content`. `[observed R-087]`
+- **KV footprint on sm_120 is kernel-gated to the V4 record set — an integration gap, not a knob
+  gap.** `[source-verified 2026-12-16, R-100]` Both FP4 paths raise on this GPU: `nvfp4_ds_mla`
+  (288 B compressed record) — *"FlashMLA decodes only on SM100"*; `indexer_kv_dtype='mxfp4'`
+  (68 B indexer rows) — *"requires Blackwell datacenter GPUs (sm_10x) … sm_120 … not supported."*
+  So sm_120 stores V4 records (584 B SWA + compressed per layer-token; 132 B fp8 indexer × 4
+  k_cache layers) → measured **~8.3 KB/token effective** (6 GiB arena → 777,527 tok) vs the
+  vendor's ~890 B/token native FP4-KV spec. **But** the bundled FlashInfer 0.7.4 ships
+  `mla/_sparse_mla_sm120/` with DSV4_1 support (`kv_scale_format="ue8m0_g32"` @ d_qk=512,
+  `extra_fp4`, `cake_sparse_mla_dsv41_mixed` JIT) and vLLM's sm120 backend passes only
+  `pow2_fp32`; SGLang wired exactly this for SM12x in PR #45851. Issue drafted
+  (`evidence/upstream-issue-drafts-v41-sm120.md`), filing = user decision. **Use:** don't spend a
+  session hunting a KV-shrink flag on consumer Blackwell; the arena is sized by record format the
+  kernels don't have here.
+- **Placement semantics beat cap value: `--cpu-offload-params experts` @ cap-90 = 1.90×.**
+  `[measured 2026-12-16, R-101]` Default (declaration-order) placement kept the first ~23
+  layers' **dense/attention weights host-resident** — re-streamed every token (~1.28 GiB/rank,
+  R-103-corrected arithmetic). Experts-only filter: all dense GPU-resident, host = experts only.
+  Single-stream **ITL 196.7→103.7 ms (9.26 tok/s)**; placement readbacks 51.34→50.56 GiB GPU
+  slice, 90.33→90.7 offload; margin IMPROVED (~10.9 GiB/card). See §2 for the mechanism and
+  #54593/#54610 provenance; filed upstream as a #54593 comment 2026-12-16. Knee (R-100,
+  declaration-order): 4.98/6.87/9.14/11.92 tok/s @ c=1/2/4/8; post-fix knee: 9.25/10.87/12.37/
+  15.30 @ c=1/2/4/8 and **17.23 @ c=12 after `MAX_NUM_SEQS` 8→12 (R-102)** — 12 = the 6 GiB
+  arena's full-context capacity (11.86× @ 65k). Also retires ngram/lookup spec-decode
+  (verification of K drafts prices at a c=K+1 step before acceptance).
+- **The decode stream runs at ~53 % of the bulk pinned ceiling — ~2× headroom, NUMA-locality
+  suspect.** `[measured 2026-12-16, R-103]` Bulk pinned H2D/D2H = 27.5/28.3 GB/s (Gen4-x16
+  negotiated under load; old "Gen3-capped" + "10.2 GB/s pinned" entries retired); the UVA expert
+  stream during decode prices at 13.7–14.5 GiB/s across three placements. ~361 GiB of the 608 GiB
+  host plateau is driver-held **ghost pages** (UVA offloader frees the pinned CPU tensor after the
+  device view) with uncontrolled NUMA placement — node 0 (no GPU) holds ~185 GiB ≈ TP1's whole
+  footprint `[inferred remote-read path]`. Safe knobs exhausted (cpuset-mems OOM-infeasible at
+  608 GiB > 512); next candidate = entrypoint-level `set_mempolicy(MPOL_PREFERRED,{2,3})`
+  wrapper. See §1 ghost-pages entry.
 
 ### Any offloaded MoE
 Decode is bandwidth-bound long before it is compute-bound — see the law in §4. The observable: GPU
@@ -704,6 +806,15 @@ head geometry, and check them against the KV format the backend logs at startup.
 before compute enters the picture.
 **Use:** compute it during intake. It predicted 1.0 tok/s for the 397B NVFP4 model and the run
 measured 1.0. Halving the bytes (NVFP4 over FP8) roughly doubles the ceiling.
+**⚠️ Correction 2026-12-16 (R-102) — the bytes term must be ALL host-resident bytes per token,
+summed over every layer.** The DeepSeek-V4.1-Flash application of this law originally wrote
+"248M params/token ≈ 124 MB" — that product (7 active experts × 3 × 2304 × 5120) is **per layer**;
+per token it is ×40 layers ≈ 9.9B expert params ≈ 4.9 GB aggregate ≈ 2.2 GiB/rank, plus ~2 GiB/rank
+of host-resident dense when the offloader parks it there. With the corrected bytes, the law holds
+*tightly*: cap-200 measured 3.4 tok/s vs the 4.2 GiB/rank ÷ ~14.5 GiB/s ≈ 3.4 tok/s prediction —
+there was never a "50× over-prediction" (see the P-K refinement correction). **Use:** when a
+run "beats" or "misses" P-B by a large factor, re-audit the byte count (layers! dense! scales!)
+before concluding the bandwidth law is loose.
 
 **P-C · "Backend selected" in a log is not "kernel works".** Selection happens at model load;
 the kernel's shape assertions fire later, at first forward — memory profiling or graph capture.
@@ -782,12 +893,19 @@ to knowledge instead of noise.
 **P-K · For offloaded MoE decode, "CPU offload" has two regimes with different bottlenecks.**
 Regime A (vLLM `--cpu-offload-gb`): weights live in RAM and are **streamed to the GPU every token**
 → PCIe/H2D-bandwidth bound (P-B law: `tok/s ≈ H2D GB/s ÷ active weight bytes per token`).
-**Refinement 2026-12-15 (R-089/R-090/R-096, DeepSeek-V4.1-Flash, measured):** P-B's *bulk* H2D
-ceiling over-predicts regime A by ~50× — UVA expert fetch is small scattered reads at ~0.2 GB/s
-effective, and the decode GPUs sit at **100 % util @ ~91 W (spin/stall signature)**. Consequences:
-launch-side tuning measures 1.0× (CUDA graphs: 295 vs 298 ms), batch scaling is sublinear (2.31×
-aggregate at 8-way — the per-step expert union grows with batch), and the lever that works is
-**weight residency, not bandwidth tricks** — see P-N. `[measured]`
+**Refinement 2026-12-15 (R-089/R-090/R-096, DeepSeek-V4.1-Flash, measured):** decode GPUs sit at
+**100 % util @ ~91 W (spin/stall signature)** while host-resident weights stream per token.
+Consequences: launch-side tuning measures 1.0× (CUDA graphs: 295 vs 298 ms), batch scaling is
+sublinear (2.31× aggregate at 8-way — the per-step expert union grows with batch), and the lever
+that works is **weight residency, not bandwidth tricks** — see P-N. `[measured]`
+**⚠️ Correction 2026-12-16 (R-101/R-102): the "effective ~0.2 GB/s scattered, P-B over-predicts
+~50×" claim was an artifact of P-B's byte miscount, not a UVA penalty.** The R-101 A/B
+(`--cpu-offload-params experts`, identical cap) prices the stream exactly: removing ~1.28 GiB/rank
+of dense reads moved ITL 196.7→103.7 ms — both arms land at **13.7 GiB/s effective UVA** (and
+cap-200's 4.2 GiB @ 298 ms ≈ 14.5 GiB/s — three placements, one rate). UVA scattered reads run at
+~45 % of the Gen4-x16 link (§1), not 2 % of a bulk ceiling. The stall-bound *qualitative* verdict
+stands (low power + 100 % util = DMA-wait; graphs/launch tuning dead); the quantitative story is
+"link-rate-bound with ~2× headroom," which makes placement/locality — not magic — the next lever.
 Regime B (KTransformers/kt-kernel): routed experts **execute on the CPU**, so the cost moves to
 host-DRAM read bandwidth + CPU int8/fp8 GEMM; the GPU only runs attention/dense/shared. On a box
 with large RAM and a weak GPU↔GPU / GPU↔host interconnect (this box: no NVLink, P2P silently
@@ -850,6 +968,26 @@ exchange rate is model/stack-specific: verify it on the first two steps, don't a
 *Generalized from DeepSeek-V4.1-Flash R-092→R-098; mechanism (load-time placement fixed by cap;
 stream cost ∝ host-resident active bytes) should hold for any regime-A serve.*
 `[measured R-092…R-098]`
+
+**P-O · For a budget-style placement knob, *which* bytes the budget buys is a variable independent
+of *how many* it buys — read the selection code before walking the sizing ladder.** On MoE +
+host-offload stacks the default fill order can park the hottest small tensors (dense/attention) on
+the slow tier; a cap ladder moves the total, never the mix. `[measured 2026-12-16, R-100/R-101]`
+vLLM dev353's UVA offloader fills `--cpu-offload-gb` in declaration order (`make_layers` yields
+layers 0→N; `named_parameters` registers `attn` before `ffn`; upstream #54593 open, fix #54610
+**closed unmerged** 2026-10-20) → at cap-90 on DeepSeek-V4.1-Flash-1214 the first ~23 layers'
+dense weights (~2.3–3.4 GiB/rank) were host-resident and re-streamed **every token**. The explicit
+filter `--cpu-offload-params experts` (dot-segment match — excludes `shared_experts`) put all
+dense GPU-resident at the identical cap: **ITL 196.7→103.7 ms (1.90×), 8-way aggregate
+11.92→15.30, margin improved** (GPU slice 51.34→50.56 GiB/rank — totals barely moved; the
+composition did). Upstream's own reference point: 2.6× on B70/Qwen3.8-Flash-Next.
+**Use:** for any offloaded-MoE budget knob: (1) read *which* module/param order fills the budget
+before re-walking its size; (2) A/B an explicit param filter as the one variable; (3) read back
+"Total CPU offloaded parameters" + "Model loading took X GiB" — near-identical totals with a moved
+ITL means composition, not quantity; (4) only then re-walk the size ladder — its floor may have
+shifted.
+*Generalized from DeepSeek-V4.1-Flash R-101 + the #54593 thread's B70 measurements; the mechanism
+(generator order × registration order × cap-fill point) is runtime-generic.*
 
 ---
 

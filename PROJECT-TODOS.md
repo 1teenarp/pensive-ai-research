@@ -207,14 +207,66 @@ integrity probe, not the flag. Steps (recipe §4 "Stage 3-NB", one variable each
 
 ---
 
-### A8. DeepSeek-V4.1-Flash intake — ✅ CLOSED 2026-10-18 (R-042…R-048): both paths blocked by host RAM
+### A8. DeepSeek-V4.1-Flash — ✅ REOPENED + PROVEN + OPTIMIZED (2026-12-14/16, R-084…R-101); serving :8094
 Most-capable model this box can plausibly serve: 763B total (552B backbone + 196B Engram), 16B
 active, 1M native ctx, MIT, vendor-published (P12-clean). 510 GB on disk (FP8 dense + FP4 experts).
-- **Outcome:** FP8 closed R-044 (structural footprint ≈667 GiB peak, no tuning knob fits); NVFP4
-  closed R-045→R-048 (model *construction* ramps host memory ≥672 GiB with no plateau — the UVA
-  offloader pins during `make_layers`; **cannot complete construction in 751 GiB at TP2**).
-- **Reopen only with:** more RAM, a KTransformers-style CPU-expert path, or an upstream fix to
-  construction-time pinning. Full story: `recipe/DEEPSEEK-V41-FLASH-RECIPE.md`.
+*(Supersede note: the 2026-10-18 "CLOSED — both paths blocked by host RAM" verdict was the
+751-GiB-wall era. On 1003 GiB the FP8 path reopened (R-086) and the optimization arc ran
+R-087…R-098: single-stream 5.09 tok/s, 8-way aggregate 11.9, knee measured R-100.)*
+- **Current state (2026-12-16):** FP8 `-1214` on `vllm/vllm-openai:nightly` — cap-90 +
+  `--cpu-offload-params experts` + 6 GiB arena + **seqs 12** + graphs + parsers; **9.25 tok/s
+  single (ITL 103.8 ms), 17.23 tok/s aggregate @ c=12** (R-101/R-102). History: recipe §0/§6.
+- **Open:**
+  - **PLANNED NEXT-SESSION EXPERIMENT (user pickup, 2026-12-17 ideation): `MAX_MODEL_LEN`
+    65536→262144 (256K context) — feasible, ~free, and the trade is arena-vs-concurrency, not
+    seqs.** Pre-computed from the engine's own readback (777,527-token arena @ 6 GiB ≈ 8.3
+    KB/token): **one full-256K request fits with 2.96× headroom** → full-context concurrency
+    drops 11.86×@65K → ~3×@256K; `max_num_seqs=12` stays (KV slots, not the admission cap, bind
+    long requests; short/mixed contexts unaffected — a 4K conversation consumes 4K slots).
+    No VRAM/weight change (explicit arena; cap-90 + experts-only untouched; margin ~8.9 GiB —
+    note it moved 62,280→64,328 MiB after the first c=12 sweep: one-time batch-shape
+    allocations for 9–12-request decode, watch it doesn't become creep). Ceiling of this arena:
+    256K comfortable, 512K = 1.48× (tight), **1M = 0.74× — cannot cover one request; expect a
+    startup rejection (unverified — the concurrency log line is the gate to read)**. Quality
+    headroom: 256K is inside the YaRN envelope (factor 16 over the 65K base; card claims 1M).
+    **What's actually unknown (the measurement value):** TTFT/prefill at ≥128K has NEVER been
+    measured on this config (RESEARCH Stage-E open); chunked-prefill behavior, indexer/attention
+    cost-vs-depth, long-prefill activation peaks, Engram-history growth. **Steps (one variable):**
+    `MAX_MODEL_LEN=262144 MODEL=/home/praneet/models-cache/DeepSeek-V4.1-Flash-1214 bash
+    recipe/serve-deepseek-v41-flash.sh --serve` → read back "Maximum concurrency for 262,144
+    tokens per request: 2.96x" → probes: (a) short-prompt TTFT regression (expect ~2.8 s —
+    decode path untouched), (b) a ~150–250K-token prompt: TTFT + deep-context ITL + coherence
+    (warmup-discarded), (c) 2 concurrent long requests (admission/waiting behavior), (d) margin +
+    Shmem + 0 CE through the long prefill. **Follow-up knobs, separate attempts only:**
+    `--max-num-batched-tokens` if long-prefill TTFT is unusable; arena 6→8 GiB if 4+ concurrent
+    full-256K matters (margin → ~6.9 GiB, at the floor — pair with the watch rule).
+  - **NUMA-locality experiment (chases the ~2× UVA-vs-bulk headroom, R-103):** bulk pinned H2D
+    measures 27.5 GB/s (Gen4-x16) but the decode stream runs ~14.7 GB/s; ~361 GiB of ghost pages
+    (driver-held, RSS-invisible) sit partly on node 0 — no GPU's node — with TP1's whole footprint
+    suspected remote. `--cpuset-mems 2,3` is OOM-infeasible (608 GiB footprint > 512 GiB on
+    nodes 2+3); the clean route is an entrypoint-level `set_mempolicy(MPOL_PREFERRED,{2,3})`
+    wrapper (python ctypes preexec, inherited across exec) — needs launcher surgery + an idle
+    window. Mechanism + numbers: KNOWLEDGE §1 ghost-pages entry, RUN-LOG R-103.
+  - **Upstream watch:** vllm#75012 (SM120 V4.1 KV-layout integration gap — filed 2026-12-16) and
+    the #54593 comment thread (A/B data + corrections). Draft 4 (ghost-page accounting/placement
+    hazard) in `evidence/upstream-issue-drafts-v41-sm120.md` — file after a minimal repro.
+  - **Engram `disk_offload=True`** (research roadmap #6): RAM-headroom lever, untested; no
+    pressure today (MemAvail ~330 GiB).
+  - **Regime-B (KT-class) standing reopen:** yuzuri-deepseek-v4.1-flash-1017 proves CPU-expert
+    execution for this family (57 tok/s on 2×16 GB, AVX2 MXFP4, engram-from-disk) —
+    P12-barred as a serving path; watch KT #2276 upstreaming. P-K's GLM 2.4× suggests ~12 tok/s
+    here if it ever becomes servable.
+- **Closed 2026-12-16 (R-100…R-103):** R-101 A/B promoted (1.90×); cap-85 re-check **skipped on
+  re-computed math** (~+5 % not +10 % — experts-only placement halves the exchange rate to
+  ~1.1 ms/GiB; margin would drop to ~5.9 GiB) → ladder exhausted; seqs=12 promoted (+12.6 %);
+  Stage-F knee at cap-90 (marginal gains decay; union-law power fit verified to c=12); roadmap #1
+  KV footprint (= sm_120 kernel-gated records; integration gap → #75012); roadmap #2 prefetch
+  offloader (= layer-granular prefill/fit mechanism, not expert prefetch); ngram spec-decode
+  (retired by knee arithmetic); PP2-vs-TP2 (retired by P-I + identical streaming bytes).
+- **Original closure note (kept for the record):** FP8 closed R-044 (structural footprint
+  ≈667 GiB peak vs 751 GiB); NVFP4 closed R-045→R-048 (construction ramp ≥672 GiB — **corrected
+  by R-085:** the ramp plateaus at 786 GiB; the wall was the host, not structure. NVFP4 remains
+  an untested reopen candidate; CUDA ≥ 13 image required).
 - Original intake notes (kept for the record):
 - **Runtime:** official `vllm/vllm-openai:v0.31.0-cu129` (pulled 2026-10-12) — native
   `DeepseekV41ForCausalLM` + `DSparkV41DraftModel`; spec method `"dspark"` (`"mtp"` is rejected

@@ -14,6 +14,50 @@ tcfix-derived image (R-043) is retained for history; it cannot serve this model 
 
 ## 0. Where this stands (read before running anything)
 
+- **2026-12-16 evening (R-102/R-103): seqs=12 promoted (17.23 tok/s aggregate) + the bandwidth
+  picture corrected + two upstream filings.** (R-102) `MAX_NUM_SEQS` 8→12: **aggregate 17.23 tok/s
+  (+12.6 % vs 15.30 @ c=8)**, ITL(12) 688.3 ms within 1.3 % of the union-law power fit, c=1
+  reproduced exactly (9.25 / 103.8 ms), per-stream at saturation 1.44. 12 = the arena's honest
+  full-context capacity (11.86× @ 65k); 16 rejected (+4 % extrapolated, 2.1× oversubscription).
+  cap-85 ladder step **skipped on re-computed math** (~+5 % not +10 %: experts-only placement
+  halves the exchange rate to ~1.1 ms/GiB, and margin would drop to ~5.9 GiB) — ladder confirmed
+  exhausted. (R-103) Forensics: **"unattributed Shmem" solved — ~361 GiB of the 608 GiB plateau is
+  driver-held ghost pages** (UVA offloader frees the pinned CPU tensor after the view; cgroup
+  `memory.numa_stat` is the honest ledger); **node 0 holds ~185 GiB ≈ TP1's whole footprint →
+  suspected remote hot path [inferred]**; **PCIe = Gen4 x16 under load** (old "Gen3-capped" entry
+  corrected — old-board era); **bulk pinned H2D 27.5 / D2H 28.3 GB/s** (stale 10.2 retired); UVA
+  decode stream ≈ 13.7–14.5 GiB/s ≈ **53 % of bulk → ~2× headroom**, next lever = NUMA-preferred
+  entrypoint experiment (documented, needs launcher work). P-B/P-K byte-miscount corrections filed
+  (the "124 MB/token" line dropped ×40 layers; "0.2 GB/s / 50× over-predict" was an artifact).
+  **Filed: vllm#75012 + #54593 comment** (`evidence/upstream-issue-drafts-v41-sm120.md`). Method
+  note: an external tailnet client touched the server mid-sweep — audit access logs around probe
+  windows from now on.
+
+- **2026-12-16 (R-100/R-101): PLACEMENT SEMANTICS BEAT CAP VALUE — 1.90× single-stream,
+  `--cpu-offload-params experts` PROMOTED.** The UVA offloader fills the cap budget in
+  declaration order (vLLM #54593; fix #54610 closed **unmerged** 2026-10-20 — verified in dev353
+  source): at cap-90 the first ~23 layers' **dense/attention weights were host-resident** and
+  re-streamed every token. One flag (`CPU_OFFLOAD_PARAMS=experts` — segment-matches routed
+  experts only, all dense GPU-resident) at an identical cap: **ITL 196.7→103.7 ms (9.26 tok/s
+  single-stream), aggregate 11.92→15.30 @ c=8**; GPU slice 51.34→50.56 GiB/rank, offload line
+  90.33→90.7, margin **improved** (~10.9 GiB/card), Shmem 608 / MemAvail 330 GiB, 0 CE.
+  Tool-call + parallel-call + reasoning-split smoke ✓. Same session also closed: the cap-90
+  concurrency knee (R-100: 8 = operating point, marginal aggregate gain decays +1.9→+0.7 per
+  4 streams), the KV-footprint question (sm_120 stores V4 records — both FP4 paths raise by
+  kernel gate; the bundled FlashInfer 0.7.4 *has* sm120 DSV4_1 kernels vLLM never passes →
+  integration gap, upstream issue drafted), the prefetch-offloader question (layer-granular bulk
+  DMA per forward = prefill/fit mechanism, not expert prefetch), ngram spec-decode (retired by
+  knee arithmetic), PP2-vs-TP2 (retired by P-I + identical streaming bytes), and KT regime B
+  (yuzuri existence proof logged; P12-barred). Launcher default promoted; server left running.
+  **Open follow-ups (resolved 2026-12-16 evening, R-102/R-103):** cap-85 re-check **skipped on
+  re-computed math** (~+5 % not +10 % — experts-only placement halves the exchange rate to
+  ~1.1 ms/GiB; margin would drop to ~5.9 GiB) → ladder exhausted; upstream filings **posted**
+  (vllm#75012 + #54593 comment; drafts + status in `evidence/upstream-issue-drafts-v41-sm120.md`).
+  `MAX_NUM_SEQS` 8→12 promoted (+12.6 % aggregate, 17.23 tok/s). **Planned next session:** the
+  256K-context experiment (`MAX_MODEL_LEN` 65536→262144, feasible at 2.96× arena headroom — full
+  plan + pre-computed math in `PROJECT-TODOS.md` A8) and the NUMA-locality entrypoint experiment
+  (chases the ~2× UVA-vs-bulk headroom, R-103).
+
 - **2026-12-16 (R-097/R-098): RESIDENCY LADDER CONTINUED — single-stream 5.09 tok/s, 8-way
   aggregate 11.6.** Arena 12→6 GiB (777k tok = 11.86× @ 65k — still covers the 8×65k worst case)
   funded two more cap steps: 95 → 209 ms/4.79 tok/s, 90 → **196 ms / 5.09 tok/s = 1.52× vs the
@@ -180,10 +224,14 @@ tcfix-derived image (R-043) is retained for history; it cannot serve this model 
 - TP2 → ~255 GB/rank of weights ⇒ `CPU_OFFLOAD_GB ≈ 200`/worker (launcher auto-resolved TP2→200).
   Host demand 2 × 200 = 400 GB + 188.8 GiB Engram + ~78 GiB overhead ≈ **667 GiB peak > 751 GiB → OOM.**
   Floor ≈ 179/wkr; no knob makes it fit.
-- **MoE H2D stream (the P-B number):** 7 active experts (6 routed + 1 shared) × 3 × 2304 × 5120
-  ≈ 248 M params/token × 0.5 B (FP4) ≈ **124 MB/token aggregate ≈ 62 MB/rank at TP2** → at the
-  measured ~10 GB/s pinned H2D that's a ~160 tok/s ceiling — **not the bottleneck.** (Card: 16 B
-  active decode.)
+- **MoE H2D stream (P-B number) — ⚠️ CORRECTED 2026-12-16 (R-102): the original line dropped the
+  ×40-layers factor and declared "not the bottleneck"; the UVA stream IS the bottleneck.**
+  Original (wrong): "7 active experts × 3 × 2304 × 5120 ≈ 248M params/token ≈ 124 MB/token
+  aggregate ≈ 62 MB/rank → ~160 tok/s ceiling". 248M params is **per layer**; per token it is
+  ×40 ≈ 9.9B expert params ≈ 4.9 GB aggregate ≈ **2.2 GiB/rank**, plus ~2.0 GiB/rank of dense
+  when the offloader parks dense on the host. Measured effective UVA rate ≈ **13.7–14.5 GiB/s**
+  (three placements agreeing, R-101 A/B) → cap-200 ceiling ≈ 3.4 tok/s = exactly what was
+  measured. See KNOWLEDGE P-B/P-K corrections + §1 (Gen4-x16 negotiated; ghost-page NUMA finding).
 - **KV:** 890 B/token if the runtime uses the FP4 main-KV path [upstream] → even 1 M ctx ≈ 0.93 GB
   per sequence. **Open question:** whether vLLM v0.31.0 runs CSA2/FP4-KV natively for this arch or
   falls back to uncompressed bf16 KV (2 × 40 × 1 × 512 × 2 B ≈ 80 KB/token → 131 k ctx ≈ 10.5 GB,
@@ -274,9 +322,10 @@ Defaults below are the **R-096-verified config** (promoted 2026-12-15).
 | `SERVED_MODEL` | `deepseek-ai/DeepSeek-V4.1-Flash-1214` | |
 | `TP` / `PP` | `2` / `1` | TP*PP must be 2; PP untested |
 | `CPU_OFFLOAD_GB` | auto: **90 @ TP2** (440 @ TP1 — untested) | **the decode lever (P-N):** the offloader's natural size is ~138.74 GiB/wkr — caps ≥ that are inert; below it, ~2 ms ITL per GiB moved per rank. Ladder 200→90 = 1.52× (R-094…R-098). Margin floor at 90: ~9.8 GiB/card — watch rule in the launcher |
+| `CPU_OFFLOAD_PARAMS` | **`experts`** (promoted 2026-12-16, R-101) | space-separated name segments → `--cpu-offload-params` (UVA backend). dev353 lacks upstream #54610's expert-priority default (closed unmerged 2026-10-20), so the empty default fills the cap budget in declaration order — early layers' hot dense weights go host-resident (#54593). `experts` matches routed experts only (`ffn.experts.*`), NOT `ffn.shared_experts.*` — all dense/attention stays GPU-resident. **Measured @ cap-90: 196.7→103.7 ms ITL (1.90×), aggregate 11.92→15.30 @ c=8, margin improved.** `""` = restore R-098-era placement |
 | `KV_CACHE_MEMORY_BYTES` | `6442450944` (6 GiB) | 777,527 tok = 11.86× @ 65k — covers the 8×65k worst case; funds the deeper cap cuts. `0` = vLLM default (57 GiB arena) |
 | `MAX_MODEL_LEN` | `65536` | not a speed lever; raise after KV-dtype readback if workload needs it |
-| `MAX_NUM_SEQS` | `8` | 2.3× aggregate, single-stream-neutral (R-090/R-096) |
+| `MAX_NUM_SEQS` | `12` (promoted 2026-12-16, R-102) | admission cap; 8→12 = **+12.6 % aggregate** (17.23 vs 15.30 tok/s), single-stream unchanged, ITL(12) within 1.3 % of the union-law fit. 12 = the 6 GiB arena's full-context capacity (11.86× @ 65k; beyond that KV-based admission waits gracefully). 16 rejected: +4 % extrapolated at 1.1 tok/s/stream. Per-stream at saturation: 1.44 tok/s |
 | `GPU_MEM_UTIL` | `0.92` | margin at cap-100: ~14.6 GiB/card |
 | `ENFORCE_EAGER` | `0` (graphs) | perf-neutral here (R-089); `1` = eager, faster launches |
 | `SPEC_METHOD` / `SPEC_TOKENS` | `""` / `3` | **dspark REJECTED 0.51×** (R-091); `mtp` rejected for this model |
@@ -295,18 +344,11 @@ Fixed flags (box quirks, P3): `NCCL_P2P_DISABLE=1` (P2P writes silently discarde
 
 ## 6. Verdict
 
-**PROVEN + OPTIMIZED (2026-12-15/16, R-086…R-098): the FP8 `-1214` build on `vllm/vllm-openai:nightly` is the servable path on this box.** Verified config (now the launcher defaults): TP2, **offload cap 90/wkr + 6 GiB KV arena + seqs 8 + graphs + parsers** — measured **5.09 tok/s single-stream** (ITL 196 ms; 4.60 at the R-096 verification config) and **11.6 tok/s at 8-way aggregate**; tool calling, **parallel tool calls** (4 per response), and the reasoning split all verified live. OpenWebUI: model id `deepseek-ai/DeepSeek-V4.1-Flash-1214`; `chat_template_kwargs: {"reasoning_effort": N}` (1–100, card default 75) is the cheapest UX dial on a thinking model.
+**PROVEN + OPTIMIZED (2026-12-14/16, R-084…R-103): the FP8 `-1214` build on `vllm/vllm-openai:nightly` is the servable path on this box.** Verified config (now the launcher defaults): TP2, **offload cap 90/wkr + `--cpu-offload-params experts` + 6 GiB KV arena + seqs 12 + graphs + parsers** — measured **9.25 tok/s single-stream** (ITL 103.8 ms; was 5.09 @ declaration-order placement, R-101's 1.90×) and **17.23 tok/s aggregate at c=12** (R-102; was 15.30 @ c=8, 11.92 pre-placement-fix); tool calling, **parallel tool calls**, and the reasoning split verified live post-promotion. OpenWebUI: model id `deepseek-ai/DeepSeek-V4.1-Flash-1214`; `chat_template_kwargs: {"reasoning_effort": N}` (1–100, card default 75) is the cheapest UX dial on a thinking model. Knee: 9.25/10.87/12.37/15.30/**17.23** tok/s aggregate at c=1/2/4/8/12 — 12 = the arena's full-context capacity (11.86× @ 65k); per-stream at saturation 1.44 tok/s.
 
-The original "20–45 tok/s post-tuning" band was **not reached, and the reason is now measured**: decode is **host-weight-stall-bound** (R-089 — GPUs at 100 % util @ ~91 W; UVA scattered expert reads at ~0.2 GB/s effective, so the P-B bulk ceiling over-predicts ~50×). What moved: **weight residency** via the offload-cap exchange (ladder 200→90: **1.52×**, ~2 ms ITL per GiB moved per rank, P-N; margin floor ~9.8 GiB/card with a watch rule) and **batch amortization** (2.28× aggregate). What measured dead: CUDA graphs (1.0×), dspark spec decode (0.51× — rounds cost 3.8× a step at 31 % acceptance; **regime-conditional** — the math flips if prefetch/tiering engines make steps cheap), arena resize alone (placement-neutral). **Hard constraint: CUDA ≥ 13 image** (DeepGEMM sm_120 `#error`, R-085) — any image swap re-runs stage 0 + that gate.
+The original "20–45 tok/s post-tuning" band was **not reached, and the reason is now measured**: decode is **host-weight-stall-bound** (R-089 — GPUs at 100 % util @ ~91 W pre-promotion, ~110 W after; UVA scattered reads run far below the P-B bulk ceiling). What moved, in measured order: **placement composition** (`--cpu-offload-params experts` — all dense/attention GPU-resident instead of the first ~23 layers' dense host-streamed per token; **1.90× single-stream**, R-101, KNOWLEDGE P-O) → **weight residency** via the offload-cap exchange (ladder 200→90: **1.52×**, ~2 ms ITL per GiB moved per rank, P-N; R-094…R-098) → **batch amortization** (2.28–2.39× at 8-way pre-promotion). What measured dead: CUDA graphs (1.0×), dspark spec decode (0.51× — **regime-conditional**; ngram/lookup retired by the same knee arithmetic, R-100), arena resize alone (placement-neutral), upstream prefetch offloader (layer-granular bulk DMA per forward = prefill/fit mechanism, not expert prefetch — R-100 source read), KV-footprint shrink (both FP4 paths kernel-gated off sm_120; the bundled FlashInfer *has* the kernels vLLM never passes → upstream issue drafted, R-100). **Hard constraint: CUDA ≥ 13 image** (DeepGEMM sm_120 `#error`, R-085) — any image swap re-runs stage 0 + that gate.
 
-Remaining structural swings (untested, expected-payoff order): **expert prefetch/tiering in a
-purpose-built engine or upstream vLLM** (see survey note below — the biggest untried lever for
-stall-bound decode), **KT regime B** (P-K — CPU-expert execution beat regime A ~2.4× on GLM-5.3;
-the standing reopen condition since October), **sub-Q8 quantization** (P12-blocked absent an
-explicit user amendment — unsloth's ladder measures UD-Q2_K_XL at 335 GB retaining ~99.8 % of
-lossless on their 6-bench average). The residency ladder itself is **exhausted** (cap 90 = margin
-floor, R-098). The NVFP4 sibling (380 GB, lower floor) stays an untested reopen candidate under
-the same CUDA-13 requirement.
+Remaining structural swings (expected-payoff order): **cap-floor re-check under the new placement** (cap-85 predicts ~6 GiB margin — thin vs the 5 GiB watch rule; user call), **regime B for this family** (KT-class CPU-expert execution — the yuzuri stack proves it works for `deepseek_v41` + Engram at 57 tok/s on 2×16 GB cards, P12-barred as a serving path; P-K's GLM 2.4× suggests ~20+ tok/s here if it ever becomes servable), **upstream KV-layout wiring** (if the filed issue moves, the arena shrinks and the ladder gets room), and **sub-Q8 quantization** (P12-blocked absent an explicit user amendment — unsloth's UD-Q2_K_XL rung retains ~99.8 % on their 6-bench average and would cut the streamed expert bytes ~40 %). The residency ladder at declaration-order placement is **exhausted** (R-098); under experts-only placement its floor has moved (margin improved ~1.1 GiB) — re-walk only with the watch rule in hand.
 
 *Survey note (2026-12-16; vendor/community claims — unverified, not ledger data):* **Basalt**
 (github.com/jesdga95/basalt, MIT; a Blackwell-sm_120-specialized **fork of Strata**

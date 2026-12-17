@@ -101,12 +101,23 @@
 #                                      per-worker --cpu-offload-gb. THE decode lever: the offloader's
 #                                      natural size is ~138.74 GiB/worker — caps ≥ that are inert;
 #                                      caps below force GPU residency at ~2 ms ITL per GiB moved (R-093…R-095).
+#   CPU_OFFLOAD_PARAMS=experts         PROMOTED 2026-12-16 (R-101): space-separated name segments
+#                                      -> --cpu-offload-params. The empty default fills the cap
+#                                      budget in declaration order — early layers' HOT dense weights
+#                                      go host-resident and re-stream per token (vLLM #54593; fix
+#                                      #54610 closed unmerged 2026-10-20). "experts" matches routed
+#                                      experts only (ffn.experts.*), NOT ffn.shared_experts.* — all
+#                                      dense/attention stays GPU-resident. Measured @ cap-90:
+#                                      196.7 -> 103.7 ms ITL (1.90x single-stream), 11.92 -> 15.30
+#                                      tok/s 8-way aggregate, margin improved. UVA-backend only
+#                                      (the prefetch offloader has its own --offload-params).
 #   MAX_MODEL_LEN=65536                raise after reading the Stage-2 "GPU KV cache size" line
 #                                      (890 B/tok FP4 per card vs ~80 KB/tok bf16 fallback changes
 #                                      what fits — read the log, don't assume)
-#   MAX_NUM_SEQS=8  GPU_MEM_UTIL=0.92  ENFORCE_EAGER=0  (R-096 verified config: 8-way aggregate
-#                                      10.6 tok/s, single-stream-neutral; graphs perf-neutral here —
-#                                      set 1 for faster launches if preferred)
+#   MAX_NUM_SEQS=12 GPU_MEM_UTIL=0.92  ENFORCE_EAGER=0  (R-102 verified config: seqs 8→12 =
+#                                      +12.6% aggregate (17.23 vs 15.30 tok/s), single-stream
+#                                      unchanged; graphs perf-neutral here (R-089) — set
+#                                      ENFORCE_EAGER=1 for faster launches if preferred)
 #   KV_CACHE_MEMORY_BYTES=12884901888  12 GiB explicit KV arena (R-092/R-095): 1.55M tok = 23.7×
 #                                      @ 65k; frees ~45 GiB/card for weight residency. 0 = vLLM default.
 #   SPEC_METHOD=""                     set "dspark" for the built-in speculative decoder
@@ -145,10 +156,18 @@ PORT="${PORT:-8094}"
 SERVED_MODEL="${SERVED_MODEL:-deepseek-ai/DeepSeek-V4.1-Flash-1214}"
 GPU_POWER_CAP="${GPU_POWER_CAP:-250}"
 MAX_MODEL_LEN="${MAX_MODEL_LEN:-65536}"
-MAX_NUM_SEQS="${MAX_NUM_SEQS:-8}"        # R-090/R-096: 2.3× aggregate scaling, single-stream-neutral; the 12 GiB arena still holds 23.7× concurrency @ 65k
+MAX_NUM_SEQS="${MAX_NUM_SEQS:-12}"       # R-102: 8→12 = +12.6% aggregate (17.23 vs 15.30 tok/s), single-stream unchanged (9.25/103.8 ms reproduced), ITL(12) within 1.3% of the union-law power fit. Arena 6 GiB = 11.86x @ 65k — 12 full-ctx requests self-throttle gracefully (KV-based admission waiting). Decode graphs capture to 8 requests; batches 9-12 run graphless — R-089 showed graphs are neutral on this stall-bound model, and the measured ITL confirms no penalty. R-090's seqs=8 (2.3x aggregate) predates the placement fix.
 GPU_MEM_UTIL="${GPU_MEM_UTIL:-0.92}"
 ENFORCE_EAGER="${ENFORCE_EAGER:-0}"      # 0 = CUDA graphs ON — the verified config (R-096). Graphs are perf-neutral here (R-089: decode is stall-bound), so set 1 for faster launches if preferred.
 CPU_OFFLOAD_GB="${CPU_OFFLOAD_GB:-}"
+# PROMOTED 2026-12-16 (R-101): experts-only offload selection. The default (empty) fills the cap
+# budget in declaration order — which puts the EARLY layers' dense/attention weights host-resident
+# and re-streams them every token (vLLM #54593; fix #54610 closed unmerged). "experts" segment-
+# matches routed experts only (not shared_experts): all dense stays GPU-resident.
+# Measured @ cap-90: ITL 196.7 -> 103.7 ms single-stream (1.90x), aggregate 11.92 -> 15.30 @ c=8;
+# GPU slice 51.34 -> 50.56 GiB/rank, margin IMPROVED (~10.9 GiB/card). Set "" to restore the
+# R-098-era declaration-order placement.
+CPU_OFFLOAD_PARAMS="${CPU_OFFLOAD_PARAMS:-experts}"   # space-separated segments -> --cpu-offload-params (see header)
 KV_OFFLOADING_SIZE="${KV_OFFLOADING_SIZE:-0}"
 KV_OFFLOADING_BACKEND="${KV_OFFLOADING_BACKEND:-native}"
 # Explicit KV-arena size (bytes) instead of "give the rest of VRAM to KV" (nightly has the flag:
@@ -435,6 +454,12 @@ start_serve(){
   if [ "${CPU_OFFLOAD_GB:-0}" != "0" ]; then
     offload_args+=(--cpu-offload-gb "$CPU_OFFLOAD_GB")
   fi
+  if [ -n "${CPU_OFFLOAD_PARAMS:-}" ]; then
+    # intentional word splitting: space-separated name segments
+    # shellcheck disable=SC2086
+    offload_args+=(--cpu-offload-params ${CPU_OFFLOAD_PARAMS})
+    log "CPU_OFFLOAD_PARAMS='${CPU_OFFLOAD_PARAMS}' — segment-matched offload selection (unmatched params stay GPU-resident)"
+  fi
   if [ "${KV_CACHE_MEMORY_BYTES:-0}" != "0" ]; then
     offload_args+=(--kv-cache-memory-bytes "$KV_CACHE_MEMORY_BYTES")
     log "explicit KV arena: --kv-cache-memory-bytes $KV_CACHE_MEMORY_BYTES (~$(( KV_CACHE_MEMORY_BYTES / 1073741824 )) GiB)"
@@ -498,7 +523,7 @@ start_serve(){
       die "cannot remove container $NAME after kill+wait — resolve manually (docker events; journalctl -k; docker rm -f $NAME), then re-run"
     fi
   fi
-  log "launching $NAME (model=$MODEL, served=$SERVED_MODEL, TP=$TP PP=$PP, ctx=$MAX_MODEL_LEN, seqs=$MAX_NUM_SEQS, eager=$ENFORCE_EAGER, load_format=$LOAD_FORMAT, cpu_offload=${CPU_OFFLOAD_GB}GB/wkr, kv_offload=${KV_OFFLOADING_SIZE}GiB/${KV_OFFLOADING_BACKEND}, spec=${SPEC_METHOD:-none}/${SPEC_TOKENS}, tool_parser=${TOOL_CALL_PARSER:-none}, reasoning_parser=${REASONING_PARSER:-none}, NCCL_CUMEM_HOST_ENABLE=${RESOLVED_CUMEM_HOST_ENABLE:-<default>}, publish=${BIND_HOST:-<all-ifaces>}:${PORT}, auth=$([ -n "$API_KEY" ] && echo on || echo off))"
+  log "launching $NAME (model=$MODEL, served=$SERVED_MODEL, TP=$TP PP=$PP, ctx=$MAX_MODEL_LEN, seqs=$MAX_NUM_SEQS, eager=$ENFORCE_EAGER, load_format=$LOAD_FORMAT, cpu_offload=${CPU_OFFLOAD_GB}GB/wkr, offload_params=${CPU_OFFLOAD_PARAMS:-<all>}, kv_offload=${KV_OFFLOADING_SIZE}GiB/${KV_OFFLOADING_BACKEND}, spec=${SPEC_METHOD:-none}/${SPEC_TOKENS}, tool_parser=${TOOL_CALL_PARSER:-none}, reasoning_parser=${REASONING_PARSER:-none}, NCCL_CUMEM_HOST_ENABLE=${RESOLVED_CUMEM_HOST_ENABLE:-<default>}, publish=${BIND_HOST:-<all-ifaces>}:${PORT}, auth=$([ -n "$API_KEY" ] && echo on || echo off))"
   nohup docker run -d --name "$NAME" \
     --gpus all --shm-size 16g --ipc=host \
     --cap-add SYS_PTRACE --security-opt seccomp=unconfined --security-opt apparmor=unconfined \
@@ -609,7 +634,7 @@ case "$ACTION" in
   *)
     cat <<EOF
 usage: $0 [--check|--dummy|--serve|--start|--restart|--wait|--logs|--stop|--status] [--no-capture] [--no-edac]
-env: MODEL IMAGE NAME PORT SERVED_MODEL TP PP CPU_OFFLOAD_GB MAX_MODEL_LEN MAX_NUM_SEQS
+env: MODEL IMAGE NAME PORT SERVED_MODEL TP PP CPU_OFFLOAD_GB CPU_OFFLOAD_PARAMS MAX_MODEL_LEN MAX_NUM_SEQS
      GPU_MEM_UTIL ENFORCE_EAGER SPEC_METHOD SPEC_TOKENS NCCL_P2P_DISABLE NCCL_DEBUG (see header)
      NOTE: --dummy is FORBIDDEN for this model (R-045/R-046: the dummy loader OOMs the host).
 see recipe/DEEPSEEK-V41-FLASH-RECIPE.md for the staged plan and fit math

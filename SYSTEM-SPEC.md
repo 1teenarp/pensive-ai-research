@@ -1,7 +1,24 @@
 # System Specifications — build "pensive"
 
-> **STATUS BANNER (updated 2026-12-15).**
-> - **2026-12-14/15 (R-084→R-096): DeepSeek-V4.1-Flash-1214 FP8 REOPENED, PROVEN, AND OPTIMIZED —
+> **STATUS BANNER (updated 2026-12-16).**
+> - **2026-12-16 (R-100…R-103): DeepSeek-V4.1-Flash-1214 — placement fix + seqs=12 = new best:
+>   9.25 tok/s single (ITL 103.8 ms), 17.23 tok/s aggregate @ c=12.** (R-101) The UVA offloader's
+>   default fills `--cpu-offload-gb` in declaration order (vLLM #54593; fix #54610 closed unmerged),
+>   keeping the first ~23 layers' **dense weights host-resident and re-streamed every token**;
+>   `--cpu-offload-params experts` (launcher default now; cap-90 unchanged) put all dense
+>   GPU-resident: **1.90× single-stream**, margin improved (~10.9 GiB/card). (R-102) `MAX_NUM_SEQS`
+>   8→12: **+12.6 % aggregate**; cap-85 ladder step skipped on re-computed math (~+5 % for a
+>   ~5.9 GiB margin — exchange rate halves under experts-only placement). (R-103) Forensics:
+>   **"unattributed Shmem" solved — ~361 GiB of the 608 GiB plateau is driver-held ghost pages**
+>   (UVA offloader frees the pinned CPU tensor after the device view; audit with cgroup
+>   `memory.numa_stat`); **node 0 holds ~185 GiB ≈ TP1's footprint → suspected remote hot path
+>   [inferred]**; **PCIe = Gen4 x16 under load** (old "Gen3-capped" entry corrected); bulk pinned
+>   H2D re-measured **27.5/28.3 GB/s** vs UVA decode stream ~14.7 GB/s ≈ **53 % → ~2× headroom**,
+>   NUMA-preferred-entrypoint experiment is the documented next candidate. **Filed upstream
+>   (user-approved): vllm#75012 (SM120 V4.1 KV-layout integration gap) + #54593 comment (A/B
+>   data).** 0 CE throughout; tool-call/parallel-call/reasoning smokes ✓. Server left running
+>   :8094 with external tailnet clients active — audit access logs around probe windows.
+> - **2026-12-14/15 (R-084→R-098): DeepSeek-V4.1-Flash-1214 FP8 REOPENED, PROVEN, AND OPTIMIZED —
 >   serving :8094 on `vllm/vllm-openai:nightly`.** The `-1214` repo is weight-identical to the R-044
 >   build; its 751 GiB-era closure was the host wall, not structure — on 1003 GiB the construction
 >   ramp **plateaus at 786 GiB Shmem** (ARC yields 479→38 GiB). tcfix/cu129 is **structurally dead**
