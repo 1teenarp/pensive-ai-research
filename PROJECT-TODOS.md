@@ -207,39 +207,29 @@ integrity probe, not the flag. Steps (recipe §4 "Stage 3-NB", one variable each
 
 ---
 
-### A8. DeepSeek-V4.1-Flash — ✅ REOPENED + PROVEN + OPTIMIZED (2026-12-14/16, R-084…R-101); serving :8094
+### A8. DeepSeek-V4.1-Flash — ✅ REOPENED + PROVEN + OPTIMIZED + LONG-CONTEXT (2026-12-14/17, R-084…R-105); serving :8094
 Most-capable model this box can plausibly serve: 763B total (552B backbone + 196B Engram), 16B
-active, 1M native ctx, MIT, vendor-published (P12-clean). 510 GB on disk (FP8 dense + FP4 experts).
+active, 1M native ctx (YaRN ×16 over 65K base — 256K/512K both inside the envelope), MIT,
+vendor-published (P12-clean). 510 GB on disk (FP8 dense + FP4 experts).
 *(Supersede note: the 2026-10-18 "CLOSED — both paths blocked by host RAM" verdict was the
 751-GiB-wall era. On 1003 GiB the FP8 path reopened (R-086) and the optimization arc ran
 R-087…R-098: single-stream 5.09 tok/s, 8-way aggregate 11.9, knee measured R-100.)*
-- **Current state (2026-12-16):** FP8 `-1214` on `vllm/vllm-openai:nightly` — cap-90 +
-  `--cpu-offload-params experts` + 6 GiB arena + **seqs 12** + graphs + parsers; **9.25 tok/s
-  single (ITL 103.8 ms), 17.23 tok/s aggregate @ c=12** (R-101/R-102). History: recipe §0/§6.
+- **Current state (2026-12-17):** FP8 `-1214` on `vllm/vllm-openai:nightly` — cap-90 +
+  `--cpu-offload-params experts` + 6 GiB arena + **seqs 12** + graphs + parsers + **ctx 524288**
+  (R-104/R-105); **9.25 tok/s single (ITL 103.8 ms), 17.23 tok/s aggregate @ c=12, prefill
+  ~1.15 ms/tok linear, 512K verified end-to-end** (R-101/R-102/R-105). History: recipe §0/§6.
 - **Open:**
-  - **PLANNED NEXT-SESSION EXPERIMENT (user pickup, 2026-12-17 ideation): `MAX_MODEL_LEN`
-    65536→262144 (256K context) — feasible, ~free, and the trade is arena-vs-concurrency, not
-    seqs.** Pre-computed from the engine's own readback (777,527-token arena @ 6 GiB ≈ 8.3
-    KB/token): **one full-256K request fits with 2.96× headroom** → full-context concurrency
-    drops 11.86×@65K → ~3×@256K; `max_num_seqs=12` stays (KV slots, not the admission cap, bind
-    long requests; short/mixed contexts unaffected — a 4K conversation consumes 4K slots).
-    No VRAM/weight change (explicit arena; cap-90 + experts-only untouched; margin ~8.9 GiB —
-    note it moved 62,280→64,328 MiB after the first c=12 sweep: one-time batch-shape
-    allocations for 9–12-request decode, watch it doesn't become creep). Ceiling of this arena:
-    256K comfortable, 512K = 1.48× (tight), **1M = 0.74× — cannot cover one request; expect a
-    startup rejection (unverified — the concurrency log line is the gate to read)**. Quality
-    headroom: 256K is inside the YaRN envelope (factor 16 over the 65K base; card claims 1M).
-    **What's actually unknown (the measurement value):** TTFT/prefill at ≥128K has NEVER been
-    measured on this config (RESEARCH Stage-E open); chunked-prefill behavior, indexer/attention
-    cost-vs-depth, long-prefill activation peaks, Engram-history growth. **Steps (one variable):**
-    `MAX_MODEL_LEN=262144 MODEL=/home/praneet/models-cache/DeepSeek-V4.1-Flash-1214 bash
-    recipe/serve-deepseek-v41-flash.sh --serve` → read back "Maximum concurrency for 262,144
-    tokens per request: 2.96x" → probes: (a) short-prompt TTFT regression (expect ~2.8 s —
-    decode path untouched), (b) a ~150–250K-token prompt: TTFT + deep-context ITL + coherence
-    (warmup-discarded), (c) 2 concurrent long requests (admission/waiting behavior), (d) margin +
-    Shmem + 0 CE through the long prefill. **Follow-up knobs, separate attempts only:**
-    `--max-num-batched-tokens` if long-prefill TTFT is unusable; arena 6→8 GiB if 4+ concurrent
-    full-256K matters (margin → ~6.9 GiB, at the floor — pair with the watch rule).
+  - **✅ DONE 2026-12-17 (R-104/R-105): the 256K/512K-context experiment — both rungs PROVEN,
+    better than pre-computed, launcher default promoted to `MAX_MODEL_LEN=524288`.** The A8
+    pre-computation (2.96× @ 256K from the stale 65k readback) **underestimated 2.4×**: the KV
+    arena readback is ctx-DEPENDENT for this sparse-KV arch (bounded HiSparseHot region + SWA
+    replay; only 4 indexer layers linear in L) — same 6 GiB arena reads back 777k@65k → 1.87M@256k
+    (7.14×) → 2.45M@512k (4.66×). Measured: prefill LINEAR ~1.15 ms/tok (four depths 53K→438K; 512K
+    prompt ≈ 10 min TTFT); deep-context ITL = short-context ITL (103.7–104.6 ms, 44 tok → 438K
+    depth); needle retrieval perfect at 30 %+85 % of 438K; 2×218K concurrent wait=0, aggregate
+    prefill ~1.87× single-stream via chunked interleaving; margin −2.7 GiB one-time (deep-ctx
+    workspace, fixed). 1M untested (readback would decide; not requested). Remaining follow-up only
+    if long-prefill TTFT matters: `--max-num-batched-tokens` (launcher surgery required).
   - **NUMA-locality experiment (chases the ~2× UVA-vs-bulk headroom, R-103):** bulk pinned H2D
     measures 27.5 GB/s (Gen4-x16) but the decode stream runs ~14.7 GB/s; ~361 GiB of ghost pages
     (driver-held, RSS-invisible) sit partly on node 0 — no GPU's node — with TP1's whole footprint

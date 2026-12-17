@@ -756,7 +756,9 @@ sparse attention + Lightning Indexer · 1 M native ctx · **DSpark** spec head (
   (288 B compressed record) — *"FlashMLA decodes only on SM100"*; `indexer_kv_dtype='mxfp4'`
   (68 B indexer rows) — *"requires Blackwell datacenter GPUs (sm_10x) … sm_120 … not supported."*
   So sm_120 stores V4 records (584 B SWA + compressed per layer-token; 132 B fp8 indexer × 4
-  k_cache layers) → measured **~8.3 KB/token effective** (6 GiB arena → 777,527 tok) vs the
+  k_cache layers) → measured **~8.3 KB/token effective (6 GiB arena → 777,527 tok) — CORRECTED
+  2026-12-17 (R-104): that figure is the 65k-ctx readback only; the readback is ctx-DEPENDENT** (see
+  the context-ladder bullet below — 3.44 KB/token derived at 256k, 2.63 at 512k, same arena) vs the
   vendor's ~890 B/token native FP4-KV spec. **But** the bundled FlashInfer 0.7.4 ships
   `mla/_sparse_mla_sm120/` with DSV4_1 support (`kv_scale_format="ue8m0_g32"` @ d_qk=512,
   `extra_fp4`, `cake_sparse_mla_dsv41_mixed` JIT) and vLLM's sm120 backend passes only
@@ -784,6 +786,23 @@ sparse attention + Lightning Indexer · 1 M native ctx · **DSpark** spec head (
   footprint `[inferred remote-read path]`. Safe knobs exhausted (cpuset-mems OOM-infeasible at
   608 GiB > 512); next candidate = entrypoint-level `set_mempolicy(MPOL_PREFERRED,{2,3})`
   wrapper. See §1 ghost-pages entry.
+- **The context ladder is nearly free: 65K→256K→512K proven with zero measured decode cost, and
+  the KV readback IMPROVES with ctx.** `[measured 2026-12-17, R-104/R-105]` The
+  "GPU KV cache size / Maximum concurrency" line is **derived** (`max_concurrency ×
+  max_model_len`, `kv_cache_utils.py:1146`), and per-request KV for this arch is **sublinear in
+  ctx**: most KV groups are bounded per request (`HiSparseHotManager` constant hot region, SWA
+  replay on layers 21–39, 3 compressor layers) and only the 4 `DEEPSEEK_V41_INDEXER` k_cache
+  layers (+ source KV) are linear in L. Same 6 GiB arena reads back 777k @ 65k → 1.87M @ 256k
+  (7.14×) → 2.45M @ 512k (4.66×) tokens. Measured at depth: **prefill linear ~1.15 ms/tok**
+  (1.166/1.158/1.15/1.146 @ 53K/107K/162K/438K — no quadratic indexer blowup; full-512K prompt ≈
+  10 min), **deep-context ITL = short-context ITL** (103.7–104.6 ms from 44 tok to 438K depth),
+  needle retrieval perfect at 30 %+85 % of 438K, 2×218K concurrent admitted wait=0 (chunked
+  prefill interleaves: aggregate ~1.87× single-stream). One-time deep-ctx workspace cost
+  +2.7 GiB/card (fixed, not cumulative; margin stays ~8.4 GiB). **Use:** raise `max_model_len`
+  freely inside the YaRN envelope — the only real cost is prefill wall-time (~1.15 ms/tok);
+  **re-read the concurrency line after EVERY ctx change** (a readback carried across a ctx change
+  underestimates by up to 2.4×, as the A8 pre-computation did); `num_preemptions` increments
+  exactly 1/request on this arch (hisparse spill path) — it is NOT a KV-pressure signal.
 
 ### Any offloaded MoE
 Decode is bandwidth-bound long before it is compute-bound — see the law in §4. The observable: GPU

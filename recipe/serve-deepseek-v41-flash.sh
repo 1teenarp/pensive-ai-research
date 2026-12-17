@@ -62,6 +62,17 @@
 # floor. Defaults promoted to cap 90 + 6 GiB arena. WATCH RULE: overnight VRAM creep was
 # +2.1 GiB/18h at cap-100 — if margin <5 GiB or loads misbehave, back off to 92/95.
 #
+# 2026-12-17 CONTEXT LADDER (R-104/R-105): MAX_MODEL_LEN 65536 → 262144 → 524288, both PROVEN
+# with zero measured decode cost. Prefill ~1.15 ms/tok LINEAR to ≥438K depth (512K prompt ≈
+# 10 min TTFT); deep-context ITL = short-context ITL (103.7–104.6 ms from 44 tok to 438K);
+# needle retrieval perfect at 30 %+85 % depth of 438K; 2×218K concurrent admitted wait=0.
+# The KV readback is ctx-DEPENDENT (sparse-KV arch: bounded HiSparseHot region + SWA replay
+# on layers 21–39; only 4 indexer layers linear in L) — the same 6 GiB arena reads back
+# 777k @ 65k / 1.87M @ 256k / 2.45M @ 512k tokens: RE-READ "Maximum concurrency" after every
+# ctx change. `--init` added to docker run (R-029 zombie hygiene; the R-104 --stop hit a
+# ~2-min unreaped-pid window). Preempt counter increments 1/request on this arch (hisparse
+# spill path) — NOT KV-pressure preemption.
+#
 # VRAM math (recipe §2): 510 GB weights vs ~128 GB usable (2x72 @ util 0.92) -> ~382 GB offload
 # -> ~200 GB/worker at TP2 (auto-resolved below; floor ~179/wkr per R-044). Host RAM was 751 GiB
 # when R-044 closed this path; 1003 GiB live since the 2026-12-03 RMA — see reopen note above.
@@ -111,7 +122,10 @@
 #                                      196.7 -> 103.7 ms ITL (1.90x single-stream), 11.92 -> 15.30
 #                                      tok/s 8-way aggregate, margin improved. UVA-backend only
 #                                      (the prefetch offloader has its own --offload-params).
-#   MAX_MODEL_LEN=65536                raise after reading the Stage-2 "GPU KV cache size" line
+#   MAX_MODEL_LEN=524288               default promoted 2026-12-17 (R-104/R-105): 65K/256K/512K all
+#                                      PROVEN, zero measured decode cost. The KV arena readback is
+#                                      ctx-DEPENDENT (sparse-KV) — re-read "Maximum concurrency"
+#                                      after every change; 1M untested.
 #                                      (890 B/tok FP4 per card vs ~80 KB/tok bf16 fallback changes
 #                                      what fits — read the log, don't assume)
 #   MAX_NUM_SEQS=12 GPU_MEM_UTIL=0.92  ENFORCE_EAGER=0  (R-102 verified config: seqs 8→12 =
@@ -155,7 +169,7 @@ NAME="${NAME:-deepseek-v41-flash-serve}"
 PORT="${PORT:-8094}"
 SERVED_MODEL="${SERVED_MODEL:-deepseek-ai/DeepSeek-V4.1-Flash-1214}"
 GPU_POWER_CAP="${GPU_POWER_CAP:-250}"
-MAX_MODEL_LEN="${MAX_MODEL_LEN:-65536}"
+MAX_MODEL_LEN="${MAX_MODEL_LEN:-524288}"   # R-104/R-105 (2026-12-17): 65K->256K->512K ladder PROVEN, zero measured decode cost; prefill ~1.15 ms/tok LINEAR (512K prompt ~10 min TTFT); deep-ctx ITL = short-ctx ITL. NOTE: the KV arena readback is ctx-dependent (sparse-KV: bounded hot region + SWA replay; 6 GiB reads back 777k@65k / 1.87M@256k / 2.45M@512k tokens) — re-read "Maximum concurrency" after EVERY ctx change.
 MAX_NUM_SEQS="${MAX_NUM_SEQS:-12}"       # R-102: 8→12 = +12.6% aggregate (17.23 vs 15.30 tok/s), single-stream unchanged (9.25/103.8 ms reproduced), ITL(12) within 1.3% of the union-law power fit. Arena 6 GiB = 11.86x @ 65k — 12 full-ctx requests self-throttle gracefully (KV-based admission waiting). Decode graphs capture to 8 requests; batches 9-12 run graphless — R-089 showed graphs are neutral on this stall-bound model, and the measured ITL confirms no penalty. R-090's seqs=8 (2.3x aggregate) predates the placement fix.
 GPU_MEM_UTIL="${GPU_MEM_UTIL:-0.92}"
 ENFORCE_EAGER="${ENFORCE_EAGER:-0}"      # 0 = CUDA graphs ON — the verified config (R-096). Graphs are perf-neutral here (R-089: decode is stall-bound), so set 1 for faster launches if preferred.
@@ -524,7 +538,7 @@ start_serve(){
     fi
   fi
   log "launching $NAME (model=$MODEL, served=$SERVED_MODEL, TP=$TP PP=$PP, ctx=$MAX_MODEL_LEN, seqs=$MAX_NUM_SEQS, eager=$ENFORCE_EAGER, load_format=$LOAD_FORMAT, cpu_offload=${CPU_OFFLOAD_GB}GB/wkr, offload_params=${CPU_OFFLOAD_PARAMS:-<all>}, kv_offload=${KV_OFFLOADING_SIZE}GiB/${KV_OFFLOADING_BACKEND}, spec=${SPEC_METHOD:-none}/${SPEC_TOKENS}, tool_parser=${TOOL_CALL_PARSER:-none}, reasoning_parser=${REASONING_PARSER:-none}, NCCL_CUMEM_HOST_ENABLE=${RESOLVED_CUMEM_HOST_ENABLE:-<default>}, publish=${BIND_HOST:-<all-ifaces>}:${PORT}, auth=$([ -n "$API_KEY" ] && echo on || echo off))"
-  nohup docker run -d --name "$NAME" \
+  nohup docker run -d --init --name "$NAME" \
     --gpus all --shm-size 16g --ipc=host \
     --cap-add SYS_PTRACE --security-opt seccomp=unconfined --security-opt apparmor=unconfined \
     -v "$MODEL":/model:ro -p "$publish" \

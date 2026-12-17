@@ -1,12 +1,16 @@
 # DeepSeek-V4.1-Flash on "pensive" — recipe
 
-Date: 2026-10-12 (intake); updated 2026-10-18; **reopened + Stage-2 PROVEN 2026-12-15**. Status:
-**FP8 path open and proven (R-086)** — serving `:8094` via `recipe/serve-deepseek-v41-flash.sh` +
-`vllm/vllm-openai:nightly`. The R-044 closure (751 GiB RAM wall) is retired: on 1003 GiB the
-construction ramp **plateaus at 786 GiB Shmem**. New hard constraint found (R-085): **DeepGEMM's
-sm_120 kernels require CUDA ≥ 13** — the cu129 image family is structurally dead for this model on
-this GPU. NVFP4 path remains closed as of R-048, never retried — its RAM-bound closure is now also
-retirable (reopen candidate, untested).
+Date: 2026-10-12 (intake); updated 2026-10-18; **reopened + Stage-2 PROVEN 2026-12-15**; **ctx
+ladder 65K→256K→512K PROVEN 2026-12-17 (R-104/R-105)**. Status:
+**FP8 path open, proven, optimized, and long-context-proven** — serving `:8094` via
+`recipe/serve-deepseek-v41-flash.sh` + `vllm/vllm-openai:nightly`, `MAX_MODEL_LEN=524288`
+(promoted default). Verified config: TP2, cap-90 + `--cpu-offload-params experts` + 6 GiB KV arena
++ seqs 12 + graphs + parsers — **9.25 tok/s single-stream (ITL 103.8 ms), 17.23 tok/s aggregate @
+c=12, prefill ~1.15 ms/tok LINEAR to ≥438K depth, deep-context ITL = short-context ITL**. The
+R-044 closure (751 GiB RAM wall) is retired: on 1003 GiB the construction ramp **plateaus at 786 GiB
+Shmem**. New hard constraint found (R-085): **DeepGEMM's sm_120 kernels require CUDA ≥ 13** — the
+cu129 image family is structurally dead for this model on this GPU. NVFP4 path remains closed as of
+R-048, never retried — its RAM-bound closure is now also retirable (reopen candidate, untested).
 Launcher (FP8, active): `recipe/serve-deepseek-v41-flash.sh` (port 8094) — `--check` → `--serve` →
 `--wait`/`--status` (**never `--dummy`** — R-045/R-046: the dummy tool OOMs the host).
 Image: `vllm/vllm-openai:nightly` (0.34.1rc1.dev353, nvcc 13.2 — CUDA ≥ 13 REQUIRED). The
@@ -14,6 +18,27 @@ tcfix-derived image (R-043) is retained for history; it cannot serve this model 
 
 ## 0. Where this stands (read before running anything)
 
+- **2026-12-17 (R-104/R-105): CONTEXT LADDER 65K→256K→512K PROVEN — the A8 experiment, both rungs,
+  one session.** ONE variable each (P2): `MAX_MODEL_LEN` 65536→262144→524288; everything else = the
+  R-102/R-103 verified config; dev-copy loads (~9-19 min to bound). **Headline: the KV arena readback
+  IMPROVES with ctx** — same 6 GiB arena reads back 777k tok @ 65k → **1.87M tok @ 256k (7.14×)** →
+  **2.45M tok @ 512k (4.66×)** — the reported figure is *derived* (`max_concurrency ×
+  max_model_len`, `kv_cache_utils.py:1146`) and per-request KV for this arch is **sublinear in ctx**
+  (bounded `HiSparseHotManager` region + SWA replay on layers 21–39 + only 4 linear
+  `DEEPSEEK_V41_INDEXER` k_cache layers — group composition printed in the R-105 log). **Measured
+  probes:** prefill **linear at depth** (1.166/1.158/1.15/1.146 ms/tok @ 53K/107K/162K/438K — no
+  quadratic indexer blowup; 512K prompt ≈ 10 min, extrapolated); **deep-context ITL = short-context
+  ITL** (103.7–104.6 ms from 44 tok to 438K depth — decode does not slow with depth); needle
+  retrieval **perfect at 30 % and 85 % depth of 438K** (`ZR-1-5540-FOXTROT`/`WR-7-3328-LIMA`);
+  2×218K concurrent admitted wait=0 with chunked-prefill interleaving (aggregate ~1,627 tok/s ≈
+  1.87× single-stream prefill); margin 65,000–65,040 MiB/card (one-time +2.7 GiB deep-ctx workspace,
+  fixed, not cumulative); Shmem 608 / MemAvail ~330 GiB steady; 0 CECC/UECC. **Launcher default
+  promoted to ctx=524288**; `--init` added to the launcher (R-029 zombie hygiene — the R-104
+  `--stop` hit a ~2-min unreaped-pid window). Counter trap recorded: `num_preemptions` increments
+  exactly once per request on this arch (hisparse spill path) — **not** KV-pressure preemption.
+  **Cross-check flagged:** the backend line reads `FLASHINFER_MLA_SPARSE_DSV41` (DSV4.1-named) —
+  verify against R-100's #75012 framing ("vLLM never passes the DSV4_1 kernels") before repeating
+  that filing's premise.
 - **2026-12-16 evening (R-102/R-103): seqs=12 promoted (17.23 tok/s aggregate) + the bandwidth
   picture corrected + two upstream filings.** (R-102) `MAX_NUM_SEQS` 8→12: **aggregate 17.23 tok/s
   (+12.6 % vs 15.30 @ c=8)**, ITL(12) 688.3 ms within 1.3 % of the union-law power fit, c=1
@@ -324,7 +349,7 @@ Defaults below are the **R-096-verified config** (promoted 2026-12-15).
 | `CPU_OFFLOAD_GB` | auto: **90 @ TP2** (440 @ TP1 — untested) | **the decode lever (P-N):** the offloader's natural size is ~138.74 GiB/wkr — caps ≥ that are inert; below it, ~2 ms ITL per GiB moved per rank. Ladder 200→90 = 1.52× (R-094…R-098). Margin floor at 90: ~9.8 GiB/card — watch rule in the launcher |
 | `CPU_OFFLOAD_PARAMS` | **`experts`** (promoted 2026-12-16, R-101) | space-separated name segments → `--cpu-offload-params` (UVA backend). dev353 lacks upstream #54610's expert-priority default (closed unmerged 2026-10-20), so the empty default fills the cap budget in declaration order — early layers' hot dense weights go host-resident (#54593). `experts` matches routed experts only (`ffn.experts.*`), NOT `ffn.shared_experts.*` — all dense/attention stays GPU-resident. **Measured @ cap-90: 196.7→103.7 ms ITL (1.90×), aggregate 11.92→15.30 @ c=8, margin improved.** `""` = restore R-098-era placement |
 | `KV_CACHE_MEMORY_BYTES` | `6442450944` (6 GiB) | 777,527 tok = 11.86× @ 65k — covers the 8×65k worst case; funds the deeper cap cuts. `0` = vLLM default (57 GiB arena) |
-| `MAX_MODEL_LEN` | `65536` | not a speed lever; raise after KV-dtype readback if workload needs it |
+| `MAX_MODEL_LEN` | **`524288`** (promoted 2026-12-17, R-105; was 65536) | **ctx ladder 65K→256K→512K PROVEN (R-104/R-105)** — zero measured decode/TTFT cost; prefill ~1.15 ms/tok LINEAR (512K prompt ≈ 10 min TTFT); deep-context ITL = short-context ITL; needles perfect at 30/85 % of 438K. **The KV readback is ctx-dependent** — same 6 GiB arena reads back 777k@65k → 1.87M@256k → 2.45M@512k tokens (sparse-KV: bounded hot region + SWA replay; only 4 indexer layers linear) → **re-read the "Maximum concurrency" line after EVERY ctx change; never carry it across launches** (the A8 pre-computation underestimated 2.4× by carrying the 65k figure). 1M untested — readback would decide (one 1M request needs 0.74××2.45M… likely boots; NOT requested). |
 | `MAX_NUM_SEQS` | `12` (promoted 2026-12-16, R-102) | admission cap; 8→12 = **+12.6 % aggregate** (17.23 vs 15.30 tok/s), single-stream unchanged, ITL(12) within 1.3 % of the union-law fit. 12 = the 6 GiB arena's full-context capacity (11.86× @ 65k; beyond that KV-based admission waits gracefully). 16 rejected: +4 % extrapolated at 1.1 tok/s/stream. Per-stream at saturation: 1.44 tok/s |
 | `GPU_MEM_UTIL` | `0.92` | margin at cap-100: ~14.6 GiB/card |
 | `ENFORCE_EAGER` | `0` (graphs) | perf-neutral here (R-089); `1` = eager, faster launches |
@@ -340,11 +365,26 @@ Defaults below are the **R-096-verified config** (promoted 2026-12-15).
 
 Fixed flags (box quirks, P3): `NCCL_P2P_DISABLE=1` (P2P writes silently discarded, R-038),
 `--disable-custom-all-reduce` (sm_120), `--max-parallel-loading-workers 1`, spawn multiproc,
-`SYS_PTRACE` caps. No PLE/Qwen-specific env (this model has no PLE table). `restart: no` always (P8).
+`SYS_PTRACE` caps, **`--init`** (R-029 zombie class — added 2026-12-17 after the R-104 `--stop`
+hit a ~2-min unreaped-pid window; the NVFP4 sibling already carried it). No PLE/Qwen-specific env
+(this model has no PLE table). `restart: no` always (P8).
 
 ## 6. Verdict
 
-**PROVEN + OPTIMIZED (2026-12-14/16, R-084…R-103): the FP8 `-1214` build on `vllm/vllm-openai:nightly` is the servable path on this box.** Verified config (now the launcher defaults): TP2, **offload cap 90/wkr + `--cpu-offload-params experts` + 6 GiB KV arena + seqs 12 + graphs + parsers** — measured **9.25 tok/s single-stream** (ITL 103.8 ms; was 5.09 @ declaration-order placement, R-101's 1.90×) and **17.23 tok/s aggregate at c=12** (R-102; was 15.30 @ c=8, 11.92 pre-placement-fix); tool calling, **parallel tool calls**, and the reasoning split verified live post-promotion. OpenWebUI: model id `deepseek-ai/DeepSeek-V4.1-Flash-1214`; `chat_template_kwargs: {"reasoning_effort": N}` (1–100, card default 75) is the cheapest UX dial on a thinking model. Knee: 9.25/10.87/12.37/15.30/**17.23** tok/s aggregate at c=1/2/4/8/12 — 12 = the arena's full-context capacity (11.86× @ 65k); per-stream at saturation 1.44 tok/s.
+**PROVEN + OPTIMIZED + LONG-CONTEXT (2026-12-14/17, R-084…R-105): the FP8 `-1214` build on
+`vllm/vllm-openai:nightly` is the servable path on this box.** Verified config (now the launcher
+defaults): TP2, **offload cap 90/wkr + `--cpu-offload-params experts` + 6 GiB KV arena + seqs 12 +
+ctx 524288 + graphs + parsers** — measured **9.25 tok/s single-stream** (ITL 103.8 ms; was 5.09 @
+declaration-order placement, R-101's 1.90×) and **17.23 tok/s aggregate at c=12** (R-102; was 15.30
+@ c=8, 11.92 pre-placement-fix); tool calling, **parallel tool calls**, and the reasoning split
+verified live post-promotion. **Context: 65K→256K→512K all proven (R-104/R-105) with zero measured
+decode cost — prefill ~1.15 ms/tok linear (512K ≈ 10 min), deep-context ITL identical to
+short-context, needle retrieval perfect at 30/85 % of 438K depth, 2×218K concurrent admitted
+wait=0.** OpenWebUI: model id `deepseek-ai/DeepSeek-V4.1-Flash-1214`;
+`chat_template_kwargs: {"reasoning_effort": N}` (1–100, card default 75) is the cheapest UX dial on
+a thinking model. Knee: 9.25/10.87/12.37/15.30/**17.23** tok/s aggregate at c=1/2/4/8/12 — 12 = the
+arena's full-context capacity at 65k (11.86×); at 512k the same arena covers 4.66 full-ctx
+requests; per-stream at saturation 1.44 tok/s.
 
 The original "20–45 tok/s post-tuning" band was **not reached, and the reason is now measured**: decode is **host-weight-stall-bound** (R-089 — GPUs at 100 % util @ ~91 W pre-promotion, ~110 W after; UVA scattered reads run far below the P-B bulk ceiling). What moved, in measured order: **placement composition** (`--cpu-offload-params experts` — all dense/attention GPU-resident instead of the first ~23 layers' dense host-streamed per token; **1.90× single-stream**, R-101, KNOWLEDGE P-O) → **weight residency** via the offload-cap exchange (ladder 200→90: **1.52×**, ~2 ms ITL per GiB moved per rank, P-N; R-094…R-098) → **batch amortization** (2.28–2.39× at 8-way pre-promotion). What measured dead: CUDA graphs (1.0×), dspark spec decode (0.51× — **regime-conditional**; ngram/lookup retired by the same knee arithmetic, R-100), arena resize alone (placement-neutral), upstream prefetch offloader (layer-granular bulk DMA per forward = prefill/fit mechanism, not expert prefetch — R-100 source read), KV-footprint shrink (both FP4 paths kernel-gated off sm_120; the bundled FlashInfer *has* the kernels vLLM never passes → upstream issue drafted, R-100). **Hard constraint: CUDA ≥ 13 image** (DeepGEMM sm_120 `#error`, R-085) — any image swap re-runs stage 0 + that gate.
 
