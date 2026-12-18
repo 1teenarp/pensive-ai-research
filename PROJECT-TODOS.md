@@ -219,6 +219,23 @@ R-087…R-098: single-stream 5.09 tok/s, 8-way aggregate 11.9, knee measured R-1
   (R-104/R-105); **9.25 tok/s single (ITL 103.8 ms), 17.23 tok/s aggregate @ c=12, prefill
   ~1.15 ms/tok linear, 512K verified end-to-end** (R-101/R-102/R-105). History: recipe §0/§6.
 - **Open:**
+  - **NEXT — TP2 optimization ladders (2026-12-18, prioritized; mainline stays TP2):**
+    `recipe/DEEPSEEK-V41-TP2-OPTIMIZATION-PLAN.md` — distilled from the padded-TP3 lower-level
+    source audit (full TP3 plan on branch `dsv41-padded-tp3`). TP2 has no padding waste; the
+    transferable findings are replicated modules, collectives, offload tensor granularity, and the
+    UVA stream gap. Priority order:
+    - **P0 (first):** profile one TP2 decode round (component split: UVA H2D wait, all-reduce
+      wait, Engram/logits all-gathers, attention/indexer, MoE/mHC compute) → choose ladder by
+      data.
+    - **P1:** offload tensor-boundary cap tuning + KV arena squeeze (6→4 proved neutral/+2.1 GiB;
+      try 4→3 GiB and boundary-aligned cap steps; stop at post-deep margin <5 GiB).
+    - **P2 (highest potential):** attack the UVA expert stream at ~14 vs 27.5 GB/s bulk (~2×
+      headroom) — microbenchmark transfer path, check routing skew/hot experts, prototype packed
+      host expert layout + expert-aware async prefetch (own patches, P12-clean).
+    - **P3:** Engram/logits collectives — SM120 lacks SM80/90 Lamport side-by-side all-gather;
+      test replicating Engram `wkv` (~150 MiB/rank, removes one all-gather/layer) and faster
+      gather if profiling justifies; indexer/compressor sharding deferred.
+    - **P4:** SM120 attention leftovers (fused WO-A only SM100; no TP2 head padding) — defer.
   - **✅ DONE 2026-12-17 (R-104/R-105): the 256K/512K-context experiment — both rungs PROVEN,
     better than pre-computed, launcher default promoted to `MAX_MODEL_LEN=524288`.** The A8
     pre-computation (2.96× @ 256K from the stale 65k readback) **underestimated 2.4×**: the KV

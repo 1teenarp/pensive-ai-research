@@ -1,7 +1,7 @@
 # DeepSeek-V4.1-Flash on "pensive" — recipe
 
 Date: 2026-10-12 (intake); updated 2026-10-18; **reopened + Stage-2 PROVEN 2026-12-15**; **ctx
-ladder 65K→256K→512K PROVEN 2026-12-17 (R-104/R-105)**. Status:
+ladder 65K→256K→512K PROVEN 2026-12-17 (R-104/R-105)**; **TP2 next ladders prioritized 2026-12-18**. Status:
 **FP8 path open, proven, optimized, and long-context-proven** — serving `:8094` via
 `recipe/serve-deepseek-v41-flash.sh` + `vllm/vllm-openai:nightly`, `MAX_MODEL_LEN=524288`
 (promoted default). Verified config: TP2, cap-90 + `--cpu-offload-params experts` + 6 GiB KV arena
@@ -15,6 +15,12 @@ Launcher (FP8, active): `recipe/serve-deepseek-v41-flash.sh` (port 8094) — `--
 `--wait`/`--status` (**never `--dummy`** — R-045/R-046: the dummy tool OOMs the host).
 Image: `vllm/vllm-openai:nightly` (0.34.1rc1.dev353, nvcc 13.2 — CUDA ≥ 13 REQUIRED). The
 tcfix-derived image (R-043) is retained for history; it cannot serve this model on sm_120.
+
+**Next optimization work (2026-12-18):** see **§6 "NEXT — TP2 optimization ladders"** and
+`recipe/DEEPSEEK-V41-TP2-OPTIMIZATION-PLAN.md` — P0 profile TP2 decode round first, then
+offload-boundary/arena, UVA expert-stream packing/prefetch, Engram/logits collectives, attention
+leftovers. Mainline remains TP2; the TP3 plan/iterator config live only on branch
+`dsv41-padded-tp3`.
 
 ## 0. Where this stands (read before running anything)
 
@@ -392,7 +398,20 @@ requests; per-stream at saturation 1.44 tok/s.
 
 The original "20–45 tok/s post-tuning" band was **not reached, and the reason is now measured**: decode is **host-weight-stall-bound** (R-089 — GPUs at 100 % util @ ~91 W pre-promotion, ~110 W after; UVA scattered reads run far below the P-B bulk ceiling). What moved, in measured order: **placement composition** (`--cpu-offload-params experts` — all dense/attention GPU-resident instead of the first ~23 layers' dense host-streamed per token; **1.90× single-stream**, R-101, KNOWLEDGE P-O) → **weight residency** via the offload-cap exchange (ladder 200→90: **1.52×**, ~2 ms ITL per GiB moved per rank, P-N; R-094…R-098) → **batch amortization** (2.28–2.39× at 8-way pre-promotion). What measured dead: CUDA graphs (1.0×), dspark spec decode (0.51× — **regime-conditional**; ngram/lookup retired by the same knee arithmetic, R-100), arena resize alone (placement-neutral), upstream prefetch offloader (layer-granular bulk DMA per forward = prefill/fit mechanism, not expert prefetch — R-100 source read), KV-footprint shrink (both FP4 paths kernel-gated off sm_120; the bundled FlashInfer *has* the kernels vLLM never passes → upstream issue drafted, R-100). **Hard constraint: CUDA ≥ 13 image** (DeepGEMM sm_120 `#error`, R-085) — any image swap re-runs stage 0 + that gate.
 
-Remaining structural swings (expected-payoff order): **cap-floor re-check under the new placement** (cap-85 predicts ~6 GiB margin — thin vs the 5 GiB watch rule; user call), **regime B for this family** (KT-class CPU-expert execution — the yuzuri stack proves it works for `deepseek_v41` + Engram at 57 tok/s on 2×16 GB cards, P12-barred as a serving path; P-K's GLM 2.4× suggests ~20+ tok/s here if it ever becomes servable), **upstream KV-layout wiring** (if the filed issue moves, the arena shrinks and the ladder gets room), and **sub-Q8 quantization** (P12-blocked absent an explicit user amendment — unsloth's UD-Q2_K_XL rung retains ~99.8 % on their 6-bench average and would cut the streamed expert bytes ~40 %). The residency ladder at declaration-order placement is **exhausted** (R-098); under experts-only placement its floor has moved (margin improved ~1.1 GiB) — re-walk only with the watch rule in hand.
+**NEXT — TP2 optimization ladders (2026-12-18, prioritized; mainline stays TP2):**
+`recipe/DEEPSEEK-V41-TP2-OPTIMIZATION-PLAN.md` captures the detailed plan distilled from the
+padded-TP3 lower-level source audit (the TP3 plan/iterator live on branch `dsv41-padded-tp3`, not
+main). TP2 has no padding waste; the transferable findings are replicated modules, collective
+paths, offload tensor granularity, and the UVA stream gap. Order: **P0** profile one TP2 decode
+round (UVA H2D wait vs all-reduce/Engram/logits gather vs compute) → **P1** offload tensor-boundary
+cap + KV arena squeeze (4→3 GiB, boundary-aligned caps; post-deep margin ≥5 GiB) → **P2** attack
+the host→GPU expert stream (~14 vs 27.5 GB/s bulk, ~2× headroom): microbenchmark, routing skew/hot
+cache, packed host-expert layout + expert-aware async prefetch (own patches, P12-clean) →
+**P3** Engram/logits collectives (SM120 lacks the SM80/90 Lamport side-by-side gather; replicate
+Engram `wkv` ~150 MiB/rank to drop one gather/layer; defer indexer/compressor sharding) → **P4**
+SM120 attention leftovers (deferred; no TP2 head padding).
+
+Remaining structural swings (expected-payoff order): **cap-floor re-check under the new placement** (cap-85 predicts ~6 GiB margin — thin vs the 5 GiB watch rule; user call; use P1 boundary-aware ladder instead of blind cap drop), **regime B for this family** (KT-class CPU-expert execution — the yuzuri stack proves it works for `deepseek_v41` + Engram at 57 tok/s on 2×16 GB cards, P12-barred as a serving path; P-K's GLM 2.4× suggests ~20+ tok/s here if it ever becomes servable), **upstream KV-layout wiring** (if the filed issue moves, the arena shrinks and the ladder gets room), and **sub-Q8 quantization** (P12-blocked absent an explicit user amendment — unsloth's UD-Q2_K_XL rung retains ~99.8 % on their 6-bench average and would cut the streamed expert bytes ~40 %). The residency ladder at declaration-order placement is **exhausted** (R-098); under experts-only placement its floor has moved (margin improved ~1.1 GiB) — re-walk only with the watch rule in hand.
 
 *Survey note (2026-12-16; vendor/community claims — unverified, not ledger data):* **Basalt**
 (github.com/jesdga95/basalt, MIT; a Blackwell-sm_120-specialized **fork of Strata**
