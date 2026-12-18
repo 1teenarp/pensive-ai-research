@@ -1,0 +1,366 @@
+[
+    {
+        "Id": "85ac513f7b61310d4d27c5b660c1e18f6c82730635726aaee3d73a210b4709df",
+        "Created": "2026-12-18T19:46:03.895399125Z",
+        "Path": "vllm",
+        "Args": [
+            "serve",
+            "/model",
+            "--tensor-parallel-size",
+            "2",
+            "--pipeline-parallel-size",
+            "1",
+            "--served-model-name",
+            "deepseek-ai/DeepSeek-V4.1-Flash-1214",
+            "--max-model-len",
+            "524288",
+            "--max-num-seqs",
+            "12",
+            "--gpu-memory-utilization",
+            "0.92",
+            "--disable-custom-all-reduce",
+            "--max-parallel-loading-workers",
+            "1",
+            "--host",
+            "0.0.0.0",
+            "--cpu-offload-gb",
+            "90",
+            "--cpu-offload-params",
+            "experts",
+            "--kv-cache-memory-bytes",
+            "6442450944",
+            "--enable-auto-tool-choice",
+            "--tool-call-parser",
+            "deepseek_v41",
+            "--reasoning-parser",
+            "deepseek_v41"
+        ],
+        "State": {
+            "Status": "running",
+            "Running": true,
+            "Paused": false,
+            "Restarting": false,
+            "OOMKilled": false,
+            "Dead": false,
+            "Pid": 4053522,
+            "ExitCode": 0,
+            "Error": "",
+            "StartedAt": "2026-12-18T19:46:03.997892402Z",
+            "FinishedAt": "0001-01-01T00:00:00Z"
+        },
+        "Image": "sha256:3f80650e404965216b36042caca709598d4163342366d86c4247a06541eca81d",
+        "ResolvConfPath": "/var/lib/docker/containers/85ac513f7b61310d4d27c5b660c1e18f6c82730635726aaee3d73a210b4709df/resolv.conf",
+        "HostnamePath": "/var/lib/docker/containers/85ac513f7b61310d4d27c5b660c1e18f6c82730635726aaee3d73a210b4709df/hostname",
+        "HostsPath": "/var/lib/docker/containers/85ac513f7b61310d4d27c5b660c1e18f6c82730635726aaee3d73a210b4709df/hosts",
+        "LogPath": "/var/lib/docker/containers/85ac513f7b61310d4d27c5b660c1e18f6c82730635726aaee3d73a210b4709df/85ac513f7b61310d4d27c5b660c1e18f6c82730635726aaee3d73a210b4709df-json.log",
+        "Name": "/deepseek-v41-flash-serve",
+        "RestartCount": 0,
+        "Driver": "overlayfs",
+        "Platform": "linux",
+        "MountLabel": "",
+        "ProcessLabel": "",
+        "AppArmorProfile": "unconfined",
+        "ExecIDs": null,
+        "HostConfig": {
+            "Binds": [
+                "/home/praneet/models-cache/DeepSeek-V4.1-Flash-1214:/model:ro",
+                "/buffer/vllm-cache/deepseek-v41-flash:/root/.cache/vllm",
+                "/home/praneet/Workspace/github/pensive-ai-research/recipe/experiments/deep_gemm_moe_p2.py:/usr/local/lib/python3.14/dist-packages/vllm/model_executor/layers/fused_moe/experts/deep_gemm_moe.py:ro"
+            ],
+            "ContainerIDFile": "",
+            "LogConfig": {
+                "Type": "json-file",
+                "Config": {}
+            },
+            "NetworkMode": "bridge",
+            "PortBindings": {
+                "8000/tcp": [
+                    {
+                        "HostIp": "",
+                        "HostPort": "8094"
+                    }
+                ]
+            },
+            "RestartPolicy": {
+                "Name": "no",
+                "MaximumRetryCount": 0
+            },
+            "AutoRemove": false,
+            "VolumeDriver": "",
+            "VolumesFrom": null,
+            "ConsoleSize": [
+                0,
+                0
+            ],
+            "CapAdd": [
+                "CAP_SYS_PTRACE"
+            ],
+            "CapDrop": null,
+            "CgroupnsMode": "private",
+            "Dns": null,
+            "DnsOptions": [],
+            "DnsSearch": [],
+            "ExtraHosts": null,
+            "GroupAdd": null,
+            "IpcMode": "host",
+            "Cgroup": "",
+            "Links": null,
+            "OomScoreAdj": 0,
+            "PidMode": "",
+            "Privileged": false,
+            "PublishAllPorts": false,
+            "ReadonlyRootfs": false,
+            "SecurityOpt": [
+                "seccomp=unconfined",
+                "apparmor=unconfined",
+                "label=disable"
+            ],
+            "UTSMode": "",
+            "UsernsMode": "",
+            "ShmSize": 17179869184,
+            "Runtime": "runc",
+            "Isolation": "",
+            "CpuShares": 0,
+            "Memory": 0,
+            "NanoCpus": 0,
+            "CgroupParent": "",
+            "BlkioWeight": 0,
+            "BlkioWeightDevice": [],
+            "BlkioDeviceReadBps": [],
+            "BlkioDeviceWriteBps": [],
+            "BlkioDeviceReadIOps": [],
+            "BlkioDeviceWriteIOps": [],
+            "CpuPeriod": 0,
+            "CpuQuota": 0,
+            "CpuRealtimePeriod": 0,
+            "CpuRealtimeRuntime": 0,
+            "CpusetCpus": "",
+            "CpusetMems": "",
+            "Devices": [],
+            "DeviceCgroupRules": null,
+            "DeviceRequests": [
+                {
+                    "Driver": "",
+                    "Count": -1,
+                    "DeviceIDs": null,
+                    "Capabilities": [
+                        [
+                            "gpu"
+                        ]
+                    ],
+                    "Options": {}
+                }
+            ],
+            "MemoryReservation": 0,
+            "MemorySwap": 0,
+            "MemorySwappiness": null,
+            "OomKillDisable": null,
+            "PidsLimit": null,
+            "Ulimits": null,
+            "CpuCount": 0,
+            "CpuPercent": 0,
+            "IOMaximumIOps": 0,
+            "IOMaximumBandwidth": 0,
+            "MaskedPaths": [
+                "/proc/acpi",
+                "/proc/asound",
+                "/proc/interrupts",
+                "/proc/kcore",
+                "/proc/keys",
+                "/proc/latency_stats",
+                "/proc/sched_debug",
+                "/proc/scsi",
+                "/proc/timer_list",
+                "/proc/timer_stats",
+                "/sys/devices/virtual/powercap",
+                "/sys/firmware"
+            ],
+            "ReadonlyPaths": [
+                "/proc/bus",
+                "/proc/fs",
+                "/proc/irq",
+                "/proc/sys",
+                "/proc/sysrq-trigger"
+            ],
+            "Init": true
+        },
+        "Storage": {
+            "RootFS": {
+                "Snapshot": {
+                    "Name": "overlayfs"
+                }
+            }
+        },
+        "Mounts": [
+            {
+                "Type": "bind",
+                "Source": "/home/praneet/models-cache/DeepSeek-V4.1-Flash-1214",
+                "Destination": "/model",
+                "Mode": "ro",
+                "RW": false,
+                "Propagation": "rprivate"
+            },
+            {
+                "Type": "bind",
+                "Source": "/buffer/vllm-cache/deepseek-v41-flash",
+                "Destination": "/root/.cache/vllm",
+                "Mode": "",
+                "RW": true,
+                "Propagation": "rprivate"
+            },
+            {
+                "Type": "bind",
+                "Source": "/home/praneet/Workspace/github/pensive-ai-research/recipe/experiments/deep_gemm_moe_p2.py",
+                "Destination": "/usr/local/lib/python3.14/dist-packages/vllm/model_executor/layers/fused_moe/experts/deep_gemm_moe.py",
+                "Mode": "ro",
+                "RW": false,
+                "Propagation": "rprivate"
+            }
+        ],
+        "Config": {
+            "Hostname": "85ac513f7b61",
+            "Domainname": "",
+            "User": "",
+            "AttachStdin": false,
+            "AttachStdout": false,
+            "AttachStderr": false,
+            "ExposedPorts": {
+                "8000/tcp": {}
+            },
+            "Tty": false,
+            "OpenStdin": false,
+            "StdinOnce": false,
+            "Env": [
+                "VLLM_P2_COPY_BLOCK=4096",
+                "PYTORCH_CUDA_ALLOC_CONF=expandable_segments:True",
+                "VLLM_P2_MAX_ROWS=12",
+                "VLLM_P2_COPY_MODE=flat_i64",
+                "NCCL_P2P_DISABLE=0",
+                "VLLM_WORKER_MULTIPROC_METHOD=spawn",
+                "TORCHINDUCTOR_CACHE_DIR=/root/.cache/vllm/torchinductor",
+                "VLLM_P2_EXPERT_STAGING=1",
+                "VLLM_P2_DEDUP=1",
+                "VLLM_P2_MAX_SLOTS=72",
+                "PATH=/usr/local/cuda/bin:/usr/local/nvidia/bin:/usr/local/cuda/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin",
+                "NVARCH=x86_64",
+                "NVIDIA_REQUIRE_CUDA=cuda>=13.2 brand=unknown,driver>=535,driver<536 brand=grid,driver>=535,driver<536 brand=tesla,driver>=535,driver<536 brand=nvidia,driver>=535,driver<536 brand=quadro,driver>=535,driver<536 brand=quadrortx,driver>=535,driver<536 brand=nvidiartx,driver>=535,driver<536 brand=vapps,driver>=535,driver<536 brand=vpc,driver>=535,driver<536 brand=vcs,driver>=535,driver<536 brand=vws,driver>=535,driver<536 brand=cloudgaming,driver>=535,driver<536 brand=unknown,driver>=570,driver<571 brand=grid,driver>=570,driver<571 brand=tesla,driver>=570,driver<571 brand=nvidia,driver>=570,driver<571 brand=quadro,driver>=570,driver<571 brand=quadrortx,driver>=570,driver<571 brand=nvidiartx,driver>=570,driver<571 brand=vapps,driver>=570,driver<571 brand=vpc,driver>=570,driver<571 brand=vcs,driver>=570,driver<571 brand=vws,driver>=570,driver<571 brand=cloudgaming,driver>=570,driver<571 brand=unknown,driver>=580,driver<581 brand=grid,driver>=580,driver<581 brand=tesla,driver>=580,driver<581 brand=nvidia,driver>=580,driver<581 brand=quadro,driver>=580,driver<581 brand=quadrortx,driver>=580,driver<581 brand=nvidiartx,driver>=580,driver<581 brand=vapps,driver>=580,driver<581 brand=vpc,driver>=580,driver<581 brand=vcs,driver>=580,driver<581 brand=vws,driver>=580,driver<581 brand=cloudgaming,driver>=580,driver<581 brand=unknown,driver>=590,driver<591 brand=grid,driver>=590,driver<591 brand=tesla,driver>=590,driver<591 brand=nvidia,driver>=590,driver<591 brand=quadro,driver>=590,driver<591 brand=quadrortx,driver>=590,driver<591 brand=nvidiartx,driver>=590,driver<591 brand=vapps,driver>=590,driver<591 brand=vpc,driver>=590,driver<591 brand=vcs,driver>=590,driver<591 brand=vws,driver>=590,driver<591 brand=cloudgaming,driver>=590,driver<591",
+                "NV_CUDA_CUDART_VERSION=13.2.75-1",
+                "CUDA_VERSION=13.2.1",
+                "LD_LIBRARY_PATH=/usr/local/nvidia/lib64:/usr/local/cuda/lib64:/usr/local/cuda/lib64:/usr/local/nvidia/lib:/usr/local/nvidia/lib64:/usr/local/cuda/lib64",
+                "NVIDIA_VISIBLE_DEVICES=all",
+                "NVIDIA_DRIVER_CAPABILITIES=compute,utility",
+                "DEBIAN_FRONTEND=noninteractive",
+                "CUDA_HOME=/usr/local/cuda",
+                "CRIU_CUDA_PLUGIN_DIR=/usr/local/lib/criu",
+                "UV_HTTP_TIMEOUT=500",
+                "UV_INDEX_STRATEGY=unsafe-best-match",
+                "UV_LINK_MODE=copy",
+                "UV_PYTHON_INSTALL_DIR=/opt/uv/python",
+                "UV_CACHE_DIR=/opt/uv/cache",
+                "UV_COMPILE_BYTECODE=1",
+                "UV_OVERRIDE=/etc/uv-overrides.txt",
+                "VLLM_ENABLE_CUDA_COMPATIBILITY=0",
+                "VLLM_CUDA_COMPATIBILITY_PATH=/usr/local/cuda/compat",
+                "TORCH_CUDA_ARCH_LIST=7.5 8.0 8.6 8.9 9.0 10.0 12.0",
+                "VLLM_USAGE_SOURCE=production-docker-image",
+                "VLLM_BUILD_COMMIT=94e09ea83c2bc6fcdf169fe80694dfb9b97f14c1",
+                "VLLM_BUILD_PIPELINE=019d130e-464e-4ff7-b84b-492992c0c06b",
+                "VLLM_BUILD_URL=https://buildkite.com/vllm/release-v2/builds/11895",
+                "VLLM_IMAGE_TAG=vllm/vllm-openai:nightly-94e09ea83c2bc6fcdf169fe80694dfb9b97f14c1"
+            ],
+            "Cmd": [
+                "/model",
+                "--tensor-parallel-size",
+                "2",
+                "--pipeline-parallel-size",
+                "1",
+                "--served-model-name",
+                "deepseek-ai/DeepSeek-V4.1-Flash-1214",
+                "--max-model-len",
+                "524288",
+                "--max-num-seqs",
+                "12",
+                "--gpu-memory-utilization",
+                "0.92",
+                "--disable-custom-all-reduce",
+                "--max-parallel-loading-workers",
+                "1",
+                "--host",
+                "0.0.0.0",
+                "--cpu-offload-gb",
+                "90",
+                "--cpu-offload-params",
+                "experts",
+                "--kv-cache-memory-bytes",
+                "6442450944",
+                "--enable-auto-tool-choice",
+                "--tool-call-parser",
+                "deepseek_v41",
+                "--reasoning-parser",
+                "deepseek_v41"
+            ],
+            "Image": "vllm/vllm-openai:nightly",
+            "Volumes": null,
+            "WorkingDir": "/vllm-workspace",
+            "Entrypoint": [
+                "vllm",
+                "serve"
+            ],
+            "Labels": {
+                "ai.vllm.build.commit": "94e09ea83c2bc6fcdf169fe80694dfb9b97f14c1",
+                "ai.vllm.build.pipeline": "019d130e-464e-4ff7-b84b-492992c0c06b",
+                "ai.vllm.build.url": "https://buildkite.com/vllm/release-v2/builds/11895",
+                "ai.vllm.image.tag": "vllm/vllm-openai:nightly-94e09ea83c2bc6fcdf169fe80694dfb9b97f14c1",
+                "maintainer": "NVIDIA CORPORATION <cudatools@nvidia.com>",
+                "org.opencontainers.image.revision": "94e09ea83c2bc6fcdf169fe80694dfb9b97f14c1",
+                "org.opencontainers.image.source": "https://github.com/vllm-project/vllm",
+                "org.opencontainers.image.url": "https://buildkite.com/vllm/release-v2/builds/11895",
+                "org.opencontainers.image.version": "vllm/vllm-openai:nightly-94e09ea83c2bc6fcdf169fe80694dfb9b97f14c1"
+            }
+        },
+        "NetworkSettings": {
+            "SandboxID": "9285cc2d8f352fa699b5607c088315f5c9b43bb28d8cfabc401c0baa2116adf8",
+            "SandboxKey": "/var/run/docker/netns/9285cc2d8f35",
+            "Ports": {
+                "8000/tcp": [
+                    {
+                        "HostIp": "0.0.0.0",
+                        "HostPort": "8094"
+                    },
+                    {
+                        "HostIp": "::",
+                        "HostPort": "8094"
+                    }
+                ]
+            },
+            "Networks": {
+                "bridge": {
+                    "IPAMConfig": null,
+                    "Links": null,
+                    "Aliases": null,
+                    "DriverOpts": null,
+                    "GwPriority": 0,
+                    "NetworkID": "636af1189fed7f54b6f47f76a9239e2d7e32d99f47d7677d592fd107d2a9ae53",
+                    "EndpointID": "2e74d8e08705c6511080dab4fb19b9b382b2c0a5b5a955dc8d18e9f6f27eba08",
+                    "Gateway": "172.17.0.1",
+                    "IPAddress": "172.17.0.2",
+                    "MacAddress": "3a:26:6b:bf:30:98",
+                    "IPPrefixLen": 16,
+                    "IPv6Gateway": "",
+                    "GlobalIPv6Address": "",
+                    "GlobalIPv6PrefixLen": 0,
+                    "DNSNames": null
+                }
+            }
+        },
+        "ImageManifestDescriptor": {
+            "mediaType": "application/vnd.docker.distribution.manifest.v2+json",
+            "digest": "sha256:625cc8cb513fad7429075165063fdcb381bb93448f9e89b93932d9a94cf33671",
+            "size": 8484,
+            "platform": {
+                "architecture": "amd64",
+                "os": "linux"
+            }
+        }
+    }
+]

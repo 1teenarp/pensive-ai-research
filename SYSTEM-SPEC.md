@@ -1,6 +1,22 @@
 # System Specifications — build "pensive"
 
-> **STATUS BANNER (updated 2026-12-16).**
+> **STATUS BANNER (updated 2026-12-18).**
+> - **2026-12-18 (R-111…R-124): DeepSeek-V4.1-Flash-1214 — P0 profile → P2 expert-staging overlay
+>   PROVEN + PROMOTED; canonical :8094 now at 12.20 tok/s single (ITL 77.8 ms, +31.9 %) and
+>   23.54 tok/s aggregate @ c=12 (R-124 single-pass; fork 24.38/481.7; baseline 17.23/688.3,
+>   +36.6 %); c=1/2/4/8/12 = 12.20/13.86/17.13/21.21/23.54; broad deterministic accuracy 6/6 exact
+>   (max 7.15e-7 one-ULP logprob at 3923-tok depth; tool_calls exact).** P0 (R-111/R-113) proved
+>   the 103.3 ms round was 91 % a serial 27-layer UVA-offloaded MoE chain (94.18 ms). P2 overlay
+>   (`recipe/experiments/deep_gemm_moe_p2.py`, bind-mounted over vLLM deep_gemm_moe.py; canonical
+>   launcher default `P2_EXPERT_STAGING=1`, rollback `0`): graph-safe Triton unique-expert dedup
+>   (0.028 ms) + int64 vectorized copy of only unique active experts from UVA host into 0.63 GiB
+>   GPU staging at 25.6 GB/s (91 % bulk DMA; 1.81× stride/byte index_select), preserving TMA scale
+>   strides, same DeepGEMM kernels; prefill (>12 rows) and GPU-resident layers bypass untouched.
+>   Dedup was essential: staging duplicates lost −26 % at c=12 (R-120); unique union (U≈48 at
+>   c=12) flipped it to +42 % in the fork (R-122). VRAM margin 10.20 GiB/card pre-deep at launch,
+>   9.19 GiB post-sweep (>5 GiB watch; monitor creep). Pushed model-dir `run.sh` bundles the
+>   overlay under `.pensive-patches/` + pinned GitHub URL fallback. Remaining ladder (routing-skew
+>   probe, copy-engine/TMA tuning, promoted-P2 profile, overlap/hot-set cache): plan §2.1.
 > - **2026-12-16 (R-100…R-103): DeepSeek-V4.1-Flash-1214 — placement fix + seqs=12 = new best:
 >   9.25 tok/s single (ITL 103.8 ms), 17.23 tok/s aggregate @ c=12.** (R-101) The UVA offloader's
 >   default fills `--cpu-offload-gb` in declaration order (vLLM #54593; fix #54610 closed unmerged),

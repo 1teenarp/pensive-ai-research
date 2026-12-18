@@ -53,6 +53,20 @@ a full entry whenever something failed, surprised you, or moved a number.
 
 | # | Date (local) | Model · stage | Changed | Outcome | Detail |
 |---|---|---|---|---|---|
+| **R-124** | 2026-12-18 19:43→20:14 | deepseek-ai/DeepSeek-V4.1-Flash-1214 · stage `serve` — **P2 PROMOTION VALIDATION: canonical relaunched on the new P2 defaults (staging+dedup, flat_i64 block=4096), broad accuracy 6/6 EXACT, concurrency curve above baseline at every point — promoted server LEFT RUNNING on :8094** | canonical launcher defaults (parent-promoted): P2 expert staging ON (`VLLM_P2_EXPERT_STAGING=1 P2_DEDUP=1 P2_MAX_ROWS=12 P2_MAX_SLOTS=72 P2_COPY_MODE=flat_i64 P2_COPY_BLOCK=4096`) + patch bind-mount over vllm `deep_gemm_moe.py`; `MODEL=` dev-copy override only; rollback env `P2_EXPERT_STAGING=0` available and NOT needed | **PASS — promotion validated; left serving.** Old baseline canonical snapshotted then stopped (R-088b fallback; GPUs 2 MiB + Shmem 6.5 MB). Promoted launch verified end-to-end: `docker inspect` shows the P2 patch mount over `.../fused_moe/experts/deep_gemm_moe.py` + `VLLM_P2_EXPERT_STAGING=1 P2_DEDUP=1 P2_MAX_ROWS=12 P2_MAX_SLOTS=72 P2_COPY_MODE=flat_i64 P2_COPY_BLOCK=4096`; logs: `prewarmed triton dedup/copy kernels ... block=4096` (profile_run), `allocated staging buffers ... copy_mode=flat_i64 modes=w1:flat_i64 w1s:flat_i64 w2:flat_i64 w2s:flat_i64 strides=w1s(92160, 1, 2304) w2s(46080, 1, 5120)`, `dedup copy path active slots=72/6/48/24 ... block=4096` (capture batches), `gate check ... is_uva=True marker=True can=True` (6 capture-batch gate lines) + prefill rows=8192 `can=False`; `/v1/models` max_model_len 524288; smoke `17×23 → '391'`; readbacks exact: offload **90.7**, loading **50.56 GiB**, KV **2,445,538 tok = 4.66×**, graphs PIECEWISE 7/7 + FULL 5/5 + decoder-replay 6/6, GPU **62,970 MiB/card at launch → margin 10.20 GiB** (≥9.5 gate; 64,000 MiB / 9.19 GiB after the bench sweep = concurrent-KV/workspace growth, >5 GiB watch), Shmem 608 GiB, MemAvail 329–330 GiB, caps 250 W, EDAC 0, **0 new Xids** (14 total this boot, all bare-probe `python3`). **BROAD ACCURACY GATE (evidence/v41-p2-staging/baseline-accuracy-broad.json → patched-accuracy-broad.json): 6/6 PASS** — token_ids EXACTLY equal (arithmetic 17, primes 57, code_fib 37, logic 31, long_needle 8 @3923-tok prompt, tool_weather 40), chosen-token logprobs max abs diff **0.0 on 5/6 and 7.15e-07 on long_needle** (one float32 ULP at 3923-token depth — 10³ below the 1e-3 material bar), content/reasoning/finish exactly equal on all 6, tool_weather `tool_calls` name+arguments exactly equal. **CONCURRENCY SWEEP (p2_bench.py, 384 tok, temp 1.0, thinking on, warmup discarded, windowed ITL, 1 pass/level): c=1 12.20 / 77.8 ms; c=2 13.86 / 137.7; c=4 17.13 / 225.8; c=8 21.21 / 368.8; c=12 23.54 / 497.7 — every point above the baseline curve (9.25/10.87/12.37/15.30/17.23): +31.9 % / +27.5 % / +38.5 % / +38.6 % / +36.6 %; reproduces R-122's fork numbers within −3.4 % at c=12 (single pass; R-122 mean was 24.38 over 2 passes).** **Access-log audit: CLEAN — 51 request lines at close, ALL from 172.17.0.1 (docker bridge = host-local: launcher poll, smokes, accuracy gate, bench); baseline was 4 lines pre-probes; zero external/tailnet clients, no contaminated passes.** Final state: **promoted P2 canonical `deepseek-v41-flash-serve` UP on 0.0.0.0:8094, HTTP 200, capture klog fresh, EDAC 0** — left running per parent instruction; no rollback needed. Evidence: `evidence/v41-p2-promotion/` (patched-accuracy-broad.json, promoted-bench-c{1-2,4,8,12}.json, promoted-canonical.log, promoted-inspect.json, launch log). | [below](#r-124) |
+| **R-123** | 2026-12-18 18:36→18:54 | deepseek-ai/DeepSeek-V4.1-Flash-1214 · stage `serve` — **RESTORE after the P2 dedup-fork window (R-122)** | none — canonical proven recipe relaunched UNCHANGED from the NVMe dev-copy (`MODEL=` override only, per campaign §5) | **PASS — proven config serving :8094 again, verified end-to-end.** `/v1/models` `max_model_len: 524288`; smoke `17×23 → '391'` finish=stop; launch readbacks exact: offload **90.7**/wkr, loading **50.56 GiB**, KV **2,445,538 tok = 4.66× @ 512K**, margin **10.84 GiB/card** (62,318 MiB, staging buffers gone with the fork), Shmem 608 GiB / MemAvail 329 GiB, caps 250 W, EDAC 0, **0 new Xids** (14 total this boot, all bare-probe `python3`), mounts = model + vllm-cache only, 0 `VLLM_P2_*` env (docker inspect), access log local-only. Parent handover complete. | [below](#r-123) |
+| **R-122** | 2026-12-18 18:13→18:35 | deepseek-ai/DeepSeek-V4.1-Flash-1214 · stage `tune` — **P2.2c Triton dedup microbench + P2 dedup-staging fork A/B (flat_i64 + `VLLM_P2_DEDUP=1` block=4096)** | ONE variable vs R-120 run-3: unique-expert dedup before the vectorized copy (Triton `_dedup_kernel` + `_copy_unique_kernel`, prewarmed during profile_run); serving config otherwise byte-identical (ctx 512K, seqs 12, cap-90/experts, 6 GiB arena, graphs, parsers, loopback :8195) | **BOTH SUCCESS GATES MET — c=1 +31.8 % AND c=12 +41.5 % vs baseline; accuracy ZERO divergence for the third consecutive implementation.** Dedup microbench (bare-container safe, no DeepGEMM): `dedup_ok=True` + `copy_ok=True` on ALL sets incl. `pad_mixed` (−1 padding + duplicates) and 72-slot duplicate sets; dedup kernel ~0.027–0.029 ms (negligible); BLOCK 1024/2048/4096/8192 tied (±0.1 %) → 4096; copy-only GB/s: slots6_unique 25.57 (53.8 MiB), slots72_uniform(U=62) 22.71 ms/25.67, **slots72_skew48(U=48) 17.58 ms/25.66 (430.3 MiB unique — the dedup win)**, pad_mixed 25.46 — all ≥22 GB/s gate. Fork run 4: `prewarmed triton dedup/copy kernels ... block=4096` during profile_run; `allocated staging buffers ... copy_mode=flat_i64 modes=w1:flat_i64 w1s:flat_i64 w2:flat_i64 w2s:flat_i64`; `dedup copy path active slots=48/24 topk=6 block=4096`; `staging active rows=8/4 ...`; `gate check ... is_uva=True marker=True can=True` on the 27 offloaded layers; prefill rows=8192 can=False; readbacks exact (90.7 / 50.56 GiB / KV 2,445,538 / 4.66×, graphs 7/5/6, margin **10.20 GiB**), 0 CE/Xid, loopback-only. **Accuracy gate: PASS, ZERO divergence** (token_ids exactly equal 17 & 57 tok, chosen logprobs max abs diff = 0.0, content identical, 391/Seine ✓). **Benchmark (campaign §4, warmup discarded, windowed ITL): c=1 12.16/12.20/12.21 tok/s (mean 12.19) / ITL 77.7 ms vs baseline 9.25/103.8 = +31.8 %/−25.1 % (dedup-neutral at U=6=slots, −0.11 vs run-3 = noise); c=12 24.58/24.17 tok/s (mean 24.38) / ITL 479.3/484.0 ms (mean 481.7) vs baseline 17.23/688.3 = +41.5 %/−30.0 % and vs run-3 12.71/935.9 = +91.7 %/−48.5 %.** All passes finish=length 384 tok; spreads ±0.4 % (c=1) / ±1.7 % (c=12); loopback-only, 0 external clients (45 request lines, all local). **Decision for parent: the full P2 mechanism (dedup + vectorized copy + staged HBM GEMM) is now accuracy-exact and FASTER THAN BASELINE at BOTH points — c=1 12.19 tok/s (+32 %) and c=12 24.38 tok/s (+42 %). Promotion candidate: parent to review; canonical defaults untouched. Caveat to note: c=12 gain size depends on the routing-union size at real workloads (bench union U≈48; the copybench uniform-U=62 case predicts ~+22 % not +42 %).** Evidence: `evidence/v41-p2-staging/` (dedupbench-gpu0.{json,log}, fork-dedup-run4.log, fork-dedup-bench-c{1,12}.json, fork-dedup-bench-c12.log, patched-accuracy-dedup.json). | [below](#r-122) |
+| **R-121** | 2026-12-18 16:33→16:53 | deepseek-ai/DeepSeek-V4.1-Flash-1214 · stage `serve` — **RESTORE after the P2 vectorized-staging window (R-120)** | none — canonical proven recipe relaunched UNCHANGED from the NVMe dev-copy (`MODEL=` override only, per campaign §5) | **PASS — proven config serving :8094 again, verified end-to-end.** `/v1/models` `max_model_len: 524288`; smoke `17×23 → '391'` finish=stop; launch readbacks exact: offload **90.7**/wkr, loading **50.56 GiB**, KV **2,445,538 tok = 4.66× @ 512K**, margin **10.84 GiB/card** (62,318 MiB, staging buffers gone with the fork), Shmem 608 GiB / MemAvail 330 GiB, caps 250 W, EDAC 0, **0 new Xids** (14 total this boot, all bare-probe `python3`), mounts = model + vllm-cache only, 0 `VLLM_P2_*` env (docker inspect), access log local-only. Parent handover complete. | [below](#r-121) |
+| **R-120** | 2026-12-18 16:02→16:30 | deepseek-ai/DeepSeek-V4.1-Flash-1214 · stage `tune` — **P2.2b copy-method microbench + P2 vectorized-staging fork A/B (flat_i64)** | Window 1: copybench only (no DeepGEMM import — bare-container safe; fixed one harness bug: `slice_copy` slot reshape). Window 2: fork run 3 = run-2 patch + parent's vectorized copy (`VLLM_P2_COPY_MODE=flat_i64`), serving config otherwise byte-identical canonical, loopback :8195 | **c=1 BIG WIN (+33 %), c=12 STILL REGRESSED (−26 %) — single-stream success gate MET, aggregate gate NOT; accuracy again ZERO-divergence.** Copybench (exact shapes, correctness ✓): slots=6 stride 3.99 ms/14.13 GB/s → **flat_i64 2.21 ms/25.56 GB/s (1.81×, 91 % of the 28.02 GB/s bulk DMA ceiling)**; slice_copy DMA ref 2.04/27.64; slots=72 ALL index_select modes converge ~25.6 GB/s (26.5 ms) — bandwidth-bound on DUPLICATED bytes (637 MB staged vs ~425 MB unique; slice_copy 24.4 ms/27.69 = the dedup headroom). **GATE PASSED → fork launched with flat_i64.** Fork run 3: `allocated staging buffers ... copy_mode=flat_i64 modes=w1:flat_i64 w1s:flat_i64 w2:flat_i64 w2s:flat_i64` (no stride fallback), `staging active rows=4/8 ...` + `gate check ... is_uva=True marker=True can=True` on the 27 offloaded layers (prefill rows=8192 correctly rejected), readbacks exact (90.7 / 50.56 GiB / KV 2,445,538 / 4.66×, graphs 7/5/6, margin **10.20 GiB**), 0 CE/Xid, loopback-only. **Accuracy gate: PASS, zero divergence** (token_ids exactly equal 17 & 57 tok, chosen logprobs max abs diff = 0.0, content identical, 391/Seine ✓). **Benchmark (campaign §4, warmup discarded, windowed ITL): c=1 12.29/12.30/12.33 tok/s (mean 12.30) / ITL 76.7 ms vs 9.25 / 103.8 = +33.0 % / −26.1 % — TARGET ≥10 % MET; c=12 12.75/12.67 (mean 12.71) / ITL 935.9 ms vs 17.23 / 688.3 = −26.2 % — unchanged from run-2, exactly as copybench predicted (slots=72 copy is bandwidth-bound on duplicates).** All passes finish=length 384 tok; spreads ±0.3 % (c=1) / ±0.6 % (c=12); loopback-only, 0 external clients. **Decision for parent: the single-stream mechanism is proven (accuracy-exact, +33 %); the remaining c=12 blocker is duplicate-expert staging — next lever = unique-expert dedup + id remap (copybench says ≤24.4 ms/layer at 27.7 GB/s vs UVA ~25.5 ⇒ c=12 could flip positive); do not promote as-is (c=12 regression).** Evidence: `evidence/v41-p2-staging/` (copybench-gpu0.{json,log}, fork-vectorized-run3.log, fork-vectorized-bench-c{1,12}.json, fork-vectorized-bench-c12.log, patched-accuracy.json updated). | [below](#r-120) |
+| **R-119** | 2026-12-18 14:23→14:37 | deepseek-ai/DeepSeek-V4.1-Flash-1214 · stage `serve` — **RESTORE after the P2 fork A/B window (R-118)** | none — canonical proven recipe relaunched UNCHANGED from the NVMe dev-copy (`MODEL=` override only, per campaign §5) | **PASS — proven config serving :8094 again, verified end-to-end.** `/v1/models` `max_model_len: 524288`; smoke `17×23 → '391'` finish=stop; launch readbacks exact: offload **90.7**/wkr, loading **50.56 GiB**, KV **2,445,538 tok = 4.66× @ 512K**, margin **10.84 GiB/card** (62,318 MiB, staging buffers gone with the fork), Shmem 608 GiB, caps 250 W, EDAC 0, **0 new Xids** (all 14 this boot are probe `python3` processes), mounts = model + vllm-cache only, 0 `VLLM_P2_*` env (docker inspect), access log local-only. Parent handover complete. | [below](#r-119) |
+| **R-118** | 2026-12-18 13:08→14:22 | deepseek-ai/DeepSeek-V4.1-Flash-1214 · stage `tune` — **P2.2 selftest env-retry + P2 expert-staging fork A/B (accuracy + throughput)** | Window 1: selftest `--mode expandable` then `--mode canonical` (allocator-env hypothesis from R-116). Window 2: fork run 1 = parent's patch as-written → died on a staging-scale LAYOUT assert; run 2 = same patch + minimal experiment-artifact fix (`_p2_strided_stage`: staging scale buffers reproduce the source's TMA N-major strides — run1 original preserved in evidence). Serving config otherwise byte-identical canonical (ctx 512K, seqs 12, cap-90/experts, 6 GiB arena, graphs, parsers, loopback :8195) | **ACCURACY PERFECT / THROUGHPUT NEGATIVE — option (i) copy-then-compute staging FALSIFIED; not promotable.** Selftest env retry: `expandable_segments:True` and the full canonical container shape **both still fail** with the R-116 bare-container JIT fault (`cuBLASLt runtime.hpp:53: 3`) → allocator-env hypothesis falsified; fork proceeded per the parent's gate. Fork run 1 (13m41s, exit 1): staging gate engaged exactly as designed (`allocated staging buffers ... 0.630 GiB`, `staging active rows=2 slots=12`, `gate check ... is_uva=True marker=True can=True`; `is_uva=False` lines = the 13 GPU-resident layers, expected) then died `layout.hpp:124 sf.stride(-3)==sf.stride(-1)*sf.size(-1)` — contiguous staging scales vs the kernel-required N-major `(92160,1,2304)` layout. Fork run 2: **all staging lines correct with source-matched strides**, readbacks exact (90.7 / 50.56 GiB / KV 2,445,538 / 4.66×, graphs 7/5/6, margin **10.20 GiB** = canonical 10.84 − 0.64 GiB staging as predicted), 0 CE/Xid, loopback-only. **Accuracy gate: PASS with ZERO divergence** — both baseline requests replayed verbatim: token_ids exactly equal (17 & 57 tok), chosen-token logprobs **max abs diff = 0.0**, content identical, `391` + coherence ✓. **Benchmark (campaign §4, warmup discarded, windowed ITL, tight passes): c=1 7.88 tok/s / 122.8 ms vs 9.25 / 103.8 = −14.8 %; c=12 12.76 tok/s / 932.8 ms vs 17.23 / 688.3 = −25.9 %.** Mechanism: index_select still READS the UVA-mapped source (pays the PCIe/UVA read), then adds an HBM write + a second read in the GEMM + launches — staged ≈ 2.6 ms copy + ~1.5 ms HBM GEMM vs 3.49 ms in-kernel UVA (matches +0.68 ms/layer); at c=12 rows×topk slots include duplicate experts (~2× bytes vs unique-union). **Decision for parent: do NOT promote; pivot P2 to option (ii) side-stream prefetch (overlap, not copy) or the P1 whole-layer residency fallback (plan §5).** Evidence: `evidence/v41-p2-staging/` (fork-run{1,2}.log, selftest-gpu0-{expandable,canonical}.log, fork-bench-c{1,12}.json, patched-accuracy.json, run1-original patch, README). | [below](#r-118) |
+| **R-117** | 2026-12-18 12:33→12:45 | deepseek-ai/DeepSeek-V4.1-Flash-1214 · stage `serve` — **RESTORE after the P2.2 selftest window (R-116)** | none — canonical proven recipe relaunched UNCHANGED from the NVMe dev-copy (`MODEL=` override only, per campaign §5) | **PASS — proven config serving :8094 again, verified end-to-end.** `/v1/models` `max_model_len: 524288`; smokes `17×23 → '391'` + `Seine` finish=stop; launch readbacks exact: offload **90.7**/wkr, loading **50.56 GiB**, KV **2,445,538 tok = 4.66× @ 512K**, graphs PIECEWISE 7/7 + FULL 5/5 + decoder-replay 6/6 (**DeepGEMM JIT kernels launched fine inside the serve container** — the R-116 probe fault does not reproduce here), numactl canonical `--cpunodebind=3 --preferred=3` / `--cpunodebind=2 --preferred=2`; margin **10.84 GiB/card** pre-deep-ctx (73,415 − 62,318); Shmem 608 GiB / MemAvail ~329 GiB; caps 250 W; EDAC 0/0; capture klog fresh; **0 new Xids** during the load; mounts = model + vllm-cache only (no P2 patch, no `VLLM_P2_*` env — verified via `docker inspect`); access log since restore = 172.17.0.1 only. | [below](#r-117) |
+| **R-116** | 2026-12-18 11:33→12:31 | deepseek-ai/DeepSeek-V4.1-Flash-1214 · **P2.2 expert-staging selftest + diagnosis probes (fork NOT launched — parent gate tripped)** | P2 patch/launcher untested; window variable = container/process context only (selftest + 6 `--rm` probe containers, no model weights, no config change) | **GATE FAILED — selftest errors deterministically; fork launch correctly withheld per the parent's gate.** The selftest dies at the **first DeepGEMM JIT GEMM launch**: `cuBLASLt error (runtime.hpp:53): 3` or `lazy_cuLaunchKernelEx … CUDA error 719 (LAUNCH_FAILED)` + **Xid 43** per failing process (GPU0 11:50, GPU1 11:54, 10 Xids total, all probe `python3`). Ruled out (one variable each): GPU0-vs-GPU1, warm-vs-cold JIT cache, kernel config (server's own cached `a62c5d4b…` config also faults), canonical container flags (`--init`/`SYS_PTRACE`/apparmor/shm), NUMA binding (`--cpunodebind=3 --preferred=3`), cuBLASLt handle path (`DG_USE_PYTORCH_CUBLASLT_HANDLE=1` removes the cuBLASLt error, 719 remains). **Working in the same processes:** torch matmul (incl. bf16/fp16 tensor-core), cupy NVRTC kernels, driver-API `cuModuleLoadData`+`cuModuleGetFunction`+launch of NVRTC PTX, precompiled deep_gemm ops (scale transform) → GPU healthy; the fault is specific to the deep_gemm JIT launch path in bare probe containers. **The serve container launches the same kernels fine** (R-117 graph capture) → environmental; first suspect `PYTORCH_CUDA_ALLOC_CONF=expandable_segments:True` (set by the serve container, absent in every probe; untested — testing needed another :8094 stop). Selftest harness bug fixed en route: w2_scale transform `k=2304`→**1152** (matches `oracle/mxfp4.py`; assertion math 36×32=1152). Classification: **Class 1 software** (probe-container deep_gemm JIT launch fault; no CEs, host up, no reset). Staging mechanism itself **not** implicated — never reached. Evidence: `evidence/v41-p2-staging/` (all logs, kernel.cu diffs, README). | [below](#r-116) |
+| **R-114** | 2026-12-18 09:13→09:18 | deepseek-ai/DeepSeek-V4.1-Flash-1214 · **P2.1 transfer-path microbenchmark** (GPUs stopped for the window) | none serving-side — canonical :8094 stopped for a clean-PCIe window; benchmark = pinned H2D vs UVA zero-copy reads on idle GPUs (`recipe/experiments/p2_microbench.py` via new `p2_microbench_run.sh` wrapper; one GPU at a time) | **PASS — both GPUs exit 0, no errors.** Bulk pinned H2D **28.0 GB/s** at both 56.5 MB and 1 GiB (28.02/28.03 G0, 27.95/27.97 G1) — R-103's 27.5 confirmed. **24-slice expert copies 27.6 GB/s (−1.3 %)**, **6 packed chunks 27.9 (−0.3 %)** vs 1 contiguous 28.0 — DMA-size/slicing overhead ~nil at these shapes. **UVA zero-copy kernel reads: contiguous 24.8, full 3.36 GiB layer 24.5, 24 slices 22.9 GB/s = 88 % of bulk** (HBM baseline 276); `copy_` from UVA view 28.0. **Copy bandwidth unchanged under GEMM interleave** (same-stream 28.0, side-stream 27.9 GB/s; gemm 0.26 ms, wall 2.05 ms ≈ copy time). ⇒ The live 13.7–14.5 GiB/s stream (~53 % of bulk) is **not** copy-size or launch-interleave loss — the gap lives in how DeepGEMM consumes the UVA mapping (fault-driven reads/serialization); a copy-then-compute staging path can reach ~28 GB/s. Teardown: `--stop` rm -f silent-fail → kill+wait fallback (exit 137 @ 67 s, R-088b pattern), GPUs 2 MiB + Shmem 0 verified pre-bench; EDAC 0/0 delta 0; host up throughout. Evidence: `evidence/v41-p2-microbench/`. | [below](#r-114) |
+| **R-115** | 2026-12-18 09:18→09:31 | deepseek-ai/DeepSeek-V4.1-Flash-1214 · stage `serve` — **RESTORE after the P2.1 microbenchmark window (R-114)** | none — canonical proven recipe relaunched UNCHANGED from the NVMe dev-copy (`MODEL=` override only, per campaign §5) | **PASS — proven config serving :8094 again, verified end-to-end.** `/v1/models` `max_model_len: 524288`; smoke `17×23 → '391'` finish=stop; launch readbacks exact: offload **90.7**/wkr, loading **50.56 GiB**, KV **2,445,538 tok = 4.66× @ 512K**, worker numactl canonical `--cpunodebind=3 --preferred=3` / `--cpunodebind=2 --preferred=2`; margin **10.85 GiB/card** (73,415 − 62,310) pre-deep-ctx; Shmem 608 GiB / MemAvail ~330 GiB steady; caps 250 W read back; EDAC 0/0; capture klog fresh; port 8094 HTTP 200. Parent handover complete. | [below](#r-115) |
+| **R-113** | 2026-12-18 06:22 | deepseek-ai/DeepSeek-V4.1-Flash-1214 · **P0 trace analysis (parent, no restart)** | none — analysis of R-111 torch-profiler traces; first step (ext=1) excluded as profiler-start artifact (one 140.46 ms NCCL kernel on rank0) | **P0 COMPLETE — corrected decode-round breakdown; P2 is the critical path, P3/P4 negligible, P1 cheap support.** Steady 5 steps × 2 ranks: wall **103.33 ms**, GPU busy **102.97 ms** (99.5%), kernel sum **143.53 ms** (1.39× overlap, 1–2 streams active). **Host-offloaded routed-expert MoE 94.18 ms** = **27 layers × 3.49 ms serial** (span **99.50 ms = 96% of wall**; includes in-kernel UVA wait; explicit H2D ≈ 0) vs **13 GPU-resident layers 1.11 ms total = 0.085 ms/layer (41× faster)**; resident-layer tail 3.56 ms. **Dense flashinfer GEMMs 40.73 ms** kernel sum, 39% wall active, mostly overlapped behind host MoE (34.4% wall fi+host_moe; 55% solo host_moe). Others: elementwise/indexer 4.68, mHC 0.78, sparse MLA 0.61, embed/gather 0.39, **NCCL all-reduce 0.95 (81/step)**, all-gather 0.026, uncat 0.10 ms. **CORRECTION to R-111:** its NCCL 24.2 ms was the excluded profiler-start artifact; steady NCCL ≈0.95 ms/step (not the bottleneck). `nvidia-smi` 100% util @ 90–106 W = stall-bound. **Decision:** P2 stream packing/prefetch = only credible ≥10% lever (up to ~2× if UVA stream approaches 27.5 GB/s bulk; dense ~41 ms becomes next floor); P1 cheap (each full host layer moved saves ~3.4 ms = 3.3% single; ~3.36 GiB/rank/layer; arena 6→4 + 1 layer fits margin gate); P3/P4 defer. Traces/summary copied to `evidence/v41-p0-profile/`; analyzer `recipe/experiments/p0_analyze_trace.py`. | [below](#r-113) |
+| **R-112** | 2026-12-18 05:10 | deepseek-ai/DeepSeek-V4.1-Flash-1214 · stage `serve` — **RESTORE after the P0 profile window (R-111)** | none — canonical proven recipe relaunched UNCHANGED from the NVMe dev-copy (`MODEL=` override only, per SOP) | **PASS — proven config serving :8094 again, verified end-to-end.** `/v1/models` reports `max_model_len: 524288`; smoke `17×23 → '391'` finish=stop; launch readbacks exact: offload **90.7**/wkr, loading **50.56 GiB**, KV **2,445,538 tok = 4.66× @ 512K**, graphs PIECEWISE+FULL+decoder-replay, margin **10.8 GiB/card** pre-deep-ctx (73,415 − 62,318), Shmem 608 GiB steady, caps 250 W read back, EDAC 0 CE, worker numactl canonical `--preferred=3`/`--preferred=2`, mounts = model + vllm-cache only (no test mounts), port 8094 all-ifaces HTTP 200. Fork `deepseek-v41-flash-p0-serve` stopped + removed first (R-088b pattern: exit 137, GPUs 2 MiB + Shmem 8.9 MB verified before relaunch). Parent session handover complete. | [below](#r-112) |
+| **R-111** | 2026-12-18 04:31 | deepseek-ai/DeepSeek-V4.1-Flash-1214 · stage `tune` — **P0: profiled TP2 decode-round capture** | profiler instrumentation only vs R-110 serving config: `--profiler-config` torch CPU+CUDA → `/profiles` (+`/start_profile` delay=1/max=6, prefix `p0-c1`) + namespaced loopback fork (NAME `…-p0-serve`, PORT **8194**, BIND_HOST **127.0.0.1**); serving flags byte-identical canonical (ctx 524288, seqs 12, offload 90 experts, KV 6 GiB, graphs, parsers, dev-copy MODEL) | **PASS — clean torch-profiler trace of 6 steady-state TP2 decode steps at baseline ITL.** Warmups discarded (P6): medians 103.87/103.93 ms = baseline reproduced; capture median 104.00 ms. `/start_profile`+`/stop_profile` both 200; 6 steps recorded (kernel rows exactly 6 steps: 40 MoE GEMMs, 81 NCCL ARs, 210 flashinfer GEMMs per step). First-order split (rank0, kernel self-time ÷6, Σ CUDA 1015 ms > 770 ms wall = multi-stream overlap): **MoE routed-expert GEMMs 95.5 ms/step** (deep_gemm fp8_fp4 — **includes the in-kernel UVA fault wait: explicit H2D memcpys ≈ 0**), flashinfer GEMMs 42.3, **NCCL all-reduce 24.2** (81/step @ 299 µs), others ~6.4, mHC 0.8, **sparse-MLA attention 0.6, Engram/logits all-gathers 0.045** (5/step). GPU window 0.770 s; `nvidia-smi` 100 % util @ 90–106 W = stall-bound confirmed. Files: rank0 861,755 B + rank1 862,619 B traces (+ frontend 845 B) + per-rank `profiler_out.txt`, gzip-verified, in `/var/tmp/p0-profile`. Fork torn down; canonical restored (R-112). **Parent analyzes traces → P1–P4 budget.** **CORRECTION 2026-12-18 (R-113):** the 24.2 ms NCCL and pooled 95.5 ms MoE figures averaged the profiler-start step (ext=1), which carries one 140.46 ms NCCL kernel on rank0; steady 5 steps are **NCCL all-reduce 0.95 ms/step** and MoE **94.18 ms host (27 layers) + 1.11 ms resident (13 layers)** — see R-113. | [below](#r-111) |
 | **R-110** | 2026-12-17 17:28 | deepseek-ai/DeepSeek-V4.1-Flash-1214 · stage `serve` — **RESTORE after E2a/E2b** | none — canonical proven recipe relaunched UNCHANGED from the NVMe dev-copy (R-105 defaults) | **PASS — proven config serving :8094 again, verified end-to-end.** `/v1/models` reports `max_model_len: 524288` for `deepseek-ai/DeepSeek-V4.1-Flash-1214`; smoke `17×23 → '391'` finish=stop; launch readbacks exact: offload **90.7**/wkr, loading **50.56 GiB**, KV **2,445,538 tok = 4.66× @ 512K**, graphs PIECEWISE+FULL, margin **10.8 GiB/card** pre-deep-ctx → **8.18 GiB** after a 306,875-tok deep probe (prefill 1.144 ms/tok linear, deep ITL 104.4 ms, both needles verbatim, 0 preemptions), Shmem 608 GiB, caps 250 W read back, EDAC 0/0 delta 0, worker numactl canonical `--preferred=3`/`--preferred=2` (no test mounts; E2a/E2b ran as pure env-override runs). Both test containers stopped + removed (R-088b slow-teardown pattern ~95–100 s each, GPUs verified 2 MiB + Shmem released before each relaunch). Parent session handover complete. | [below](#r-110) |
 | **R-109** | 2026-12-17 17:03 | deepseek-ai/DeepSeek-V4.1-Flash-1214 · stage `tune` — **E2b: cap 90→88 on top of E2a** | ONE lever vs R-108 config: `CPU_OFFLOAD_GB` 90→**88** (KV arena 4 GiB kept; test identity `deepseek-v41-flash-e2b-serve` :8096, dev-copy MODEL) | **SMALL WIN, P-N RATE CONFIRMED, ALL GATES GREEN.** Placement readback: offload 90.7→**89.52**, loading 50.56→**51.75 GiB** (+1.19 GiB/rank into VRAM — the cap bought 1.19, not 2.0: per-tensor granularity of the experts pool). c=1 **9.34/9.34 tok/s (ITL 102.9/103.0 ms)** vs 9.25/103.8 = **+1.0 %, −0.9 ms — outside the ±0.1 % c=1 noise band and matching the ~1.1 ms/GiB exchange rate at 1.19 GiB**; c=12 17.40/17.43 (ITL 681.6/680.6) vs 17.23/688.3 = +1.1 % mean, tight passes but inside the ±1.2–1.9 % c=12 band. KV 1,630,343/3.11× unchanged; smoke `391` ✓; deep probe (306,875 tok): prefill 1.143 ms/tok linear, deep ITL 103.4 = short-ctx, both needles perfect, 0 preemptions; **margin 11.7 GiB pre-deep / 8.9 GiB post-deep — > 5 GiB watch rule PASSED**; 0 CE, logs clean. Decision for parent: promote 88+4 GiB (pays +1 % single for 1.9 GiB less margin) or hold proven 90+6 GiB. | [below](#r-109) |
 | **R-108** | 2026-12-17 16:26 | deepseek-ai/DeepSeek-V4.1-Flash-1214 · stage `tune` — **E2a: KV arena 6→4 GiB** | ONE lever vs R-107 config: `KV_CACHE_MEMORY_BYTES` 6442450944→**4294967296** (test identity `deepseek-v41-flash-e2a-serve` :8096, dev-copy MODEL) | **NEUTRAL on throughput, WIN on margin — E2b precondition met.** c=1 9.24/9.24 tok/s (ITL 103.9/104.0 ms vs 103.8) = exact reproduction; c=12 16.81/17.23 (mean 17.02 vs 17.23, −1.2 %, pass spread ±1.2 % → noise). KV readback **1,630,343 tok = 3.11× @ 512K** (predicted 3.11; ≥2× gate PASSED), offload 90.7 + loading 50.56 GiB unchanged (placement untouched, R-092 law holds), **margin 13.2 GiB/card pre-deep-ctx (+2.1 vs ~10.9 baseline — exactly the freed arena)**, graphs PIECEWISE 7/7 + FULL 5/5, smoke `391` ✓, 0 CE, 0 preemptions, access log clean. Snapshot before teardown; E2b (cap 90→88 on top) authorized next. | [below](#r-108) |
@@ -176,6 +190,557 @@ a full entry whenever something failed, surprised you, or moved a number.
 ---
 
 ## Entries
+
+### R-114 · 2026-12-18 09:13→09:18 local — deepseek-ai/DeepSeek-V4.1-Flash-1214 · **P2.1 transfer-path microbenchmark** (TP2 P2 workstream; GPUs stopped for the window)
+*(Written 2026-12-18 by the `dsv41-throughput-tester` subagent, parent-assigned. Benchmark script `recipe/experiments/p2_microbench.py` (pre-existing, unmodified); new wrapper `recipe/experiments/p2_microbench_run.sh` — raw `docker run` is denied by the session permission layer, so the benchmark went through a launcher script (P3). Plan: `recipe/DEEPSEEK-V41-TP2-OPTIMIZATION-PLAN.md` §5 step 3; safety protocol: `recipe/DEEPSEEK-V41-THROUGHPUT-CAMPAIGN.md` §4–§5.)*
+
+| | |
+|---|---|
+| **Outcome** | **PASS — both GPUs measured clean, exit 0, no script errors, no host events.** |
+| **Duration** | ~1.5 min per GPU (two sequential single-GPU runs; never concurrent) |
+| **Image** | `vllm/vllm-openai:nightly` (torch 2.14.0+cu130, CUDA 13.0) — benchmark-only container, `--rm --network none`, no model weights mounted |
+| **Host** | driver 595.112.07 matched; RAM 1003 GB total, 328 GB avail at teardown; NUMA 251/251/251/247 GB; booted 2026-12-14 16:37:21 (uptime unchanged — no reset); repo 5afa418 |
+| **GPUs** | during bench: idle 2 MiB each; EDAC mc0 CE/UE **0/0 (delta 0)**; capture klog fresh throughout |
+| **Capture** | armed, klog last wrote 0–1s ago |
+| **Changed vs. last attempt** | none serving-side: canonical :8094 stopped first for a clean-PCIe window (pre-teardown snapshot saved, `r114-snapshot-canonical.md`); the ONE measured variable is the transfer path itself (bulk DMA vs sliced DMA vs UVA zero-copy), per plan §5 step 3 |
+
+**Window protocol (campaign §4):** preflight green (capture klog 1s, EDAC 0/0 baseline, driver matched, iommu=pt, only `deepseek-v41-flash-serve` on GPUs, dev-copy 48/48 shards verified) → snapshot → `--stop` (silent rm -f fail → kill+wait fallback, **exit 137 after 67 s** — R-088b pattern) → GPUs 2 MiB + Shmem 0 verified before launching the bench → bench GPU0 then GPU1 → verify clean → restore (R-115).
+
+**Measured (median GB/s; GPU0 / GPU1; JSONs in `evidence/v41-p2-microbench/`):**
+
+| Test | GPU0 | GPU1 | Notes |
+|---|---:|---:|---|
+| bulk pinned H2D 56.5 MB | 28.02 | 27.95 | R-103's 27.5 confirmed |
+| bulk pinned H2D 1 GiB | 28.03 | 27.97 | size-invariant |
+| 24 expert-slice copies | 27.66 | 27.60 | −1.3 % vs contiguous |
+| 6 packed chunks | 27.94 | 27.88 | −0.3 % |
+| 1 contiguous active | 28.02 | 27.95 | reference |
+| HBM read baseline | 275.87 | 275.92 | kernel ceiling sanity |
+| UVA read contiguous (56.5 MB) | 24.76 | 24.79 | **88 % of bulk** |
+| UVA read full 3.36 GiB layer | 24.54 | 24.59 | **88 % of bulk** |
+| UVA read 24 expert slices | 22.93 | 22.93 | −7 % vs contiguous UVA |
+| `copy_` UVA view → GPU | 28.02 | 27.96 | equals bulk |
+| same-stream copy+GEMM | 27.99 | 27.91 | copy unchanged by interleave |
+| side-stream copy ∥ GEMM | 27.87 | 27.81 | wall 2.045/2.050 ms ≈ copy time; gemm 0.26 ms fully hidden |
+
+**Read:** the PCIe link delivers ~28 GB/s pinned DMA and the UVA zero-copy *read* path sustains **24.5–24.8 GB/s (88 % of bulk)** on clean PCIe — both ~2× the live decode stream's 13.7–14.5 GiB/s. Slicing the same bytes into the exact per-layer expert tensor shapes (24 copies: `w1 5.625 MiB`, `w1_scale 0.352`, `w2 2.8125`, `w2_scale 0.176` × 6 experts) costs only ~1–2 % with `cudaMemcpyAsync`, and UVA-kernel 24-slice reads lose only ~7 % vs contiguous UVA. Copy bandwidth does not degrade when copies are interleaved with GEMM launches on the same or a side stream. **Therefore the live gap is NOT DMA-size, slicing, or launch-interleave overhead — it lives in how the consuming DeepGEMM grouped GEMM uses the UVA mapping** (per-tile fault-driven reads / serialization / no overlap), consistent with R-113's in-kernel UVA wait attribution. A copy-then-compute staging design can address the full ~28 GB/s; UVA in-place reads top out ~24.8.
+
+**Lesson:** on this box the H2D link and the UVA mapping are not the constraint — measure the *consumer* (kernel access pattern over the mapped host memory), not the transport, when a streamed path runs at ~53 % of bulk.
+
+**Next:** parent decision on P2 prototype — (i) packed/copy-then-compute staging (~28 GB/s ceiling, needs staging buffer + kernel change) vs (ii) expert-aware side-stream prefetch ahead of DeepGEMM (hides up to ~90 % of the 94.18 ms host-MoE chain if consumption can be overlapped); P2.2 routing-skew probe informs both.
+
+### R-115 · 2026-12-18 09:18→09:31 local — deepseek-ai/DeepSeek-V4.1-Flash-1214 · stage `serve` — **RESTORE of the proven recipe after the P2.1 microbenchmark window (R-114)**
+*(Written 2026-12-18 by the `dsv41-throughput-tester` subagent per campaign §5. Canonical launcher untouched; `MODEL=` dev-copy override only.)*
+
+| | |
+|---|---|
+| **Outcome** | **PASS — proven config serving :8094 again, verified end-to-end.** |
+| **Duration** | READY in ~11 min from the NVMe dev-copy (bound 09:29:44; weights 429.7/557.7 s per rank) |
+| **Image** | `vllm/vllm-openai:nightly` |
+| **Host** | driver 595.112.07 matched; RAM 1003 GB, 329 GB avail; NUMA 251/251/251/247 GB; booted 2026-12-14 16:37:21; repo 5afa418 |
+| **GPUs** | 0: 62,310 MiB / 250.00 W; 1: 62,310 MiB / 250.00 W → **margin 10.85 GiB/card** pre-deep-ctx |
+| **Capture** | armed, klog last wrote 0s ago; EDAC mc0 0/0 |
+| **Changed vs. last attempt** | none — canonical proven recipe relaunched UNCHANGED from the NVMe dev-copy (R-105 defaults: TP2, ctx 524288, seqs 12, cap-90 + experts, 6 GiB arena, graphs, parsers) |
+
+**Config**
+```
+serve /model --tensor-parallel-size 2 --pipeline-parallel-size 1 --served-model-name deepseek-ai/DeepSeek-V4.1-Flash-1214 --max-model-len 524288 --max-num-seqs 12 --gpu-memory-utilization 0.92 --disable-custom-all-reduce --max-parallel-loading-workers 1 --host 0.0.0.0 --cpu-offload-gb 90 --cpu-offload-params experts --kv-cache-memory-bytes 6442450944 --enable-auto-tool-choice --tool-call-parser deepseek_v41 --reasoning-parser deepseek_v41
+```
+
+**Read:** all launch readbacks exact (P4): `Total CPU offloaded parameters: 90.7` (both ranks); `Model loading took 50.56 GiB`; `GPU KV cache size: 2,445,538 tokens, Maximum concurrency for 524,288 tokens per request: 4.66x`; numactl lines canonical (`--cpunodebind=3 --preferred=3` / `--cpunodebind=2 --preferred=2`); Shmem 608 GiB / MemAvailable ~330 GiB steady; `/v1/models` `max_model_len: 524288`; smoke `17×23 → '391'` finish=stop; port 8094 HTTP 200. Launcher gates: iommu=pt preflight ✓, capture armed ✓, EDAC watch ✓, NUMA guard probed (GPU0→node 3 / GPU1→node 2, both populated), power cap 250 W warn-only (needs root; caps read back at 250 W), drop_caches root-warn (expected). No test mounts; no leftovers from the benchmark (containers `--rm`, GPUs 2 MiB + Shmem 0 verified before relaunch).
+
+**Lesson:** the R-088b teardown pattern (rm -f silent-fail → kill → wait-for-exit → rm) remains mandatory for this 786-GiB-pinned container; GPU+Shmem verification (not container absence) is the relaunch gate.
+
+**Next:** parent decides the P2 prototype direction (R-114 Read/Next); canonical :8094 stays serving.
+
+### R-116 · 2026-12-18 11:33→12:31 local — deepseek-ai/DeepSeek-V4.1-Flash-1214 · **P2.2 expert-staging selftest + diagnosis probes** (fork NOT launched — parent gate tripped)
+*(Written 2026-12-18 by the `dsv41-throughput-tester` subagent. No model weights touched; all probes were `--rm` one-off containers from `vllm/vllm-openai:nightly`. Evidence: `evidence/v41-p2-staging/`.)*
+
+| | |
+|---|---|
+| **Outcome** | **GATE FAILED — selftest errors deterministically; the P2 fork was NOT launched (parent's hard gate: "selftest error → do not launch the model fork").** Canonical restored instead (R-117). |
+| **Duration** | ~58 min window (canonical stop 11:33 → probes → restore launch 12:33); each failing probe ~2–5 min |
+| **Image** | `vllm/vllm-openai:nightly` (3f80650e4049, created 2026-11-30 — unchanged) |
+| **Host** | driver 595.112.07 matched; RAM 1003 GB, 329 GB avail; NUMA 251/251/251/247 GB; booted 2026-12-14 16:37:21; repo 5afa418 |
+| **GPUs** | probes ran on both (2 MiB idle before each); restore readbacks in R-117 |
+| **Capture** | armed, klog writing throughout; **10× Xid 43** (11:50:16 GPU0, 11:54:32 GPU1, then 8 more on GPU0) — one per failing probe/selftest process, `name=python3, channel 0x00000002`; zero from the restore |
+
+**Changed vs. last attempt (P2):** window variable = the P2.2 selftest itself (`recipe/experiments/p2_staging_selftest.py`, exact-shape DeepGEMM UVA vs `torch.index_select` staging) plus 6 diagnostic probe containers. ONE harness bug fixed en route (a test-harness parameter, not the P2 patch): `deepgemm_post_process_weight_scale_block` for `w2_scale` was called with `k=2304`; the correct unpacked GEMM2 K is **1152** (scale shape (384, 5120, 36) = 36 blocks × 32; matches the live model's `oracle/mxfp4.py` `k = w2_weight.shape[2] * 2`).
+
+**Signature**
+```
+# variant A (runtime init first):
+RuntimeError: cuBLASLt error (csrc/runtime/runtime.hpp:53): 3 (the resource allocation failed)
+# variant B (CUDA_LAUNCH_BLOCKING=1 shows the true first fault):
+RuntimeError: Panic error (.../deep_jit/backend/cuda/driver.hpp:52):
+  driver::lazy_cuLaunchKernelEx(...) failed with CUDA error 719 (CUDA_ERROR_LAUNCH_FAILED)
+  at deep_gemm::SM120FP8FP4Gemm1D1DRuntime::compile_and_launch (sm120_fp8_fp4_gemm_1d1d.hpp:106)
+# then sticky for the process: cuCtxSynchronize -> CUDA_ERROR_LAUNCH_FAILED (719)
+# klog, per failing process: NVRM: Xid (PCI:0000:01:00|45:00): 43, channel 0x00000002
+```
+
+**Read:** the selftest never reached a staging measurement — it dies on the FIRST DeepGEMM JIT
+GEMM (even the GPU-HBM baseline path, before any UVA/staging code). Ruled out one variable at a
+time: GPU0-vs-GPU1 · warm-vs-cold JIT cache · kernel config (the server's own cached
+`sm120_fp8_fp4…a62c5d4b…` config faults too) · canonical container flags (`--init`,
+`--cap-add SYS_PTRACE`, `apparmor=unconfined`, `--shm-size 16g`) · NUMA binding
+(`numactl --cpunodebind=3 --preferred=3`) · cuBLASLt handle path (`DG_USE_PYTORCH_CUBLASLT_HANDLE=1`
+removes the cuBLASLt error; the launch fault remains). **What WORKS in the same processes:** torch
+matmul (fp32/bf16/fp16, tensor-core cuBLASLt), cupy NVRTC kernels, driver-API
+`cuModuleLoadData`+`cuModuleGetFunction`+`cuLaunchKernel` of NVRTC PTX, and precompiled deep_gemm
+ops (scale transform) → the GPU and driver are healthy; the fault is specific to the **deep_gemm
+JIT kernel-launch path in bare probe containers**. Decisive contrast: **the serve container
+launches these exact kernels fine** (R-117's graph capture runs the same `sm120_fp8_fp4` JIT
+kernels end-to-end) → environmental, not GPU damage. First untested suspect:
+`PYTORCH_CUDA_ALLOC_CONF=expandable_segments:True` — set by the canonical serve container
+(`alloc_conf_env`), absent from every probe container; testing it would have required stopping
+:8094 again, which the window's restore sequence forbade after the gate tripped.
+
+**Classification (AGENTS §10):** Class 1 software — container exits cleanly, host uptime
+unchanged, EDAC 0/0 delta, no reset, no OOM. Xid 43 = user-process channel fault (robust
+channel), contained to the failing process.
+
+**Lesson:** a JIT-compiled kernel path can work in the serving container and fail in a bare
+one-off container on the same GPU/image — probe results from a non-serve container shape are not
+valid evidence about the serve path (and vice versa); when a probe faults at a kernel LAUNCH
+while torch/cupy/driver-API kernels succeed, diff the container env (`PYTORCH_CUDA_ALLOC_CONF`,
+allocator mode) before suspecting the GPU or the patch under test.
+
+**Next:** parent decision — (a) re-run the P2.2 selftest with
+`PYTORCH_CUDA_ALLOC_CONF=expandable_segments:True` (one env var; likely unblocks the gate) or
+inside a serve-style container in a future window, (b) file the probe-container JIT-launch fault
+upstream (deep_gemm/vllm) with `evidence/v41-p2-staging/`, (c) proceed to the P2 fork in a new
+window once the selftest gate passes. The P2 staging patch itself is NOT implicated by any
+evidence from this window.
+
+### R-117 · 2026-12-18 12:33→12:45 local — deepseek-ai/DeepSeek-V4.1-Flash-1214 · stage `serve` — **RESTORE of the proven recipe after the P2.2 selftest window (R-116)**
+*(Written 2026-12-18 by the `dsv41-throughput-tester` subagent per campaign §5. Canonical launcher untouched; `MODEL=` dev-copy override only.)*
+
+| | |
+|---|---|
+| **Outcome** | **PASS — proven config serving :8094 again, verified end-to-end.** |
+| **Duration** | bound ~12:44 (weights 424.1/506.5 s per rank from the NVMe dev-copy) |
+| **Image** | `vllm/vllm-openai:nightly` |
+| **Host** | driver 595.112.07 matched; RAM 1003 GB, 329 GB avail; NUMA 251/251/251/247 GB; booted 2026-12-14 16:37:21; repo 5afa418 |
+| **GPUs** | 0: 62,318 MiB / 250.00 W; 1: 62,318 MiB / 250.00 W → **margin 10.84 GiB/card** pre-deep-ctx (73,415 − 62,318) |
+| **Capture** | armed, klog last wrote 0s ago; EDAC 0/0; **0 new Xids during the entire load** |
+
+**Config**
+```
+serve /model --tensor-parallel-size 2 --pipeline-parallel-size 1 --served-model-name deepseek-ai/DeepSeek-V4.1-Flash-1214 --max-model-len 524288 --max-num-seqs 12 --gpu-memory-utilization 0.92 --disable-custom-all-reduce --max-parallel-loading-workers 1 --host 0.0.0.0 --cpu-offload-gb 90 --cpu-offload-params experts --kv-cache-memory-bytes 6442450944 --enable-auto-tool-choice --tool-call-parser deepseek_v41 --reasoning-parser deepseek_v41
+```
+
+**Read:** all launch readbacks exact (P4): `Total CPU offloaded parameters: 90.7` (both ranks);
+`Model loading took 50.56 GiB`; `GPU KV cache size: 2,445,538 tokens, Maximum concurrency for
+524,288 tokens per request: 4.66x`; graphs PIECEWISE 7/7 + FULL 5/5 + decoder-replay 6/6 —
+**the DeepGEMM JIT `sm120_fp8_fp4` kernels launched fine inside the serve container** (R-116's
+probe fault does not reproduce here); numactl canonical (`--cpunodebind=3 --preferred=3` /
+`--cpunodebind=2 --preferred=2`); Shmem 608 GiB / MemAvailable ~329 GiB; caps 250 W; `/v1/models`
+`max_model_len: 524288`; smokes `17×23 → '391'` and `Seine` (finish=stop, temp 0); mounts =
+model + vllm-cache only, **no P2 patch mount and no `VLLM_P2_*` env** (verified via
+`docker inspect`); access log since restore = 172.17.0.1 only (launcher poll + my smokes —
+no external tailnet clients). Note: two benign `CUDA Graph is empty` UserWarnings during
+PIECEWISE capture (capture counts match the canonical 7/5/6 exactly).
+
+**Lesson:** the serve-container environment launches the deep_gemm JIT stack cleanly where bare
+probe containers fault — the restore doubles as the A/B control that isolates R-116 to the
+probe-container environment.
+
+**Next:** parent decides the P2.2 re-run (env-hypothesis test) and the fork gate; canonical
+:8094 stays serving with proven defaults.
+
+### R-118 · 2026-12-18 13:08→14:22 local — deepseek-ai/DeepSeek-V4.1-Flash-1214 · stage `tune` — **P2.2 selftest env-retry + P2 expert-staging fork A/B (accuracy PERFECT, throughput NEGATIVE)**
+*(Written 2026-12-18 by the `dsv41-throughput-tester` subagent. Canonical launcher/defaults untouched; the P2 fork ran from the parent's fork launcher `serve-deepseek-v41-flash-p2.sh` on loopback :8195. One experiment-artifact patch fix was required between fork runs — documented below, original preserved at `evidence/v41-p2-staging/deep_gemm_moe_p2.run1-original.py`.)*
+
+| | |
+|---|---|
+| **Outcome** | **Accuracy gate PASS with ZERO divergence; throughput gate FAIL (c=1 −14.8 %, c=12 −25.9 %) → option (i) copy-then-compute staging FALSIFIED, not promotable.** Selftest allocator-env hypothesis also falsified. |
+| **Duration** | window ~74 min: 2 selftest runs (~4 min each) + fork run 1 (13m41s to death) + fork run 2 (~19 min load incl. capture) + benchmarks (~19 min) + teardown/restore |
+| **Image** | `vllm/vllm-openai:nightly` (3f80650e4049, unchanged) |
+| **Host** | driver 595.112.07 matched; RAM 1003 GB, ~328 GB avail; NUMA 251/251/251/247 GB; booted 2026-12-14 16:37:21; repo 5afa418 |
+| **GPUs** | fork: 62,970 MiB/card (margin **10.20 GiB** pre-deep-ctx = canonical 10.84 − 0.64 GiB staging, matching the predicted ~0.66); restore: 62,318 MiB (10.84 GiB) |
+| **Capture** | armed + klog writing throughout; EDAC 0/0; **0 new Xids from any fork/restore load** (all 14 this boot are bare-container probe `python3` processes) |
+
+**Changed vs. last attempt (P2):** window 1 = selftest with the serve container's allocator env (`--mode expandable`: `PYTORCH_CUDA_ALLOC_CONF=expandable_segments:True`; `--mode canonical`: + `--init --shm-size 16g --cap-add SYS_PTRACE` apparmor/seccomp unconfined + `VLLM_WORKER_MULTIPROC_METHOD=spawn` + `NCCL_P2P_DISABLE=0`). Window 2 = the P2 fork: run 1 the patch as written; run 2 the same patch with ONE fix — staging scale buffers reproduce the source's stride layout (`_p2_strided_stage`: flat buffer + `as_strided` with `(src.stride(0),)+src.stride()[1:]`; `torch.index_select` writes correctly into the non-contiguous out, CPU-verified). The weight (u8) staging buffers were already correct.
+
+**Selftest result:** BOTH modes still fail with the R-116 signature (`cuBLASLt error (csrc/runtime/runtime.hpp:53): 3` + Xid 43) → **the bare-container JIT-launch fault is not allocator-env-dependent**; `expandable_segments` falsified. Per the parent's gate ("selftest still fails at DeepGEMM JIT launch → known bare-container issue, not the patch — proceed to the fork"), the fork launched.
+
+**Fork run 1 signature (died at first staged GEMM, exit 1, 13m41s):**
+```
+P2_STAGING: allocated staging buffers device=cuda:0 slots=72 bytes=0.630 GiB ...
+P2_STAGING: staging active rows=2 topk=6 slots=12 M_sum 1536->1536 ...   # gate: is_uva=True marker=True can=True
+RuntimeError: Assertion error (layout.hpp:124): sf.stride(-3) == sf.stride(-1) * sf.size(-1)
+```
+Root cause: the patch allocated staging SCALE buffers contiguous `(72, 2304, 40)` → strides `(92160, 40, 1)`, but DeepGEMM's sm120 fp8_fp4 1d1d kernel requires the transformed scales in their TMA-aligned **N-major** layout (strides `(92160, 1, 2304)` for w1s, `(46080, 1, 5120)` for w2s — the same layout family as R-116's `layout.hpp:119` assert). The `is_uva=False can=False` gate lines are the **13 GPU-resident MoE layers** (R-113 split) — expected gate behavior, not a marker failure.
+
+**Fork run 2 (layout fix) — readbacks all exact:** `P2_STAGING: allocated staging buffers ... 0.630 GiB ... w1s_strides=(92160, 1, 2304) w2s_strides=(46080, 1, 5120)`; `staging active rows=4 slots=24 M_sum 3072->3072` during capture; `gate check ... is_uva=True ... can=True marker=True`; offload 90.7, loading 50.56 GiB, KV 2,445,538 tok / 4.66×, graphs PIECEWISE 7/7 + FULL 5/5 + decoder-replay 6/6, Shmem 608 GiB, 0 CE, 0 Xid, loopback-only :8195 (access log 100 % local).
+
+**Accuracy gate (`recipe/experiments/p2_accuracy_gate.py` → `evidence/v41-p2-staging/patched-accuracy.json`):**
+```
+arithmetic: token_ids EXACTLY EQUAL (17 tok), logprob max abs diff = 0.0, content '391' both, finish stop both
+primes:     token_ids EXACTLY EQUAL (57 tok), logprob max abs diff = 0.0, content '101, 103, 107' both, finish stop both
+smoke: 17*23 -> '391' stop; coherence 'Seine' on the fork ✓ (run-1 window smoke also '391')
+```
+The staged path is **numerically exact on the real model** — stronger than the ≤1e-3 gate.
+
+**Benchmark (`recipe/experiments/p2_bench.py`; campaign §4: 384 tok, temp 1.0, enable_thinking, warmup discarded, windowed /metrics deltas; 3 passes c=1, 2 passes c=12; loopback-only so no external-client contamination possible):**
+```
+c=1:  7.87 / 7.89 / 7.88 tok/s (mean 7.88), windowed ITL 122.8 ms (±0.05)   vs baseline 9.25 / 103.8 ms  → -14.8 % / +18.3 %
+c=12: 12.82 / 12.70 tok/s (mean 12.76), windowed ITL 932.8 ms               vs baseline 17.23 / 688.3 ms  → -25.9 % / +35.5 %
+all passes finish=length with exactly 384 tok each; pass spread ±0.2 % (c=1) / ±0.5 % (c=12)
+```
+
+**Read:** the staging mechanism works and is correctness-exact, but it LOSES to the in-kernel UVA path at every measured point. Mechanism (consistent with R-113/R-114): `torch.index_select` still READS the UVA-mapped host memory — the PCIe/UVA read is paid either way — then adds an HBM write pass, a second full read of the same bytes inside the GEMM, and extra kernel launches. Staged ≈ 58.6 MB ÷ 22.9 GB/s (R-114's UVA kernel-read rate) ≈ 2.6 ms + ~1.5 ms HBM GEMM ≈ 4.1 ms/layer vs 3.49 ms in-kernel UVA (R-113) → matches the measured +0.68 ms/layer (+19 ms ITL over 27 staged layers). At c=12 the patch stages rows×topk slots **with duplicate experts** (up to 72 vs ≤ ~48 unique), roughly doubling copied bytes — amplifying the loss to −26 %.
+
+**Lesson:** copy-then-compute cannot beat in-kernel UVA consumption when the copy itself must traverse the same UVA path — staging only pays if the bytes are fetched ONCE and consumed MULTIPLE times (or if the GEMM's UVA access pattern were pathologically worse than a linear read, which R-114's 22.9 GB/s says it is not). Overlap (side-stream prefetch) or residency (P1 whole-layer) are the remaining levers.
+
+**Next:** parent decision — (a) P2 pivot to option (ii): expert-aware side-stream prefetch (hide the UVA read behind compute; hash layers can look ahead from token ids), (b) P1 fallback: arena 4→3 GiB + whole-layer boundary cap (~+3.3 %/host-layer moved), (c) upstream-file the bare-container JIT fault (R-116, still unexplained, now proven NOT allocator-env). Do not promote the staging patch.
+
+### R-119 · 2026-12-18 14:23→14:37 local — deepseek-ai/DeepSeek-V4.1-Flash-1214 · stage `serve` — **RESTORE of the proven recipe after the P2 fork A/B window (R-118)**
+*(Written 2026-12-18 by the `dsv41-throughput-tester` subagent per campaign §5. Canonical launcher untouched; `MODEL=` dev-copy override only.)*
+
+| | |
+|---|---|
+| **Outcome** | **PASS — proven config serving :8094 again, verified end-to-end.** |
+| **Duration** | bound ~14:36 (weights 426.1/534.0 s per rank from the NVMe dev-copy) |
+| **Image** | `vllm/vllm-openai:nightly` |
+| **Host** | driver 595.112.07 matched; RAM 1003 GB, ~329 GB avail; NUMA 251/251/251/247 GB; booted 2026-12-14 16:37:21; repo 5afa418 |
+| **GPUs** | 0: 62,318 MiB / 250.00 W; 1: 62,318 MiB / 250.00 W → **margin 10.84 GiB/card** pre-deep-ctx (staging buffers gone with the fork) |
+| **Capture** | armed, klog fresh; EDAC 0/0; **0 new Xids** (14 total this boot, all bare-probe `python3`) |
+
+**Config**
+```
+serve /model --tensor-parallel-size 2 --pipeline-parallel-size 1 --served-model-name deepseek-ai/DeepSeek-V4.1-Flash-1214 --max-model-len 524288 --max-num-seqs 12 --gpu-memory-utilization 0.92 --disable-custom-all-reduce --max-parallel-loading-workers 1 --host 0.0.0.0 --cpu-offload-gb 90 --cpu-offload-params experts --kv-cache-memory-bytes 6442450944 --enable-auto-tool-choice --tool-call-parser deepseek_v41 --reasoning-parser deepseek_v41
+```
+
+**Read:** all launch readbacks exact (P4): offload **90.7** (both ranks), loading **50.56 GiB**,
+KV **2,445,538 tok = 4.66× @ 512K**, graphs PIECEWISE 7/7 + FULL 5/5 + decoder-replay 6/6,
+Shmem 608 GiB / MemAvailable ~329 GiB, caps 250 W read back, `/v1/models` `max_model_len:
+524288`, smoke `17×23 → '391'` finish=stop; `docker inspect`: mounts = model + vllm-cache
+only, **0 `VLLM_P2_*` env** (no patch on the canonical container); access log local-only;
+fork container removed (R-088b pattern, GPUs 2 MiB + Shmem ~6 MB verified before relaunch).
+
+**Lesson:** unchanged — the R-088b teardown + GPU/Shmem verification gate remains the relaunch precondition.
+
+**Next:** parent decides the P2 direction (R-118 Read/Next); canonical :8094 stays serving with proven defaults.
+
+### R-120 · 2026-12-18 16:02→16:30 local — deepseek-ai/DeepSeek-V4.1-Flash-1214 · stage `tune` — **P2.2b copy-method microbench + P2 vectorized-staging fork A/B (flat_i64): c=1 +33 %, c=12 −26 %, accuracy exact**
+*(Written 2026-12-18 by the `dsv41-throughput-tester` subagent. Canonical launcher/defaults untouched; fork = parent's vectorized patch (`VLLM_P2_COPY_MODE=flat_i64`) on loopback :8195. One microbench harness bug fixed en route (`slice_copy` slot `.reshape(-1)` before `copy_` — shape mismatch, reference method only).)*
+
+| | |
+|---|---|
+| **Outcome** | **c=1: +33.0 % single-stream (12.30 tok/s / 76.7 ms vs 9.25 / 103.8) — ≥10 % gate MET. c=12: −26.2 % (12.71 / 935.9 vs 17.23 / 688.3) — regression remains. Accuracy: ZERO divergence. Not promotable as-is (c=12); the dedup lever is identified and quantified.** |
+| **Duration** | window ~28 min (copybench ~4 min; fork load ~17 min incl. capture; accuracy ~2 min; benches c=1 ~2 min + c=12 ~12 min) |
+| **Image** | `vllm/vllm-openai:nightly` (3f80650e4049, unchanged) |
+| **Host** | driver 595.112.07 matched; RAM 1003 GB, ~328 GB avail; NUMA 251/251/251/247 GB; booted 2026-12-14 16:37:21; repo 5afa418 |
+| **GPUs** | fork: 62,970 MiB/card (margin **10.20 GiB** pre-deep-ctx = canonical 10.84 − 0.64 GiB staging); restore: 62,318 MiB (10.84 GiB) |
+| **Capture** | armed + klog writing throughout; EDAC 0/0; **0 new Xids from any load** (14 total this boot, all bare-probe `python3`) |
+
+**Changed vs. last attempt (P2):** ONE variable — the staging copy path: run-2's byte/strided `torch.index_select` (measured 13.93–14.13 GB/s) → the parent's vectorized flat-row copy (`VLLM_P2_COPY_MODE=flat_i64`: each expert's contiguous byte block viewed as int64 rows, vectorized `index_select`, flat buffer then viewed with the source's exact TMA N-major scale strides). Serving config otherwise byte-identical to run-2/canonical (ctx 512K, seqs 12, cap-90/experts, 6 GiB arena, graphs, parsers, loopback :8195).
+
+**Copybench (`recipe/experiments/p2_copy_bench.py` via `p2_copy_bench_run.sh`, GPU0, no DeepGEMM import — no 719/Xid; exact-shape sources; correctness spot-check flat_i32/flat_i64 = True):**
+```
+slots= 6 (c=1 shape):  stride 3.9905 ms / 14.13 GB/s | flat_i32 2.2100 / 25.52 | flat_i64 2.2064 / 25.56
+                       slice_copy (DMA ref, host-known ids) 2.0405 / 27.64 | bulk_ref (53.79 MiB) 2.0128 / 28.02
+slots=72 (c=12 shape): stride 26.4665 / 25.57 | flat_i32 26.4725 / 25.57 | flat_i64 26.4758 / 25.56
+                       slice_copy 24.4456 / 27.69
+```
+→ flat_i64 = **1.81× stride at slots=6 (91 % of the bulk DMA ceiling)** but **≈ stride at slots=72**: the 72-slot copy is bandwidth-bound on **duplicated** expert bytes (72 slots × 8.85 MB = 637 MB vs ~48-unique union ≈ 425 MB). Gate ("≤0.85× stride OR ≤2.5 ms @slots6 with ≥20 GB/s") PASSED on both criteria → fork launched with flat_i64 (flat_i32 tied within 4 µs; kept the patch default).
+
+**Fork run 3 — staging/readbacks (all exact):** `P2_STAGING: allocated staging buffers device=cuda:{0,1} slots=72 bytes=0.630 GiB copy_mode=flat_i64 modes=w1:flat_i64 w1s:flat_i64 w2:flat_i64 w2s:flat_i64 ... strides=w1s(92160, 1, 2304) w2s(46080, 1, 5120)` — **all four tensors vectorized, no stride fallback**; `staging active rows=4/8 ...` + `gate check ... is_uva=True marker=True can=True` on the 27 offloaded layers during capture; prefill batches (rows=8192, slots=49152) correctly rejected by the gate; offload 90.7, loading 50.56 GiB, KV 2,445,538 tok / 4.66×, graphs PIECEWISE 7/7 + FULL 5/5 + decoder-replay 6/6, Shmem 608 GiB, 0 CE, 0 Xid, loopback-only :8195.
+
+**Accuracy gate (`p2_accuracy_gate.py` → `patched-accuracy.json`):** arithmetic token_ids EXACTLY EQUAL (17 tok), logprob max abs diff **0.0**; primes token_ids EXACTLY EQUAL (57 tok), logprob max abs diff **0.0**; content identical both; smokes `17×23 → '391'` + `Seine` ✓. The vectorized path is numerically exact on the real model (second consecutive zero-divergence result across two different copy implementations).
+
+**Benchmark (`p2_bench.py`; campaign §4: 384 tok, temp 1.0, enable_thinking, warmup discarded, windowed /metrics deltas; 3 passes c=1, 2 passes c=12; loopback-only → no external clients):**
+```
+c=1:  12.29 / 12.30 / 12.33 tok/s (mean 12.30), windowed ITL 76.6-76.7 ms   vs baseline 9.25 / 103.8 → +33.0 % / -26.1 %
+c=12: 12.75 / 12.67 tok/s (mean 12.71), windowed ITL 932.7 / 939.0 ms       vs baseline 17.23 / 688.3 → -26.2 % / +36.0 %
+all passes finish=length, exactly 384 tok each; spreads ±0.3 % (c=1) / ±0.6 % (c=12)
+```
+Run-2 (stride) comparison: c=1 7.88 → 12.30 (the 1.8 ms/layer copy saving × 27 layers ≈ 48 ms ITL removed — 122.8 → 76.7); c=12 12.76 → 12.71 (unchanged — copybench predicted it: slots=72 flat ≈ stride).
+
+**Read:** the vectorized copy makes single-stream staging FASTER than the UVA in-kernel path by a wide margin (76.7 ms ITL vs 103.8 baseline = the copy+HBM-GEMM round trip now beats fault-driven UVA reads at slots=6). The c=12 regression is NOT a copy-method problem — at slots=72 every index_select variant runs at the same ~25.6 GB/s because the patch stages rows×topk entries **with duplicates**. Quantified next lever: unique-expert dedup + id remap would cut the c=12 staged bytes to the ~425 MB union → ≤24.4 ms/layer at the measured 27.69 GB/s (slice_copy ref) vs the UVA path's ~25.5 ms/layer — i.e. c=12 could flip positive; dedup also shrinks the slots=6 copy marginally. Mechanism now proven end-to-end: correctness-exact twice, +33 % single-stream, and a quantified path to fixing the aggregate leg.
+
+**Lesson:** the staging copy is UVA-read-bound, not method-bound at high slot counts — vectorizing the row dtype fixes the LOW-slot (c=1) penalty but the HIGH-slot cost is the duplicated BYTES; measure the dedup headroom with the DMA reference (27.7 GB/s × unique bytes) before writing the dedup code.
+
+**Next:** parent decision — (a) implement unique-expert dedup + id remap in the staging path (graph-safe fixed-slot gather with per-step unique+remap; c=12 flips positive per copybench math, c=1 unchanged), (b) or ship flat_i64 as a single-stream-optimized profile only if a −26 % c=12 regression is acceptable (NOT recommended as-is), (c) P1 fallback remains. Do not promote as-is.
+
+### R-121 · 2026-12-18 16:33→16:53 local — deepseek-ai/DeepSeek-V4.1-Flash-1214 · stage `serve` — **RESTORE of the proven recipe after the P2 vectorized-staging window (R-120)**
+*(Written 2026-12-18 by the `dsv41-throughput-tester` subagent per campaign §5. Canonical launcher untouched; `MODEL=` dev-copy override only.)*
+
+| | |
+|---|---|
+| **Outcome** | **PASS — proven config serving :8094 again, verified end-to-end.** |
+| **Duration** | bound ~16:52 (weights 422.3/560.1 s per rank from the NVMe dev-copy) |
+| **Image** | `vllm/vllm-openai:nightly` |
+| **Host** | driver 595.112.07 matched; RAM 1003 GB, 330 GB avail; NUMA 251/251/251/247 GB; booted 2026-12-14 16:37:21; repo 5afa418 |
+| **GPUs** | 0: 62,318 MiB / 250.00 W; 1: 62,318 MiB / 250.00 W → **margin 10.84 GiB/card** pre-deep-ctx (staging buffers gone with the fork) |
+| **Capture** | armed, klog fresh; EDAC 0/0; **0 new Xids** (14 total this boot, all bare-probe `python3`) |
+
+**Config**
+```
+serve /model --tensor-parallel-size 2 --pipeline-parallel-size 1 --served-model-name deepseek-ai/DeepSeek-V4.1-Flash-1214 --max-model-len 524288 --max-num-seqs 12 --gpu-memory-utilization 0.92 --disable-custom-all-reduce --max-parallel-loading-workers 1 --host 0.0.0.0 --cpu-offload-gb 90 --cpu-offload-params experts --kv-cache-memory-bytes 6442450944 --enable-auto-tool-choice --tool-call-parser deepseek_v41 --reasoning-parser deepseek_v41
+```
+
+**Read:** all launch readbacks exact (P4): offload **90.7** (both ranks), loading **50.56 GiB**,
+KV **2,445,538 tok = 4.66× @ 512K**, graphs PIECEWISE 7/7 + FULL 5/5 + decoder-replay 6/6,
+Shmem 608 GiB / MemAvailable 330 GiB, caps 250 W read back, `/v1/models` `max_model_len:
+524288`, smoke `17×23 → '391'` finish=stop; `docker inspect`: mounts = model + vllm-cache
+only, **0 `VLLM_P2_*` env** (no patch on the canonical container); access log local-only;
+fork container removed (R-088b pattern, GPUs 2 MiB + Shmem ~5.5 MB verified before relaunch).
+
+**Lesson:** unchanged — the R-088b teardown + GPU/Shmem verification gate remains the relaunch precondition.
+
+**Next:** parent decides the P2 direction (R-120 Read/Next — dedup lever quantified); canonical :8094 stays serving with proven defaults.
+
+### R-122 · 2026-12-18 18:13→18:35 local — deepseek-ai/DeepSeek-V4.1-Flash-1214 · stage `tune` — **P2.2c Triton dedup microbench + P2 dedup-staging fork A/B: c=1 +32 %, c=12 +42 %, accuracy exact — BOTH gates MET**
+*(Written 2026-12-18 by the `dsv41-throughput-tester` subagent. Canonical launcher/defaults untouched; fork = parent's dedup overlay (`VLLM_P2_DEDUP=1`, `P2_COPY_MODE=flat_i64`, `P2_COPY_BLOCK=4096`) on loopback :8195.)*
+
+| | |
+|---|---|
+| **Outcome** | **c=1: 12.19 tok/s / 77.7 ms (+31.8 % vs baseline 9.25/103.8; dedup-neutral at U=6=slots). c=12: 24.38 tok/s / 481.7 ms (+41.5 % vs baseline 17.23/688.3; +91.7 % vs run-3 12.71/935.9). Accuracy: ZERO divergence. Both success criteria (c1 ≥10 % win, no c12 regression) MET with margin.** |
+| **Duration** | window ~22 min (dedupbench ~4 min; fork load ~17 min incl. prewarm+capture; accuracy ~2 min; benches c=1 ~2 min + c=12 ~7 min) |
+| **Image** | `vllm/vllm-openai:nightly` (3f80650e4049, unchanged) |
+| **Host** | driver 595.112.07 matched; RAM 1003 GB, ~328 GB avail; NUMA 251/251/251/247 GB; booted 2026-12-14 16:37:21; repo 5afa418 |
+| **GPUs** | fork: 62,970 MiB/card (margin **10.20 GiB** pre-deep-ctx = canonical 10.84 − 0.64 GiB staging); restore: 62,318 MiB (10.84 GiB) |
+| **Capture** | armed + klog writing throughout; EDAC 0/0; **0 new Xids from any load** (14 total this boot, all bare-probe `python3`) |
+
+**Changed vs. last attempt (P2):** ONE variable vs R-120 run-3 — unique-expert dedup before the vectorized copy: Triton `_dedup_kernel` (S≤72 global ids → first-appearance unique ids + local remap, −1-padding safe) + `_copy_unique_kernel` (copies only U unique expert rows UVA→GPU flat int64 buffers, grid=(slots, chunks), BLOCK=4096), kernels prewarmed during profile_run so no Triton module load lands inside graph capture; `topk_ids` replaced with local ids; DeepGEMM kernels unchanged on local slots. Source TMA scale strides preserved.
+
+**Dedup microbench (`p2_dedup_bench.py` via `p2_dedup_bench_run.sh`, GPU0, bare-container safe — no 719/Xid; CPU-reference verification):**
+```
+slots6_unique (S=6, U=6):    dedup_ok=True copy_ok=True  copy 2.21 ms / 25.57 GB/s (53.8 MiB)   dedup 0.028 ms  all 2.21 ms
+slots72_uniform (S=72,U=62): dedup_ok=True copy_ok=True  copy 22.70 ms / 25.67 GB/s (555.8 MiB) dedup 0.028 ms  all 22.71 ms
+slots72_skew48 (S=72,U=48):  dedup_ok=True copy_ok=True  copy 17.58 ms / 25.66 GB/s (430.3 MiB) dedup 0.027 ms  all 17.59 ms
+pad_mixed (S=6, U=3, -1s):   dedup_ok=True copy_ok=True  copy 1.11 ms / 25.46 GB/s (26.9 MiB)   dedup 0.027 ms  all 1.12 ms
+BLOCK 1024/2048/4096/8192: tied within ±0.1 % -> 4096 (launcher default, best-or-tied in 3/4 sets); all copy GB/s >= 22 gate
+```
+
+**Fork run 4 — staging/readbacks (all exact):** `P2_STAGING: prewarmed triton dedup/copy kernels device=cuda:{0,1} S_PAD=128 block=4096` (during profile_run, before capture); `allocated staging buffers ... copy_mode=flat_i64 modes=w1:flat_i64 w1s:flat_i64 w2:flat_i64 w2s:flat_i64 ... strides=w1s(92160, 1, 2304) w2s(46080, 1, 5120)`; `dedup copy path active slots=48/24 topk=6 block=4096`; `staging active rows=8/4 ...` + `gate check ... is_uva=True marker=True can=True` on the 27 offloaded layers; prefill rows=8192 → can=False; offload 90.7, loading 50.56 GiB, KV 2,445,538 tok / 4.66×, graphs PIECEWISE 7/7 + FULL 5/5 + decoder-replay 6/6, Shmem 608 GiB, 0 CE, 0 Xid, loopback-only :8195, max_model_len 524288.
+
+**Accuracy gate (`patched-accuracy-dedup.json`):** arithmetic token_ids EXACTLY EQUAL (17 tok), logprob max abs diff **0.0**; primes token_ids EXACTLY EQUAL (57 tok), logprob max abs diff **0.0**; content identical both; smokes `17×23 → '391'` + `Seine` ✓. Third consecutive zero-divergence implementation (stride → flat_i64 → flat_i64+dedup).
+
+**Benchmark (`p2_bench.py`; campaign §4: 384 tok, temp 1.0, enable_thinking, warmup discarded, windowed /metrics deltas; 3 passes c=1, 2 passes c=12; loopback-only, 45 request lines all local):**
+```
+c=1:  12.16 / 12.20 / 12.21 tok/s (mean 12.19), windowed ITL 77.7 ms   vs baseline 9.25 / 103.8 → +31.8 % / -25.1 %
+c=12: 24.58 / 24.17 tok/s (mean 24.38), windowed ITL 479.3 / 484.0 ms  vs baseline 17.23 / 688.3 → +41.5 % / -30.0 %
+      vs run-3 (no dedup): c=12 +91.7 % / ITL -48.5 %  (the copybench slots72_skew48 prediction: 17.6 ms/layer at U≈48)
+all passes finish=length, exactly 384 tok each; spreads ±0.4 % (c=1) / ±1.7 % (c=12)
+```
+
+**Read:** the dedup removed exactly the bytes the copybench said it would — at c=12 the staged copy now moves the ~430 MiB unique union (17.6 ms/layer) instead of 637 MB with duplicates (26.5 ms), and the staged HBM-GEMM round trip beats the UVA in-kernel path at BOTH measured points: c=1 77.7 ms vs 103.8 (the UVA path's fault-driven consumption), c=12 481.7 ms vs 688.3. The P2 hypothesis is now fully validated end-to-end: correctness-exact three times, single-stream +32 %, aggregate +42 % at c=12. Caveat for promotion: the c=12 gain scales with the routing-union size (copybench uniform-U=62 → copy 22.7 ms/layer → predicted aggregate ~+22 %, still a win; skew-U=48 → +42 %); real-workload unions should be re-checked with the routing-skew probe (plan §5 step 4) before quoting a single number.
+
+**Lesson:** deduplicating before a UVA→GPU staging copy converts the copy from duplicate-bytes-bound to unique-bytes-bound — the dedup kernel is free (~0.03 ms) and the win is the full duplicate ratio (637→430 MB at c=12 = the entire run-3 aggregate regression, reversed and then some).
+
+**Next:** parent decision — (a) promote the dedup overlay (parent-owned: launcher defaults, recipe §6, catalog row, upstream filing of the now-proven method), (b) optionally re-measure at c=2/4/8 and with the routing-skew probe for the union-size sensitivity curve, (c) upstream-file the bare-container JIT fault (R-116) separately. Canonical :8094 restored (R-123).
+
+### R-123 · 2026-12-18 18:36→18:54 local — deepseek-ai/DeepSeek-V4.1-Flash-1214 · stage `serve` — **RESTORE of the proven recipe after the P2 dedup-fork window (R-122)**
+*(Written 2026-12-18 by the `dsv41-throughput-tester` subagent per campaign §5. Canonical launcher untouched; `MODEL=` dev-copy override only.)*
+
+| | |
+|---|---|
+| **Outcome** | **PASS — proven config serving :8094 again, verified end-to-end.** |
+| **Duration** | bound ~18:53 (weights 435.3/562.6 s per rank from the NVMe dev-copy) |
+| **Image** | `vllm/vllm-openai:nightly` |
+| **Host** | driver 595.112.07 matched; RAM 1003 GB, 329 GB avail; NUMA 251/251/251/247 GB; booted 2026-12-14 16:37:21; repo 5afa418 |
+| **GPUs** | 0: 62,318 MiB / 250.00 W; 1: 62,318 MiB / 250.00 W → **margin 10.84 GiB/card** pre-deep-ctx (staging buffers gone with the fork) |
+| **Capture** | armed, klog fresh; EDAC 0/0; **0 new Xids** (14 total this boot, all bare-probe `python3`) |
+
+**Config**
+```
+serve /model --tensor-parallel-size 2 --pipeline-parallel-size 1 --served-model-name deepseek-ai/DeepSeek-V4.1-Flash-1214 --max-model-len 524288 --max-num-seqs 12 --gpu-memory-utilization 0.92 --disable-custom-all-reduce --max-parallel-loading-workers 1 --host 0.0.0.0 --cpu-offload-gb 90 --cpu-offload-params experts --kv-cache-memory-bytes 6442450944 --enable-auto-tool-choice --tool-call-parser deepseek_v41 --reasoning-parser deepseek_v41
+```
+
+**Read:** all launch readbacks exact (P4): offload **90.7** (both ranks), loading **50.56 GiB**,
+KV **2,445,538 tok = 4.66× @ 512K**, graphs PIECEWISE 7/7 + FULL 5/5 + decoder-replay 6/6,
+Shmem 608 GiB / MemAvailable 329 GiB, caps 250 W read back, `/v1/models` `max_model_len:
+524288`, smoke `17×23 → '391'` finish=stop; `docker inspect`: mounts = model + vllm-cache
+only, **0 `VLLM_P2_*` env** (no patch on the canonical container); access log local-only;
+fork container removed (R-088b pattern, GPUs 2 MiB + Shmem ~4.9 MB verified before relaunch).
+
+**Lesson:** unchanged — the R-088b teardown + GPU/Shmem verification gate remains the relaunch precondition.
+
+**Next:** parent decides promotion of the dedup overlay (R-122); canonical :8094 stays serving with proven defaults.
+
+### R-124 · 2026-12-18 19:43→20:14 local — deepseek-ai/DeepSeek-V4.1-Flash-1214 · stage `serve` — **P2 PROMOTION VALIDATION: canonical relaunched on the new P2 defaults — broad accuracy 6/6 EXACT, concurrency above baseline at every point, promoted server LEFT RUNNING on :8094**
+*(Written 2026-12-18 by the `dsv41-throughput-tester` subagent. The parent promoted the P2 patch into the canonical launcher defaults before this window; this session launched, validated, and left it serving. No canonical file edits; `MODEL=` dev-copy override only.)*
+
+| | |
+|---|---|
+| **Outcome** | **PASS — promotion validated on all gates; the P2 canonical is the live :8094 server.** |
+| **Duration** | window ~31 min (old-baseline stop ~1.5 min; promoted load ~14 min incl. prewarm+capture; broad accuracy ~3 min; sweep c=1/2/4/8/12 ~13 min; audit+records) |
+| **Image** | `vllm/vllm-openai:nightly` (3f80650e4049, unchanged) |
+| **Host** | driver 595.112.07 matched; RAM 1003 GB, 329–330 GB avail; NUMA 251/251/251/247 GB; booted 2026-12-14 16:37:21; repo 5afa418 |
+| **GPUs** | launch: 62,970 MiB/card → **margin 10.20 GiB** pre-deep-ctx (≥9.5 gate); after the sweep: 64,000 MiB → 9.19 GiB (concurrent-KV/workspace growth, >5 GiB watch); caps 250 W |
+| **Capture** | armed, klog writing throughout (fresh at close); EDAC 0/0; **0 new Xids** (14 total this boot, all bare-probe `python3`) |
+
+**Changed vs. last attempt:** the parent promoted the P2 expert-staging patch into the canonical launcher defaults (one coordinated change set: `VLLM_P2_EXPERT_STAGING=1 P2_DEDUP=1 P2_MAX_ROWS=12 P2_MAX_SLOTS=72 P2_COPY_MODE=flat_i64 P2_COPY_BLOCK=4096` + bind-mount of `recipe/experiments/deep_gemm_moe_p2.py` over vLLM's `deep_gemm_moe.py`; rollback env `P2_EXPERT_STAGING=0` available). This window validated the promoted config end-to-end; the pre-restart OLD baseline (R-123, no P2) was snapshotted first.
+
+**Promoted launch verification (all exact):** `docker inspect` shows the P2 patch mount over
+`/usr/local/lib/python3.14/dist-packages/vllm/model_executor/layers/fused_moe/experts/deep_gemm_moe.py`
+plus all six `VLLM_P2_*` env vars; logs: `P2_STAGING: prewarmed triton dedup/copy kernels
+device=cuda:{0,1} S_PAD=128 block=4096` (profile_run, pre-capture); `allocated staging buffers ...
+slots=72 bytes=0.630 GiB copy_mode=flat_i64 modes=w1:flat_i64 w1s:flat_i64 w2:flat_i64
+w2s:flat_i64 ... strides=w1s(92160, 1, 2304) w2s(46080, 1, 5120)`; `dedup copy path active
+slots=72/6/48/24 topk=6 block=4096` (capture batches); `gate check ... is_uva=True marker=True
+can=True` on the offloaded layers (6 capture-batch gate lines) and prefill rows=8192 `can=False`;
+`/v1/models` `max_model_len: 524288`; smoke `17×23 → '391'`; offload **90.7**, loading **50.56 GiB**,
+KV **2,445,538 tok = 4.66×**, graphs PIECEWISE 7/7 + FULL 5/5 + decoder-replay 6/6; Shmem 608 GiB,
+MemAvail 329–330 GiB; EDAC 0; capture klog fresh.
+
+**BROAD ACCURACY GATE (`recipe/experiments/p2_broad_accuracy_gate.py` → `evidence/v41-p2-promotion/patched-accuracy-broad.json`; exact replay of the 6 recorded baseline requests incl. a 3923-token long_needle and a tools-schema request):**
+```
+arithmetic  : tokens 17 EXACT | logprob diff 0.0        | content/reasoning/finish EXACT
+primes      : tokens 57 EXACT | logprob diff 0.0        | content/reasoning/finish EXACT
+code_fib    : tokens 37 EXACT | logprob diff 0.0        | content/reasoning/finish EXACT
+logic       : tokens 31 EXACT | logprob diff 0.0        | content/reasoning/finish EXACT
+long_needle : tokens  8 EXACT | logprob diff 7.15e-07   | content/reasoning/finish EXACT  (one float32 ULP at 3923-tok depth; 10^3 below the 1e-3 bar)
+tool_weather: tokens 40 EXACT | logprob diff 0.0        | content/reasoning/finish EXACT | tool_calls name+arguments EXACT
+=> 6/6 PASS — no rollback needed
+```
+
+**CONCURRENCY SWEEP (`p2_bench.py --port 8094 --levels 1,2,4,8,12 --passes 1`; 384 tok, temp 1.0, enable_thinking, warmup discarded, windowed /metrics ITL):**
+```
+c=1 : 12.20 tok/s / ITL 77.8 ms    (baseline 9.25 / 103.8)  -> +31.9 %
+c=2 : 13.86 tok/s / ITL 137.7 ms   (baseline 10.87)          -> +27.5 %
+c=4 : 17.13 tok/s / ITL 225.8 ms   (baseline 12.37)          -> +38.5 %
+c=8 : 21.21 tok/s / ITL 368.8 ms   (baseline 15.30)          -> +38.6 %
+c=12: 23.54 tok/s / ITL 497.7 ms   (baseline 17.23 / 688.3)  -> +36.6 %
+vs R-122 fork (2-pass means): c=1 12.19/77.7 (reproduced), c=12 24.38/481.7 -> promoted single-pass 23.54 = -3.4 % (within pass variance; R-122 passes were 24.58/24.17)
+all passes finish=length, exactly 384 tok each; access-log audited per pass (see below)
+```
+
+**Access-log audit: CLEAN.** Baseline before probes: 4 request lines (launcher poll + smoke).
+At close: 51 request lines, **ALL from 172.17.0.1** (docker bridge gateway = host-local: the
+launcher's wait poll, the smokes, the accuracy-gate replays, and the sweep client); zero
+100.x tailnet or other external clients; no contaminated passes.
+
+**Read:** the promoted P2 config reproduces the R-122 fork measurements on the canonical
+launcher and passes a 6-request broad deterministic accuracy gate including long-context and
+tool-call paths — the staging mechanism is exact at every depth tested and faster at every
+concurrency point measured. GPU margin is above every watch rule at launch (10.20 GiB) and
+after the sweep (9.19 GiB, concurrent-KV growth).
+
+**Lesson:** a promotion validation that re-runs the recorded baseline requests verbatim
+(token_ids + logprobs + tool_calls) is the cheapest way to prove a numerically invasive patch
+did not change model behavior — bit-exact on 5/6 and one-ULP on the 3923-token case.
+
+**Next:** canonical P2 is serving :8094 (left running per parent instruction). Open items for
+the parent: (a) optional c=2/4/8 multi-pass refinement + routing-skew union-size curve for the
+catalog quote, (b) upstream filings (deep_gemm bare-container JIT fault R-116; the P2 method
+itself), (c) watch-rule continuity: monitor VRAM creep/margin on the promoted config as with
+cap-90 baseline.
+
+### R-113 · 2026-12-18 06:22 local — deepseek-ai/DeepSeek-V4.1-Flash-1214 · **P0 trace analysis (parent)** — corrected decode-round component breakdown + P1–P4 budget
+*(Written 2026-12-18 by the parent opencode session from the R-111 artifacts; no container launch/restart. Artifacts copied to `evidence/v41-p0-profile/`; reproducible analyzer `recipe/experiments/p0_analyze_trace.py`.)*
+
+| | |
+|---|---|
+| **Outcome** | **P0 COMPLETE — decode round decomposed with stream overlap; R-111's first-order split corrected; P2 (UVA expert stream) is ~91 % of the critical path, P3/P4 negligible at c=1, P1 cheap support.** |
+| **Duration** | analysis only (~5 min) on the R-111 traces (capture 04:07–05:10 window; canonical restored R-112 and left serving) |
+| **Image** | `vllm/vllm-openai:nightly` (same image as R-086…R-112) |
+| **Host** | unchanged from R-112; canonical `:8094` running; no new launches |
+| **Changed vs. last attempt** | none — measurement/analysis only. Method: excluded `External id 1` of both rank traces (profiler-start artifact; see the correction note in R-111), averaged the remaining **5 steady decode steps × 2 ranks = 10 step-ranks**; used kernel self-time + exact union-busy intervals + 100 µs sampled stream/category occupancy. |
+
+**Corrected steady-step breakdown (5 steps × 2 ranks; ms/step):**
+
+| Component (kernel self-time) | mean ms/step | min–max | Notes |
+|---|---:|---:|---|
+| **Routed-expert MoE — host-offloaded layers** | **94.18** | 93.89–94.42 | **27 layers** × 2 kernels (gate_up `2304×5120` ~2.60 ms + down `5120×1152` ~0.86 ms) = **3.49 ms/layer**; **serial** (union = sum); includes the in-kernel UVA host reads; explicit `gpu_memcpy` total ~0.056 ms/6 steps |
+| **Routed-expert MoE — GPU-resident layers** | **1.11** | 1.106–1.113 | **13 layers** × 2 kernels = **0.085 ms/layer** (**41× faster** than a host layer); tail of the step |
+| flashinfer MXFP8 dense/attention/indexer/Engram/lm_head GEMMs | 40.73 | 31.83–47.84 | 210 calls/step; **39 % of wall active**, mostly overlapped behind host MoE; variance is overlap contention/profiler noise |
+| other elementwise/topk/norm/quant/indexer/compressor/sampling | 4.68 | 4.38–5.13 | 808 calls/step |
+| mHC TileLang kernels | 0.78 | 0.77–0.78 | 160 calls/step |
+| sparse-MLA attention (`sparse_mla_sm120`) | 0.61 | 0.60–0.62 | 80 calls/step |
+| NCCL all-reduce | **0.95** | 0.70–1.21 | 81 calls/step (rank0 0.77, rank1 1.12); ~11–14 µs avg — **NOT 24.2 ms** |
+| embed/gather/logits kernels | 0.39 | 0.389–0.393 | 138 calls/step |
+| NCCL all-gather | **0.026** | 0.025–0.028 | 4 calls/step |
+| uncat | 0.096 | 0.095–0.097 | ~81 calls/step |
+
+**Step wall / overlap / critical path:**
+- Wall **103.33 ms** (103.08–103.53), GPU busy **102.97 ms** (99.5 %; idle 0.36 ms), sum kernel self-time **143.53 ms** → **1.39× overlap** (avg 1.37 active streams, max 2; sampled 100 µs).
+- **Host MoE chain is the critical path:** 27 host MoE layer pairs span **99.50 ms = 96.3 % of the step** (sum 94.18 ms + ~5.3 ms inter-layer gaps/dense gates); host-MoE active **91.1 % of wall** — **55.0 % solo**, **34.4 % overlapped with flashinfer GEMMs**, rest scattered. **Resident-layer tail = 3.56 ms** (last 13 layers + output/sampling).
+- GPU at **100 % util @ 90–106 W** (1 Hz `nvidia-smi` across capture: SM 2550–2610 MHz, mem 13,365 MHz) → stall-bound confirmed; not compute-bound.
+- **Implication for P2:** moving one **host layer** to GPU would save ~3.4 ms (~3.3 % single-stream) at ~3.36 GiB/rank (90.7 GiB ÷ 27 layers); if the UVA stream (effective 13.7–14.5 GiB/s vs 27.5 GB/s bulk pinned, R-103) were fully hidden, the ~41 ms dense/fi work would become the next floor — the only credible ≥10 % single-stream lever is P2. **P1** (arena 6→4 → 3 GiB + tensor-boundary cap) can cheaply buy ~one layer (+3.3 %) while keeping pre/post-deep margins above the 5 GiB watch rule. **P3** (collectives/gathers: 0.95 + 0.026 + 0.39 ms ≈ 1.3 % wall) and **P4** (sparse MLA 0.61 ms / mHC 0.78 ms; dense GEMMs currently hidden behind P2) are deferred until P2 lands.
+
+**Lesson:** on a profiled multi-stream decode, **the first profiled iteration is not steady state** — CUPTI/profiler start-up can inject a huge collective kernel (here 140 ms) that hijacks any ÷N average; use `delay_iterations`/`max_iterations` and discard the first recorded step, check per-step distributions, and report kernel self-time *with* stream-overlap occupancy. For UVA-offloaded MoE the host stream lives inside GEMM kernel self-time (no memcpy events), and the real question is *which kernel chain spans the wall*, not which row has the largest sum.
+
+**Next:** user/parent choice between P1 cheap ladder (arena 4→3 GiB on top of E2a/E2b; then boundary-aware cap to move a full host layer) and P2 microbenchmark + packing/prefetch prototype. Canonical `:8094` remains running; no promotion/no launcher edits.
+
+---
+
+### R-112 · 2026-12-18 05:10 local — deepseek-ai/DeepSeek-V4.1-Flash-1214 · stage `serve` — RESTORE of the proven recipe after the P0 profile window (R-111)
+*(Entry written 2026-12-18 ~05:12 local by the `dsv41-throughput-tester` subagent (GLM-5.3-Flash-FP4-Local @ spark-c081) — mandatory parent-handover restore per the parent task and `recipe/DEEPSEEK-V41-THROUGHPUT-CAMPAIGN.md`.)*
+
+| | |
+|---|---|
+| **Outcome** | **PASS — the proven R-105/R-110 config is serving :8094 again, verified end-to-end. Parent session can resume.** |
+| **Duration** | fork torn down by ~04:47; canonical launched 04:46, bound ~04:58 (dev-copy; weights 50.56 GiB in 407/536 s per rank); smoke + readbacks ~5 min; left running |
+| **Image** | `vllm/vllm-openai:nightly` — same image as R-086…R-111 |
+| **Host** | driver 595.112.07 matched; RAM 1003 GB total, 343 GB avail; booted 2026-12-14 16:37:21 (no reboot across the whole P0 window); caps read back **250 W** both cards; EDAC 0 CE live, delta 0 across fork run + teardown + restore |
+| **Capture** | armed, klog writing (0–1 s fresh at every gate) |
+| **Changed vs. last attempt** | NONE (restore). Canonical launcher called unchanged: `MODEL=/home/praneet/models-cache/DeepSeek-V4.1-Flash-1214 bash recipe/serve-deepseek-v41-flash.sh --serve` + `--wait` — no test env overrides. The P0 fork was torn down first: `--stop` → R-088b signature again (`docker rm -f` immediate error; SIGKILL landed ~100 s later, exit 137, OOMKilled=false); the container then sat in `exited` state ~13 min while the ~608 GiB pinned-memory unpin completed — **GPUs were already at 2 MiB and Shmem at 8.9 MB during that window** — final removal succeeded on a subsequent `--stop`; GPUs + Shmem verified free before the canonical relaunch. |
+
+**Read (P4 — restore verification, all green):**
+- `GET /v1/models` → `id: deepseek-ai/DeepSeek-V4.1-Flash-1214`, **`max_model_len: 524288`** ✓
+- Coherence smoke: `17×23` → **`content='391'`, finish=stop** ✓
+- Launch readbacks exact: `Total CPU offloaded parameters: 90.7` (both workers); `Model loading took 50.56 GiB` (both); `GPU KV cache size: 2,445,538 tokens, Maximum concurrency for 524,288 tokens per request: 4.66x` (exact R-105/R-110 readback) ✓; graphs PIECEWISE + FULL + decoder-replay captured; worker numactl canonical (`--cpunodebind=3 --preferred=3` / `--cpunodebind=2 --preferred=2`, EngineCore `--preferred-many=2,3`) ✓
+- **Mounts verified via `docker inspect`**: dev-copy model dir + `/buffer/vllm-cache/deepseek-v41-flash` only — no test mounts (the P0 fork's `/profiles` mount is not on the canonical container) ✓
+- **Margin**: 73,415 − 62,318 = **10.8 GiB/card** pre-deep-ctx (R-102/R-107/R-110 parity). No deep probe run this time — restore gate asked for margin ~10.8 GiB pre-deep, which matches exactly; the one-time +2.7 GiB deep-ctx workspace behavior is documented in R-104/R-105/R-110 if the parent wants a deep probe.
+- Shmem 608 GiB / MemAvail 343 GiB steady; port 8094 (all interfaces, canonical BIND_HOST) HTTP 200; 0 CECC/UECC throughout.
+
+**Lesson:** unchanged from R-107/R-110 — the R-088b teardown signature (immediate `rm -f` CLI error → exit 137 ~100 s later) is the reliable stop path; the pinned unpin can finish minutes before the container record is removable, so verify **GPU memory + Shmem**, not container absence, before relaunching.
+
+**Next:** parent owns the P0 trace analysis (`/var/tmp/p0-profile/p0-c1_*.pt.trace.json.gz`, R-111) and the P1–P4 budget decision. No tester follow-up.
+
+### R-111 · 2026-12-18 04:31 local — deepseek-ai/DeepSeek-V4.1-Flash-1214 · stage `tune` — **P0: profiled TP2 decode-round capture (torch-profiler window on the canonical config)**
+*(Entry written 2026-12-18 ~05:12 local by the `dsv41-throughput-tester` subagent (GLM-5.3-Flash-FP4-Local @ spark-c081), delegated by the parent session per `recipe/DEEPSEEK-V41-TP2-OPTIMIZATION-PLAN.md` §2 P0.)*
+
+| | |
+|---|---|
+| **Outcome** | **PASS — clean torch-profiler trace of 6 steady-state TP2 decode steps at baseline ITL; zero change to the proven serving path; component split recorded below for the parent's P1–P4 decision. Fork torn down; canonical restored (R-112).** |
+| **Duration** | fork launched 04:07, bound 04:17 (dev-copy; weights 50.56 GiB in 385/447 s per rank); warmup + capture window ~25 s; snapshot 04:31 while still serving; teardown done by ~04:47 |
+| **Image** | `vllm/vllm-openai:nightly` — same image as R-086…R-110 |
+| **Host** | driver 595.112.07 matched; RAM 1003 GB total, 327–343 GB avail; Shmem plateau 608 GiB (canonical band); booted 2026-12-14 16:37:21 (no reboot); caps read back **250 W** both cards; EDAC 0 CE, delta 0 through the run |
+| **GPUs** | 62,310 → 62,318 MiB/card of 73,415 → **margin ~10.8–11.1 GiB/card** (fresh-launch pre-deep band; R-110 parity) |
+| **Capture** | armed, klog writing (0–1 s fresh at launch and snapshot) |
+| **Changed vs. last attempt** | Instrumentation-only deltas vs R-110's serving config — ONE experiment ("add profiling"): (1) `--profiler-config {"profiler":"torch","torch_profiler_dir":"/profiles","torch_profiler_activities":["CPU","CUDA"],"torch_profiler_with_stack":false}` + `/start_profile`/`/stop_profile` control (delay_iterations=1, max_iterations=6, prefix `p0-c1`); (2) namespaced fork identity so the canonical server could be stopped cleanly: NAME `deepseek-v41-flash-p0-serve`, PORT **8194**, BIND_HOST **127.0.0.1** (loopback-only, zero external tailnet exposure), PROFILE_DIR `/var/tmp/p0-profile` → `/profiles`, canonical added to the fork's PEERS exclusivity gate. **Serving flags byte-identical canonical**: ctx 524288, seqs 12, offload 90 experts, KV 6 GiB, graphs, parsers, dev-copy `MODEL=`. |
+
+**Config** (run-log.sh snapshot while inspectable, `/tmp/opencode/r111-fork-snapshot.md`; pre-stop canonical snapshot in `/tmp/opencode/r112-prestop-snapshot.md`): canonical flags + `--profiler-config {…}`; port binding verified `127.0.0.1:8194` only.
+
+**Read (P4 — all launch readbacks matched canonical exactly):**
+- `Total CPU offloaded parameters: 90.7` (both workers); `Model loading took 50.56 GiB` (both); `GPU KV cache size: 2,445,538 tokens, Maximum concurrency for 524,288 tokens per request: 4.66x` — exact R-105/R-110 readbacks ✓; graphs PIECEWISE 7/7 + FULL 5/5 + decoder-replay 6/6; profiler active at startup ("Torch profiling enabled. Traces will be saved to: /profiles") with `Route: /start_profile` + `Route: /stop_profile` registered; worker numactl canonical (`--cpunodebind=3 --preferred=3` / `--cpunodebind=2 --preferred=2`, EngineCore `--preferred-many=2,3`); cgroup `memory.numa_stat` shmem N0=214.5 / N1=0 / N2=229.7 / N3=178.4 GB (R-103 ghost-page pattern unchanged); access log around the capture window shows only `172.17.0.1` (my own probes — warmups, capture request, profile start/stop, model checks): **no external clients**; 0 preemptions.
+
+**Capture (P6 respected — warmups discarded before the profiled window):**
+- Warmups (discarded): median chunk-gap **103.87 ms** (10 chunks) and **103.93 ms** (40 chunks) = exact reproduction of the 103.8 ms baseline → the fork measured identically to canonical before profiling.
+- Capture request (c=1, max_tokens=48 → 37 reasoning + integer content, finish=length): 42 text chunks, first token 1.66 s, **median gap 104.00 ms** — baseline parity, mid-window steps not distorted.
+- `/start_profile` **HTTP 200** after chunk 5 (t=2.36 s), body `{"profile_prefix":"p0-c1","delay_iterations":1,"max_iterations":6}`; `/stop_profile` **HTTP 200** at stream end (t=7.77 s). **6 worker steps recorded** — kernel rows divide by exactly 6: 240 MoE GEMM calls (40/step), 486 NCCL all-reduce kernels (**81/step**), 1260 flashinfer GEMMs (210/step), 480 sparse-MLA (80/step); GPU kernel window 0.770 s (~7 step-times incl. the delay-step edge).
+- Files in `/var/tmp/p0-profile` (gzip-integrity verified, world-readable): `p0-c1_dp0_pp0_tp0_dcp0_ep0_rank0…pt.trace.json.gz` (**861,755 B**), `p0-c1_dp0_pp0_tp1_dcp0_ep1_rank1…pt.trace.json.gz` (**862,619 B**), frontend `p0-c1_0be04534be4c_63.async_llm…pt.trace.json.gz` (845 B), per-rank `*.profiler_out.txt` tables (20.6 KB each; the frontend table is empty — 1 B — expected: API-server side records no ops with these activities). Plus `capture-summary.json`, `capture-output.txt`, `nvidia-smi-during-capture.csv` (181 rows @ 1 Hz).
+
+**First-order component split (rank0 kernel self-time ÷ 6 steps; Σ CUDA ≈ 1,015 ms > 770 ms wall = real multi-stream overlap — stream-level timeline attribution is the parent's trace-analysis step):**
+
+| Component | per step | notes |
+|---|---:|---|
+| MoE routed-expert GEMMs (`deep_gemm sm120_fp8_fp4`, 2304-shape + 512-shape) | **95.5 ms** | includes the in-kernel UVA page-fault H2D wait — explicit `gpu_memcpy` events are negligible (19 copies, ~0.01 ms, 0 B reported): **the expert stream does NOT surface as memcpy events; it hides inside GEMM kernel self-time** |
+| flashinfer cutlass GEMMs (dense/attn/indexer projections) | 42.3 ms | 210 calls/step |
+| NCCL all-reduce kernels | **24.2 ms** | 81 calls/step @ 299 µs avg (RING bf16) |
+| all other kernels (quant, topk, gather/scatter, act) | ~5.6 ms | |
+| mHC TileLang kernels | 0.8 ms | |
+| sparse-MLA attention (`sparse_mla_sm120`) | **0.6 ms** | P4 (attention kernels) looks dead at c=1 |
+| NCCL all-gathers (Engram hash-head + wkv + logits) | **0.045 ms** | 5 gathers/step @ ~45 µs — P3's collective target is negligible at c=1 |
+| CPU-side span per profiled step | 5.3–11.4 ms | launch-bound ruled out (matches R-089) |
+
+- `nvidia-smi` 1 Hz across the window: 100 % util @ 90–106 W, SM 2550–2610 MHz, mem 13,365 MHz — **stall-bound confirmed** (not compute-bound; power nowhere near the 250 W cap).
+
+**Anomalies:** profiler start carries CUPTI-init stalls (chunk gaps 284/259/205 ms right after `/start_profile`) and auto-stop finalize stalls ~1.09 s (trace gz write), plus 4 later ~208 ms doubled gaps in the NON-profiled region — capture-overhead artifacts outside the recorded window; the recorded steps' median stays 104 ms. Pre-flight image probe confirmed the mechanism before the load: `ProfilerConfig` keys valid, routes attach only when `profiler_config.profiler` is set, `StartProfileRequest` accepts `profile_prefix/delay_iterations/max_iterations`, `WorkerProfiler` honors delay+max iteration counts.
+
+**Lesson:** `--profiler-config` + `/start_profile(delay_iterations, max_iterations)` works on nightly 0.34.1rc1.dev353 for DeepSeek-V4.1 on sm_120 — per-rank + frontend traces land in `torch_profiler_dir` named by `profile_prefix`, and kernel rows count exactly `max_iterations` steps. For UVA-offloaded models, component attribution must use kernel self-time + stream-overlap timelines: the host→GPU expert stream never appears as memcpy events. First-order read: MoE expert-GEMM kernel time (with in-kernel UVA fault wait) dominates; NCCL all-reduce (~24 ms/step) is the only meaningful collective; Engram/logits gathers and sparse-MLA attention are negligible at c=1.
+
+**Next:** parent analyzes `p0-c1_*.pt.trace.json.gz` (both ranks) for stream-level overlap/attribution and sets the P1–P4 budget (P0 gate of the TP2 plan: "component breakdown table" — delivered above).
+
+**CORRECTION 2026-12-18 06:22 local (R-113, parent trace analysis):** the first-order split above divided the whole rank0 trace (including the first recorded step, `External id 1`) by 6. That first step contains a **profiler-start artifact: one 140.46 ms `ncclDevKernel_AllReduce_bf16_RING` kernel on rank0 stream 17** (rank1 ext=1 is 108 ms vs 103.3 ms steady), so the **24.2 ms/step NCCL all-reduce figure is wrong** and the pooled MoE figure hides a 27/13 layer split. The steady 5 steps (External ids 480/959/1438/1917/2396) give the true breakdown in **R-113**: wall 103.33 ms; host-offloaded MoE **94.18 ms** (27 layers × 3.49 ms) vs GPU-resident MoE **1.11 ms** (13 layers × 0.085 ms); flashinfer dense GEMMs 40.73 ms kernel sum mostly overlapped; **NCCL all-reduce 0.95 ms/step** (not a bottleneck); all-gather 0.026 ms; sparse MLA 0.61 ms. Original text retained per correction outranks entry.
+
+---
 
 ### R-110 · 2026-12-17 17:28 local — deepseek-ai/DeepSeek-V4.1-Flash-1214 · stage `serve` — RESTORE of the proven recipe after E2a/E2b (R-108/R-109)
 *(Entry written 2026-12-17 ~17:30 local by the `dsv41-throughput-tester` subagent (GLM-5.3-Flash-FP4-Local @ spark-c081) — mandatory parent-handover restore per `recipe/DEEPSEEK-V41-THROUGHPUT-CAMPAIGN.md` §5.)*

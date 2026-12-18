@@ -1,0 +1,56 @@
+[
+  {
+    "level": 1,
+    "pass": 0,
+    "reqs": [
+      {
+        "n": 900,
+        "tok": 384,
+        "prompt_tok": 55,
+        "wall": 31.477,
+        "finish": "length"
+      }
+    ],
+    "wall_s": 31.48,
+    "metrics_gen_tokens": 384.0,
+    "client_completion_tokens": 384,
+    "aggregate_tok_s_metrics": 12.198,
+    "aggregate_tok_s_client": 12.198,
+    "windowed_ITL_ms": 77.8,
+    "per_stream_tok_s": 12.198,
+    "finishes": [
+      "length"
+    ]
+  },
+  {
+    "level": 2,
+    "pass": 0,
+    "reqs": [
+      {
+        "n": 900,
+        "tok": 384,
+        "prompt_tok": 55,
+        "wall": 55.266,
+        "finish": "length"
+      },
+      {
+        "n": 901,
+        "tok": 384,
+        "prompt_tok": 55,
+        "wall": 55.412,
+        "finish": "length"
+      }
+    ],
+    "wall_s": 55.41,
+    "metrics_gen_tokens": 768.0,
+    "client_completion_tokens": 768,
+    "aggregate_tok_s_metrics": 13.86,
+    "aggregate_tok_s_client": 13.86,
+    "windowed_ITL_ms": 137.7,
+    "per_stream_tok_s": 6.93,
+    "finishes": [
+      "length",
+      "length"
+    ]
+  }
+]

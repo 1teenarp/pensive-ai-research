@@ -1,0 +1,49 @@
+[
+  {
+    "level": 4,
+    "pass": 0,
+    "reqs": [
+      {
+        "n": 1100,
+        "tok": 384,
+        "prompt_tok": 56,
+        "wall": 89.312,
+        "finish": "length"
+      },
+      {
+        "n": 1101,
+        "tok": 384,
+        "prompt_tok": 56,
+        "wall": 89.685,
+        "finish": "length"
+      },
+      {
+        "n": 1102,
+        "tok": 384,
+        "prompt_tok": 56,
+        "wall": 89.685,
+        "finish": "length"
+      },
+      {
+        "n": 1103,
+        "tok": 384,
+        "prompt_tok": 56,
+        "wall": 89.685,
+        "finish": "length"
+      }
+    ],
+    "wall_s": 89.69,
+    "metrics_gen_tokens": 1536.0,
+    "client_completion_tokens": 1536,
+    "aggregate_tok_s_metrics": 17.126,
+    "aggregate_tok_s_client": 17.126,
+    "windowed_ITL_ms": 225.8,
+    "per_stream_tok_s": 4.281,
+    "finishes": [
+      "length",
+      "length",
+      "length",
+      "length"
+    ]
+  }
+]

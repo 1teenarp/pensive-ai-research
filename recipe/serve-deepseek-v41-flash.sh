@@ -73,6 +73,24 @@
 # ~2-min unreaped-pid window). Preempt counter increments 1/request on this arch (hisparse
 # spill path) — NOT KV-pressure preemption.
 #
+# 2026-12-18 P2 EXPERT-STAGING PATCH (PROMOTED, R-122/R-124): the decode step was 91 % a serial
+# 27-layer UVA-offloaded MoE chain (R-113: 27 × 3.49 ms = 94.18 ms). The promoted overlay
+# recipe/experiments/deep_gemm_moe_p2.py bind-mounts over vLLM's deep_gemm_moe.py and, for decode
+# batches rows<=12 on UVA-offloaded layers, (1) de-duplicates routed expert ids on GPU with a
+# Triton kernel (first-appearance unique ids + local remap; graph-safe, no host sync),
+# (2) copies ONLY the unique active experts' w1/w1s/w2/w2s from UVA host memory into a 0.63 GiB
+# GPU staging buffer via a vectorized int64 Triton copy kernel (preserving the TMA-aligned scale
+# strides; 25.6 GB/s vs 14 GB/s byte/strided index_select), and (3) runs the SAME DeepGEMM
+# kernels on the local slot ids. Prefill (>12 rows) and GPU-resident layers bypass it entirely.
+# MEASURED (R-122, c=1/c=12, 512K/seqs12/cap90/experts/6GiB/graphs, dev-copy, loopback fork):
+#   c=1  12.19 tok/s / ITL 77.7 ms  vs 9.25 / 103.8  = +31.8 % single-stream
+#   c=12 24.38 tok/s / ITL 481.7 ms vs 17.23 / 688.3 = +41.5 % aggregate (U≈48 unique union)
+# Accuracy: token_ids bit-identical + chosen-token logprobs max abs diff 0.0 on deterministic
+# prompts across three implementations (R-118/R-120/R-122). VRAM cost 0.63 GiB/GPU (margin
+# 10.20 GiB/card pre-deep, still >5 GiB watch). Rollback: P2_EXPERT_STAGING=0 restores baseline
+# UVA path with no mount/env. Env knobs: P2_DEDUP=1, P2_MAX_ROWS=12, P2_MAX_SLOTS=72,
+# P2_COPY_MODE=flat_i64, P2_COPY_BLOCK=4096, P2_PATCH_FILE=<path>.
+#
 # VRAM math (recipe §2): 510 GB weights vs ~128 GB usable (2x72 @ util 0.92) -> ~382 GB offload
 # -> ~200 GB/worker at TP2 (auto-resolved below; floor ~179/wkr per R-044). Host RAM was 751 GiB
 # when R-044 closed this path; 1003 GiB live since the 2026-12-03 RMA — see reopen note above.
@@ -210,6 +228,16 @@ SERVE_LOG="${SERVE_LOG:-/var/tmp/serve-deepseek-v41-flash.log}"
 BIND_HOST="${BIND_HOST:-}"
 API_KEY="${API_KEY:-}"
 WAIT_TIMEOUT="${WAIT_TIMEOUT:-3600}"
+# P2 expert-staging patch (promoted 2026-12-18, R-122/R-124). P2_EXPERT_STAGING=0 disables the
+# bind-mount + env entirely (baseline UVA in-kernel path) for rollback/A-B.
+P2_EXPERT_STAGING="${P2_EXPERT_STAGING:-1}"
+P2_DEDUP="${P2_DEDUP:-1}"
+P2_MAX_ROWS="${P2_MAX_ROWS:-12}"
+P2_MAX_SLOTS="${P2_MAX_SLOTS:-72}"
+P2_COPY_MODE="${P2_COPY_MODE:-flat_i64}"
+P2_COPY_BLOCK="${P2_COPY_BLOCK:-4096}"
+P2_PATCH_FILE="${P2_PATCH_FILE:-$REPO_DIR/recipe/experiments/deep_gemm_moe_p2.py}"
+P2_PATCH_URL="${P2_PATCH_URL:-}"  # optional fallback if P2_PATCH_FILE is absent (pushed run.sh pins raw GitHub URL at commit)
 # Other launchers that can hold the GPUs (exclusivity gate). Updated 2026-12-14 with the
 # image/embedding serves that landed since October (all Exited at time of writing — verified).
 PEERS="deepseek-v41-flash-nvfp4-serve qwen38-flash-serve qwen38-fp8-serve qwen38-fp8-seqs2-serve glm53-flash-serve glm53-flash-kt-serve bge-m3-serve qwen-image-21-serve minimax-h3-image-serve qwen4-fp8-serve inkling-vllm inkling-llamacpp"
@@ -229,6 +257,31 @@ check_image(){
   esac
   log "image $IMAGE missing — pulling official image (P12: official image, no local build needed)"
   docker pull "$IMAGE" || die "pull failed for $IMAGE"
+}
+
+ensure_p2_patch(){
+  # P2 overlay path precondition. The pushed run.sh on pensive bundles a local copy
+  # (model_dir/.pensive-patches/deep_gemm_moe_p2.py) and pins P2_PATCH_URL to the
+  # source commit for provenance; if the local copy is missing, fetch the pinned URL.
+  [ "$P2_EXPERT_STAGING" = "1" ] || return 0
+  if [ ! -f "$P2_PATCH_FILE" ] && [ -n "${P2_PATCH_URL:-}" ]; then
+    command -v curl >/dev/null 2>&1 || die "P2 patch missing ($P2_PATCH_FILE) and curl unavailable to fetch $P2_PATCH_URL"
+    log "P2 patch missing locally — fetching pinned overlay $P2_PATCH_URL -> $P2_PATCH_FILE"
+    mkdir -p "$(dirname "$P2_PATCH_FILE")" || die "cannot create P2 patch dir: $(dirname "$P2_PATCH_FILE")"
+    curl -fsSL "$P2_PATCH_URL" -o "$P2_PATCH_FILE.tmp.$$" || die "P2 patch fetch failed: $P2_PATCH_URL"
+    mv -f "$P2_PATCH_FILE.tmp.$$" "$P2_PATCH_FILE" || die "cannot install fetched P2 patch: $P2_PATCH_FILE"
+  fi
+  [ -f "$P2_PATCH_FILE" ] || die "P2 patch file missing: $P2_PATCH_FILE (set P2_EXPERT_STAGING=0 for baseline, or set P2_PATCH_FILE/P2_PATCH_URL)"
+}
+
+check_p2_patch(){
+  if [ "$P2_EXPERT_STAGING" != "1" ]; then
+    log "stage 0: P2 expert staging disabled (P2_EXPERT_STAGING=$P2_EXPERT_STAGING)"
+    return 0
+  fi
+  ensure_p2_patch
+  python3 -m py_compile "$P2_PATCH_FILE" || die "P2 patch failed py_compile: $P2_PATCH_FILE"
+  log "stage 0: P2 patch present + py_compile OK ($P2_PATCH_FILE)"
 }
 
 check_runtime(){
@@ -507,6 +560,15 @@ start_serve(){
   local cache_dir="${VLLM_CACHE_HOST:-/buffer/vllm-cache/deepseek-v41-flash}"
   mkdir -p "$cache_dir" 2>/dev/null || log "note: $cache_dir not creatable as $(id -un) — docker will create it as root"
   local cache_env=(-v "$cache_dir:/root/.cache/vllm" -e "TORCHINDUCTOR_CACHE_DIR=/root/.cache/vllm/torchinductor")
+  local patch_mount=() p2_env=()
+  if [ "$P2_EXPERT_STAGING" = "1" ]; then
+    ensure_p2_patch
+    patch_mount=(-v "$P2_PATCH_FILE:/usr/local/lib/python3.14/dist-packages/vllm/model_executor/layers/fused_moe/experts/deep_gemm_moe.py:ro")
+    p2_env=(-e "VLLM_P2_EXPERT_STAGING=$P2_EXPERT_STAGING" -e "VLLM_P2_DEDUP=$P2_DEDUP" -e "VLLM_P2_MAX_ROWS=$P2_MAX_ROWS" -e "VLLM_P2_MAX_SLOTS=$P2_MAX_SLOTS" -e "VLLM_P2_COPY_MODE=$P2_COPY_MODE" -e "VLLM_P2_COPY_BLOCK=$P2_COPY_BLOCK")
+    log "P2 expert staging ENABLED (patch=$P2_PATCH_FILE dedup=$P2_DEDUP rows<=$P2_MAX_ROWS slots<=$P2_MAX_SLOTS copy=$P2_COPY_MODE block=$P2_COPY_BLOCK)"
+  else
+    log "P2 expert staging DISABLED — baseline UVA in-kernel path"
+  fi
   local api_args=()
   [ -n "$API_KEY" ] && api_args+=(--api-key "$API_KEY")
   local publish="$PORT:8000"
@@ -537,12 +599,14 @@ start_serve(){
       die "cannot remove container $NAME after kill+wait — resolve manually (docker events; journalctl -k; docker rm -f $NAME), then re-run"
     fi
   fi
-  log "launching $NAME (model=$MODEL, served=$SERVED_MODEL, TP=$TP PP=$PP, ctx=$MAX_MODEL_LEN, seqs=$MAX_NUM_SEQS, eager=$ENFORCE_EAGER, load_format=$LOAD_FORMAT, cpu_offload=${CPU_OFFLOAD_GB}GB/wkr, offload_params=${CPU_OFFLOAD_PARAMS:-<all>}, kv_offload=${KV_OFFLOADING_SIZE}GiB/${KV_OFFLOADING_BACKEND}, spec=${SPEC_METHOD:-none}/${SPEC_TOKENS}, tool_parser=${TOOL_CALL_PARSER:-none}, reasoning_parser=${REASONING_PARSER:-none}, NCCL_CUMEM_HOST_ENABLE=${RESOLVED_CUMEM_HOST_ENABLE:-<default>}, publish=${BIND_HOST:-<all-ifaces>}:${PORT}, auth=$([ -n "$API_KEY" ] && echo on || echo off))"
+  log "launching $NAME (model=$MODEL, served=$SERVED_MODEL, TP=$TP PP=$PP, ctx=$MAX_MODEL_LEN, seqs=$MAX_NUM_SEQS, eager=$ENFORCE_EAGER, load_format=$LOAD_FORMAT, cpu_offload=${CPU_OFFLOAD_GB}GB/wkr, offload_params=${CPU_OFFLOAD_PARAMS:-<all>}, kv_offload=${KV_OFFLOADING_SIZE}GiB/${KV_OFFLOADING_BACKEND}, spec=${SPEC_METHOD:-none}/${SPEC_TOKENS}, tool_parser=${TOOL_CALL_PARSER:-none}, reasoning_parser=${REASONING_PARSER:-none}, NCCL_CUMEM_HOST_ENABLE=${RESOLVED_CUMEM_HOST_ENABLE:-<default>}, publish=${BIND_HOST:-<all-ifaces>}:${PORT}, auth=$([ -n "$API_KEY" ] && echo on || echo off), p2_staging=$P2_EXPERT_STAGING)"
   nohup docker run -d --init --name "$NAME" \
     --gpus all --shm-size 16g --ipc=host \
     --cap-add SYS_PTRACE --security-opt seccomp=unconfined --security-opt apparmor=unconfined \
     -v "$MODEL":/model:ro -p "$publish" \
     "${cache_env[@]}" \
+    "${patch_mount[@]}" \
+    "${p2_env[@]}" \
     "${nccl_env[@]}" \
     -e VLLM_WORKER_MULTIPROC_METHOD=spawn \
     "${alloc_conf_env[@]}" \
@@ -604,6 +668,7 @@ done
 case "$ACTION" in
   --check)
     check_image
+    check_p2_patch
     check_runtime
     check_model_present config
     ;;
@@ -649,7 +714,8 @@ case "$ACTION" in
     cat <<EOF
 usage: $0 [--check|--dummy|--serve|--start|--restart|--wait|--logs|--stop|--status] [--no-capture] [--no-edac]
 env: MODEL IMAGE NAME PORT SERVED_MODEL TP PP CPU_OFFLOAD_GB CPU_OFFLOAD_PARAMS MAX_MODEL_LEN MAX_NUM_SEQS
-     GPU_MEM_UTIL ENFORCE_EAGER SPEC_METHOD SPEC_TOKENS NCCL_P2P_DISABLE NCCL_DEBUG (see header)
+     GPU_MEM_UTIL ENFORCE_EAGER SPEC_METHOD SPEC_TOKENS NCCL_P2P_DISABLE NCCL_DEBUG
+     P2_EXPERT_STAGING P2_DEDUP P2_MAX_ROWS P2_MAX_SLOTS P2_COPY_MODE P2_COPY_BLOCK P2_PATCH_FILE P2_PATCH_URL (see header)
      NOTE: --dummy is FORBIDDEN for this model (R-045/R-046: the dummy loader OOMs the host).
 see recipe/DEEPSEEK-V41-FLASH-RECIPE.md for the staged plan and fit math
 EOF

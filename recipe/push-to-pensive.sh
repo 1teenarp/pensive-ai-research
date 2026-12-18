@@ -149,9 +149,9 @@ facts_for(){
       DIR="$MODELS_ROOT/deepseek-ai/DeepSeek-V4.1-Flash-1214"; REPO="deepseek-ai/DeepSeek-V4.1-Flash-1214"; VARIANT=""
       RUNTIME="vllm"; FORMAT="FP8 MoE"; ARCH="DeepseekV41ForCausalLM"; PTOT=763; PACT=16; CTX=1048576; SEQ=12
       GPU="fixed:0,1"; GPUC=2; VRAM=65; RAM=786; OFFL=90
-      TIER="proven"; MEASURED="9.25 tok/s single (ITL 103.8 ms), 17.23 aggregate @ c=12; ctx ladder 65K->256K->512K PROVEN: prefill ~1.15 ms/tok LINEAR (512K prompt ~10 min), deep-ctx ITL = short-ctx ITL, needles perfect at 30/85% of 438K, 2x218K concurrent wait=0 (2026-12-17)"; PROVEN="2026-12-15"
-      RUNLOG="R-042..R-105"; RECIPE="recipe/DEEPSEEK-V41-FLASH-RECIPE.md"; PORT=8094
-      NOTES="NEVER --dummy (the dummy tool OOMs the host, R-045/R-046). Image: vllm/vllm-openai:nightly (0.34.1rc1.dev353) — CUDA >= 13 REQUIRED (DeepGEMM sm_120 #error on cu129, R-085). Verified config: TP2, offload cap 90/wkr + --cpu-offload-params experts (all dense GPU-resident; declaration-order default re-streams early dense per token, #54593), 6 GiB KV arena (--kv-cache-memory-bytes), seqs 12, ctx 524288, graphs, deepseek_v41 tool+reasoning parsers. Host steady: Shmem 608 GiB (construction peak 786), MemAvail ~330. The KV arena readback is ctx-DEPENDENT (sparse-KV: bounded HiSparseHot + SWA replay; only 4 indexer layers linear) — re-read 'Maximum concurrency' after every ctx change. preempt counter = 1/request (hisparse spill path), NOT KV pressure. 1M ctx untested (arena readback would decide)."
+      TIER="proven"; MEASURED="P2 PROMOTED 2026-12-18: 12.20 tok/s single (ITL 77.8 ms; baseline 9.25/103.8, +31.9%), 23.54 aggregate @ c=12 (single-pass; fork 24.38/481.7; baseline 17.23/688.3, +36.6%); c=1/2/4/8/12 12.20/13.86/17.13/21.21/23.54; broad deterministic accuracy 6/6 exact (max 7.15e-7 one-ULP logprob at 3923-tok depth, tool_calls exact); ctx ladder 65K->256K->512K PROVEN: prefill ~1.15 ms/tok LINEAR (512K prompt ~10 min), deep-ctx ITL = short-ctx ITL, needles perfect at 30/85% of 438K, 2x218K concurrent wait=0 (2026-12-17)"; PROVEN="2026-12-15"
+      RUNLOG="R-042..R-105, R-114..R-124"; RECIPE="recipe/DEEPSEEK-V41-FLASH-RECIPE.md"; PORT=8094
+      NOTES="NEVER --dummy (the dummy tool OOMs the host, R-045/R-046). Image: vllm/vllm-openai:nightly (0.34.1rc1.dev353) — CUDA >= 13 REQUIRED (DeepGEMM sm_120 #error on cu129, R-085). Verified config: TP2, offload cap 90/wkr + --cpu-offload-params experts (all dense GPU-resident; declaration-order default re-streams early dense per token, #54593), 6 GiB KV arena (--kv-cache-memory-bytes), seqs 12, ctx 524288, graphs, deepseek_v41 tool+reasoning parsers, + P2 expert-staging overlay (P2_EXPERT_STAGING=1; bind-mount recipe/experiments/deep_gemm_moe_p2.py over vLLM deep_gemm_moe.py; Triton unique-expert dedup + int64 vectorized UVA->GPU staging at 25.6 GB/s; 0.63 GiB/GPU; rollback P2_EXPERT_STAGING=0). Host steady: Shmem 608 GiB (construction peak 786), MemAvail ~330. VRAM launch margin 10.20 GiB pre-deep, post-sweep 9.19 GiB. The KV arena readback is ctx-DEPENDENT (sparse-KV: bounded HiSparseHot + SWA replay; only 4 indexer layers linear) — re-read 'Maximum concurrency' after every ctx change. preempt counter = 1/request (hisparse spill path), NOT KV pressure. 1M ctx untested (arena readback would decide)."
       ALT="serve-deepseek-v41-flash-nvfp4.sh=NVFP4 sibling (different model dir, blocked/untested)"; BLOCKED="" ;;
     serve-qwen4-35b-a3b-fp8.sh)
       DIR="$MODELS_ROOT/Qwen/Qwen4-35B-A3B-FP8"; REPO="Qwen/Qwen4-35B-A3B-FP8"; VARIANT=""
@@ -234,6 +234,53 @@ ${gpu_block}
   | sed -E "s|^REPO_DIR=.*|REPO_DIR=\"$REPO_DIR\"  # patched by push-to-pensive.sh (was relative to the recipe dir)|" \
   > "$out"
   chmod +x "$out"
+}
+
+bundle_p2_overlay(){
+  # If the launcher carries a P2_PATCH_FILE default, bundle that overlay into the model dir
+  # next to run.sh and rewrite the pushed run.sh to use the bundled local copy (offline-safe),
+  # while recording a pinned GitHub raw URL at the current commit as provenance/fallback.
+  local out="$1" dir="$2"
+  grep -q '^P2_PATCH_FILE=' "$out" || return 0
+  local rel="recipe/experiments/deep_gemm_moe_p2.py"
+  local src="$REPO_DIR/$rel"
+  [ -f "$src" ] || { log "  warn: P2 overlay source not found at $src — not bundled"; return 0; }
+  mkdir -p "$dir/.pensive-patches" || die "cannot create $dir/.pensive-patches"
+  cp -f "$src" "$dir/.pensive-patches/deep_gemm_moe_p2.py" || die "copy P2 overlay failed: $src"
+  local sha remote url=""
+  sha=$(git -C "$REPO_DIR" rev-parse HEAD 2>/dev/null || echo main)
+  remote=$(git -C "$REPO_DIR" remote get-url origin 2>/dev/null || true)
+  case "$remote" in
+    https://github.com/*)
+      local gh="${remote#https://github.com/}"; gh="${gh%.git}"
+      url="https://raw.githubusercontent.com/${gh}/${sha}/${rel}" ;;
+    git@github.com:*)
+      local gh="${remote#git@github.com:}"; gh="${gh%.git}"
+      url="https://raw.githubusercontent.com/${gh}/${sha}/${rel}" ;;
+  esac
+  python3 - "$out" "$url" "$sha" "$rel" <<'PYEMB'
+import pathlib, sys
+out, url, sha, rel = sys.argv[1:5]
+p = pathlib.Path(out)
+lines = p.read_text().splitlines()
+res = []
+for line in lines:
+    if line.startswith("P2_PATCH_URL="):
+        continue
+    if line.startswith("P2_PATCH_FILE="):
+        res.append(f"# P2 overlay bundled by push-to-pensive.sh from {rel} @ {sha}")
+        if url:
+            res.append(f"# pinned source URL: {url}")
+            res.append(f'P2_PATCH_URL="${{P2_PATCH_URL:-{url}}}"')
+        else:
+            res.append('P2_PATCH_URL="${P2_PATCH_URL:-}"')
+        res.append('P2_PATCH_FILE="${P2_PATCH_FILE:-$_PUSH_DIR/.pensive-patches/deep_gemm_moe_p2.py}"')
+    else:
+        res.append(line)
+p.write_text("\n".join(res) + "\n")
+PYEMB
+  chmod +x "$out"
+  log "  bundled P2 overlay -> $dir/.pensive-patches/deep_gemm_moe_p2.py (git ${sha}${url:+, url $url})"
 }
 
 write_metadata(){
@@ -354,6 +401,7 @@ push_one(){
   log "pushing $base -> $DIR (launcher default model: ${lmodel:-?})"
   [ "$lmodel" = "$DIR" ] || log "  note: launcher default MODEL differs from placement dir (placement wins: $DIR)"
   gen_run_sh  "$launcher" "$DIR/run.sh" "$GPU"
+  bundle_p2_overlay "$DIR/run.sh" "$DIR"
   write_metadata "$DIR/pensive.metadata" "$launcher"
   log "  wrote run.sh ($(wc -c < "$DIR/run.sh") bytes) + pensive.metadata ($(wc -c < "$DIR/pensive.metadata") bytes)"
 }

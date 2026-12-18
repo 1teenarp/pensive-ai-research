@@ -1,0 +1,130 @@
+{
+  "gpu": 0,
+  "device_name": "NVIDIA RTX PRO 5000 72GB Blackwell",
+  "compute_capability": "12.0",
+  "torch": "2.14.0+cu130",
+  "cuda": "13.0",
+  "results": {
+    "h2d_bulk_56.5MB_src": {
+      "median_ms": 2.0130879878997803,
+      "mean_ms": 2.013761579990387,
+      "min_ms": 2.0129919052124023,
+      "max_ms": 2.0265278816223145,
+      "wall_ms_per_rep": 2.015884898719378,
+      "n": 20,
+      "GBps_median": 28.01761291062252,
+      "bytes": 56401920
+    },
+    "h2d_bulk_1GiB_src": {
+      "median_ms": 38.30014419555664,
+      "mean_ms": 38.30508537292481,
+      "min_ms": 38.29542541503906,
+      "max_ms": 38.352447509765625,
+      "wall_ms_per_rep": 38.30984119558707,
+      "n": 10,
+      "GBps_median": 28.034929020569308,
+      "bytes": 1073741824
+    },
+    "h2d_expert_slices_24": {
+      "median_ms": 2.038975954055786,
+      "mean_ms": 2.039945602416992,
+      "min_ms": 2.038719892501831,
+      "max_ms": 2.0558080673217773,
+      "wall_ms_per_rep": 2.0410499011632055,
+      "n": 20,
+      "GBps_median": 27.661885804886182,
+      "bytes": 56401920
+    },
+    "h2d_packed_6_chunks": {
+      "median_ms": 2.018320083618164,
+      "mean_ms": 2.0188224077224732,
+      "min_ms": 2.017983913421631,
+      "max_ms": 2.0277440547943115,
+      "wall_ms_per_rep": 2.019877449492924,
+      "n": 20,
+      "GBps_median": 27.94498278929597,
+      "bytes": 56401920
+    },
+    "h2d_single_contiguous_active": {
+      "median_ms": 2.0130079984664917,
+      "mean_ms": 2.013479995727539,
+      "min_ms": 2.012928009033203,
+      "max_ms": 2.0208959579467773,
+      "wall_ms_per_rep": 2.014569949824363,
+      "n": 20,
+      "GBps_median": 28.018726226108864,
+      "bytes": 56401920
+    },
+    "hbm_read_baseline_active": {
+      "median_ms": 0.20444799959659576,
+      "mean_ms": 0.20574240013957024,
+      "min_ms": 0.20230400562286377,
+      "max_ms": 0.22815999388694763,
+      "wall_ms_per_rep": 0.2073815994663164,
+      "n": 20,
+      "GBps_median": 275.8741592546213,
+      "bytes": 56401920
+    },
+    "uva_read_contiguous_active": {
+      "median_ms": 2.278032064437866,
+      "mean_ms": 2.279315233230591,
+      "min_ms": 2.2760000228881836,
+      "max_ms": 2.300800085067749,
+      "wall_ms_per_rep": 2.2811589500634,
+      "n": 20,
+      "GBps_median": 24.75905448412461,
+      "bytes": 56401920
+    },
+    "uva_read_full_layer": {
+      "median_ms": 147.06655883789062,
+      "mean_ms": 147.05655479431152,
+      "min_ms": 146.953857421875,
+      "max_ms": 147.0906219482422,
+      "wall_ms_per_rep": 147.0697536278749,
+      "n": 8,
+      "GBps_median": 24.54482452383309,
+      "bytes": 3609722880
+    },
+    "uva_read_expert_slices_24": {
+      "median_ms": 2.4592959880828857,
+      "mean_ms": 2.460702359676361,
+      "min_ms": 2.457279920578003,
+      "max_ms": 2.4915199279785156,
+      "wall_ms_per_rep": 2.463937649736181,
+      "n": 20,
+      "GBps_median": 22.93417314276491,
+      "bytes": 56401920
+    },
+    "uva_copy_to_gpu_active": {
+      "median_ms": 2.0128960609436035,
+      "mean_ms": 2.01378880739212,
+      "min_ms": 2.012768030166626,
+      "max_ms": 2.021631956100464,
+      "wall_ms_per_rep": 2.0147449016803876,
+      "n": 20,
+      "GBps_median": 28.020284352665463,
+      "bytes": 56401920
+    },
+    "dummy_gemm": {
+      "median_ms": 0.25356799364089966,
+      "mean_ms": 0.2539487987756729,
+      "min_ms": 0.2486400008201599,
+      "max_ms": 0.26601600646972656,
+      "wall_ms_per_rep": 0.25815749540925026,
+      "n": 10
+    },
+    "interleaved_same_stream": {
+      "copy_median_ms": 2.014847993850708,
+      "copy_GBps": 27.99313902196989,
+      "pair_ms_avg": 2.2626943588256836,
+      "n_pairs": 10
+    },
+    "concurrent_two_streams": {
+      "copy_median_ms": 2.023808002471924,
+      "copy_GBps": 27.869204949831925,
+      "gemm_median_ms": 0.2651679962873459,
+      "wall_median_ms": 2.0453314937185496,
+      "n_pairs": 10
+    }
+  }
+}

@@ -1,8 +1,59 @@
-# RESUME NOTE — Qwen3.8-27B-FP8 serving (current) + power-trip capture
-Last updated: 2026-11-15 (Recipe B proven and serving)
+# RESUME NOTE — DeepSeek-V4.1-Flash-1214 serving (current) — P2 promoted; remaining P2 ladder open
+Last updated: 2026-12-18 (P2 complete + promoted, R-122/R-124; canonical :8094 serving P2)
 
 ## One-line status
-✅ **`qwen38-27b-fp8-serve` (Qwen/Qwen3.8-27B-FP8, port 8096) is the CURRENT server** — proven
+✅ **`deepseek-v41-flash-serve` (deepseek-ai/DeepSeek-V4.1-Flash-1214, port 8094) is the CURRENT
+server** — canonical P2-promoted config: TP2, ctx 524288, cap-90 + `--cpu-offload-params experts`,
+6 GiB KV arena, seqs 12, graphs, parsers, **P2 expert-staging overlay** (`P2_EXPERT_STAGING=1`;
+Triton unique-expert dedup + vectorized int64 UVA→GPU staging from `recipe/experiments/deep_gemm_moe_p2.py`,
+0.63 GiB/GPU; rollback `P2_EXPERT_STAGING=0`). Measured **12.20 tok/s single (ITL 77.8 ms;
+baseline 9.25/103.8, +31.9 %), 23.54 tok/s aggregate @ c=12 (R-124 single-pass; fork 24.38/481.7;
+baseline 17.23/688.3, +36.6 %); c=1/2/4/8/12 = 12.20/13.86/17.13/21.21/23.54; broad deterministic
+accuracy 6/6 exact (max 7.15e-7 one-ULP logprob at 3923-tok depth, tool_calls exact)**. Serving
+from NVMe dev-copy (`MODEL=/home/praneet/models-cache/DeepSeek-V4.1-Flash-1214`; launcher default
+stays `/trunk` archive). Launch VRAM margin 10.20 GiB/card pre-deep; post-sweep 9.19 GiB (>5 GiB
+watch); watch VRAM creep on real traffic.
+
+## Bring the current server back up
+```bash
+MODEL=/home/praneet/models-cache/DeepSeek-V4.1-Flash-1214 bash recipe/serve-deepseek-v41-flash.sh --serve
+bash recipe/serve-deepseek-v41-flash.sh --wait      # ~15–20 min from dev-copy
+bash recipe/serve-deepseek-v41-flash.sh --status    # container + GPUs + HTTP + memsample
+bash recipe/serve-deepseek-v41-flash.sh --stop      # idempotent (R-088b slow teardown: verify GPU/Shmem free)
+# Rollback to pre-P2 UVA path:
+# MODEL=/home/praneet/models-cache/DeepSeek-V4.1-Flash-1214 P2_EXPERT_STAGING=0 bash recipe/serve-deepseek-v41-flash.sh --serve
+```
+**Pushed recipe on pensive:** `/trunk/ai/huggingface/models/deepseek-ai/DeepSeek-V4.1-Flash-1214/run.sh`
+bundles the P2 overlay at `.pensive-patches/deep_gemm_moe_p2.py` (offline-safe) and pins
+`P2_PATCH_URL` to the raw GitHub commit URL as fallback/provenance; `--check` py_compiles it.
+Re-push after any launcher/patch change: `bash recipe/push-to-pensive.sh --from-launcher recipe/serve-deepseek-v41-flash.sh`.
+**⚠️ `:8094` may be powering the parent OpenCode session** — delegate any takedown/fork/restore to
+the `dsv41-throughput-tester` subagent; never stop `:8094` from the parent session. Never `--dummy`
+(host OOM, R-045/R-046). Official image `vllm/vllm-openai:nightly` only (CUDA ≥ 13 required).
+
+## Next session: remaining P2 ladder (P0 and P2 are done)
+P0 (R-111/R-113) showed the pre-P2 103.3 ms decode round was a serial **27-layer host-offloaded MoE
+chain = 94.18 ms (91 % of wall; 3.49 ms/layer; UVA stream)** vs 13 GPU-resident layers = 1.11 ms
+total (0.085 ms/layer). **P2 is promoted (R-122/R-124):** unique-expert dedup + vectorized staging
+beats the UVA path at every concurrency point (table above), accuracy exact 6/6. Full result +
+remaining ladder: `recipe/DEEPSEEK-V41-TP2-OPTIMIZATION-PLAN.md` §2.1; recipe §0/§6; knowledge
+`KNOWLEDGE.md` §3 DeepSeek bullet + §4 P-P/P-Q; ledger R-114…R-124; evidence
+`evidence/v41-p2-{microbench,staging,promotion}/`.
+Open candidates (in order): **P2.3** routing-skew union probe (`--enable-return-routed-experts`;
+measure U/layer/step and win-vs-U curve — copybench predicts still ≥+20 % at uniform U=62);
+**P2.5** profile the promoted P2 step for the new critical path; **P2.4** copy-engine/TMA tuning for
+the last ~8 % copy headroom (slice DMA 27.7 vs Triton 25.6 GB/s); **P2.6** overlap/prefetch;
+**P2.7** hot-expert persistent GPU cache (needs routing stability proof); **P1** (arena/boundary cap)
+parked; **P3/P4** re-rank after P2.5. Upstream filing open for bare-container DeepGEMM JIT 719/Xid43
+(R-116). Raw P0 traces: `evidence/v41-p0-profile/`.
+
+---
+
+# HISTORICAL — Qwen3.8-27B-FP8 serving + power-trip capture (superseded 2026-12-14 by DeepSeek-V4.1-Flash)
+Last updated: 2026-11-15 (Recipe B proven and serving; retained for history)
+
+## One-line status (historical)
+✅ **`qwen38-27b-fp8-serve` (Qwen/Qwen3.8-27B-FP8, port 8096) was the server** — proven
 2026-11-15 (RUN-LOG R-057/R-058): TP1, native 262,144 ctx, in-checkpoint MTP (2.8×), 22.6–24 tok/s
 eager. 29 GiB weights on GPU0; GPU1 idle.
 

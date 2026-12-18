@@ -1,0 +1,113 @@
+[
+  {
+    "level": 12,
+    "pass": 0,
+    "reqs": [
+      {
+        "n": 1500,
+        "tok": 384,
+        "prompt_tok": 56,
+        "wall": 194.837,
+        "finish": "length"
+      },
+      {
+        "n": 1501,
+        "tok": 384,
+        "prompt_tok": 56,
+        "wall": 195.274,
+        "finish": "length"
+      },
+      {
+        "n": 1502,
+        "tok": 384,
+        "prompt_tok": 56,
+        "wall": 195.756,
+        "finish": "length"
+      },
+      {
+        "n": 1503,
+        "tok": 384,
+        "prompt_tok": 56,
+        "wall": 195.756,
+        "finish": "length"
+      },
+      {
+        "n": 1504,
+        "tok": 384,
+        "prompt_tok": 56,
+        "wall": 195.756,
+        "finish": "length"
+      },
+      {
+        "n": 1505,
+        "tok": 384,
+        "prompt_tok": 56,
+        "wall": 195.755,
+        "finish": "length"
+      },
+      {
+        "n": 1506,
+        "tok": 384,
+        "prompt_tok": 56,
+        "wall": 195.755,
+        "finish": "length"
+      },
+      {
+        "n": 1507,
+        "tok": 384,
+        "prompt_tok": 56,
+        "wall": 195.755,
+        "finish": "length"
+      },
+      {
+        "n": 1508,
+        "tok": 384,
+        "prompt_tok": 56,
+        "wall": 195.755,
+        "finish": "length"
+      },
+      {
+        "n": 1509,
+        "tok": 384,
+        "prompt_tok": 56,
+        "wall": 195.755,
+        "finish": "length"
+      },
+      {
+        "n": 1510,
+        "tok": 384,
+        "prompt_tok": 56,
+        "wall": 195.754,
+        "finish": "length"
+      },
+      {
+        "n": 1511,
+        "tok": 384,
+        "prompt_tok": 56,
+        "wall": 195.754,
+        "finish": "length"
+      }
+    ],
+    "wall_s": 195.76,
+    "metrics_gen_tokens": 4608.0,
+    "client_completion_tokens": 4608,
+    "aggregate_tok_s_metrics": 23.539,
+    "aggregate_tok_s_client": 23.539,
+    "windowed_ITL_ms": 497.7,
+    "per_stream_tok_s": 1.962,
+    "finishes": [
+      "length",
+      "length",
+      "length",
+      "length",
+      "length",
+      "length",
+      "length",
+      "length",
+      "length",
+      "length",
+      "length",
+      "length"
+    ]
+  }
+]

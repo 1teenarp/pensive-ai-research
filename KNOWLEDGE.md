@@ -792,7 +792,8 @@ sparse attention + Lightning Indexer · 1 M native ctx · **DSpark** spec head (
   suspect.** `[measured 2026-12-16, R-103; live audit corrected 2026-12-17]` Bulk pinned H2D/D2H
   = 27.5/28.3 GB/s (Gen4-x16 negotiated under load; old "Gen3-capped" + "10.2 GB/s pinned"
   entries retired); the UVA expert stream during decode prices at 13.7–14.5 GiB/s across three
-  placements. ~221–240 GiB of the 608 GiB host plateau is driver-held **ghost pages** (UVA
+  placements (pre-P2; P2 staging now moves unique active experts at 25.6 GB/s — see family bullet
+  and P-Q below). ~221–240 GiB of the 608 GiB host plateau is driver-held **ghost pages** (UVA
   offloader frees the pinned CPU tensor after the device view). **Correction:** vLLM nightly
   already runs per-worker NUMA binding (`--cpunodebind=3 --preferred=3` / `--cpunodebind=2
   --preferred=2`, EngineCore `--preferred-many=2,3`) and live cgroup shmem is
@@ -805,6 +806,45 @@ sparse attention + Lightning Indexer · 1 M native ctx · **DSpark** spec head (
   c=1 exact / c=12 within noise → worker `numactl` NUMA retired. E1/E2 campaign closed by user;
   E2b (arena 4 GiB + cap 88) small win held unpromoted (R-108/R-109). See
   `recipe/DEEPSEEK-V41-THROUGHPUT-CAMPAIGN.md`. See §1 ghost-pages entry.
+- **P0 decode profile: the step is a serial 27-layer host-MoE chain; dense compute is hidden
+  behind it.** `[measured 2026-12-18, R-111/R-113; torch profiler on canonical TP2 config]`
+  Steady decode round = **103.33 ms** (GPU busy 102.97 ms = 99.5 %; kernel self-time sum 143.53 ms
+  → 1.39× overlap, avg 1.37 streams active, max 2). **27 host-offloaded routed-expert MoE layers**
+  (0–26) take **94.18 ms** = **3.49 ms/layer** (gate_up 2.60 + down 0.86 ms, serial; span 99.50 ms =
+  **96.3 % of wall**; the UVA host read is inside the DeepGEMM kernel — explicit `gpu_memcpy` ≈ 0).
+  **13 GPU-resident MoE layers** (27–39) take **1.11 ms total = 0.085 ms/layer** (**41× faster**;
+  last 13 layers + output finish in a 3.56 ms tail). flashinfer dense/attention/indexer/Engram/
+  lm_head GEMMs = 40.73 ms kernel sum (39 % of wall active, mostly overlapped behind host MoE:
+  34.4 % wall fi+host_moe, 55.0 % solo host_moe). Everything else is small: elementwise/indexer
+  4.68, mHC 0.78, sparse MLA 0.61, embed/gather 0.39, **NCCL all-reduce 0.95** (81/step),
+  all-gather 0.026 ms. `nvidia-smi` 100 % util @ 90–106 W = stall-bound. **Use:** the UVA expert
+  stream is ~91 % of the critical path and the only credible ≥10 % single-stream lever (P2:
+  packing/prefetch; ~14 vs 27.5 GB/s bulk); each host layer moved to VRAM is ~3.4 ms (~3.3 %) at
+  ~3.36 GiB/rank (P1 cheap), while NCCL/Engram/attention tuning (P3/P4) is negligible at c=1.
+  **Profiler caveat:** discard the first recorded step — CUPTI start-up injected a 140 ms NCCL
+  kernel that corrupted a naive ÷N average (R-111 corrected by R-113). **P2 update (R-122/R-124):**
+  this is the pre-P2 profile; the promoted P2 expert-staging overlay now cuts c=1 ITL 103.8→77.8 ms
+  and c=12 688→498 ms — re-profile the promoted step for the new critical path.
+- **P2 promoted: unique-expert dedup + vectorized UVA→GPU staging beats the in-kernel UVA read
+  path at every concurrency point, with exact accuracy.** `[measured 2026-12-18, R-114…R-124,
+  DeepSeek-V4.1-Flash TP2]` Overlay `recipe/experiments/deep_gemm_moe_p2.py` (bind-mount over
+  vLLM's `deep_gemm_moe.py`) gates on decode rows≤12 on UVA-offloaded parameters (prefill rows=8192
+  and 13 GPU-resident layers bypass untouched). A graph-safe Triton dedup kernel maps S≤72 routed
+  ids to first-appearance unique ids + local remap (0.028 ms, −1-safe, no host sync), then a
+  vectorized int64 Triton copy moves only the U unique experts' w1/w1s/w2/w2s from UVA host into a
+  0.63 GiB GPU staging buffer at **25.6 GB/s** (91 % of the 28.0 GB/s bulk ceiling; 1.81× PyTorch
+  stride/byte `index_select` at slots=6), preserving DeepGEMM's TMA N-major scale strides
+  (`w1s (92160,1,2304)`, `w2s (46080,1,5120)`); the same DeepGEMM kernels run on local slot ids.
+  Measured: baseline c=1 9.25 tok/s/103.8 ms and c=12 17.23/688.3 ms → **c=1 12.20/77.8 ms
+  (+31.9 %), c=12 23.54/497.7 ms (+36.6 %)** on promoted canonical (R-124; R-122 fork c=12 24.38).
+  Concurrency c=1/2/4/8/12 = 12.20/13.86/17.13/21.21/23.54 tok/s (+27.5…38.6 % over baseline).
+  **Accuracy: token_ids bit-identical and logprob max diff 0.0 in R-118/R-120/R-122; broad 6/6
+  exact in R-124** (one 7.15e-7 float32 ULP at 3923-token depth; tool_calls exact). **Use:** the
+  ROLLBACK is `P2_EXPERT_STAGING=0`; staging costs 0.63 GiB/GPU (launch margin 10.20 GiB pre-deep,
+  9.19 GiB after sweep). Do not stage without dedup — at c=12 duplicates inflated bytes 637→430 MB
+  and turned +33 % c=1 into −26 % aggregate. **Remaining ladder (plan §2.1):** routing-union skew
+  probe (`--enable-return-routed-experts`), copy-engine/TMA last ~8 % headroom, promoted-P2
+  profile, overlap/hot-expert cache.
 - **The context ladder is nearly free: 65K→256K→512K proven with zero measured decode cost, and
   the KV readback IMPROVES with ctx.** `[measured 2026-12-17, R-104/R-105]` The
   "GPU KV cache size / Maximum concurrency" line is **derived** (`max_concurrency ×
@@ -1026,6 +1066,23 @@ ITL means composition, not quantity; (4) only then re-walk the size ladder — i
 shifted.
 *Generalized from DeepSeek-V4.1-Flash R-101 + the #54593 thread's B70 measurements; the mechanism
 (generator order × registration order × cap-fill point) is runtime-generic.*
+
+**P-P · On a profiled multi-stream decode, attribute by the *critical chain*, not by the largest
+kernel-sum row — and discard the first profiled iteration.** `[measured 2026-12-18, R-111/R-113,
+DeepSeek-V4.1-Flash TP2]` A torch-profiler capture on otherwise identical serving config: the first
+recorded step carried a CUPTI/profiler-start artifact (one 140.46 ms NCCL kernel on rank0) that
+inflated the ÷N NCCL average from **0.95 ms to 24.2 ms** and would have sent the next session after
+the wrong lever. Across steady multi-stream steps the kernel-sum total (143.5 ms) exceeded the
+103.3 ms wall by 1.39× because 1–2 streams overlap; the decision-relevant number was the serial
+host-MoE chain (94.2 ms, span 99.5 ms = 96 % of the wall) while the largest-looking dense GEMM row
+(40.7 ms) was mostly hidden underneath it. **Use:** always profile with `delay_iterations`/
+`max_iterations`, discard the first recorded step, inspect per-step distributions before averaging,
+and report overlap (union-busy/wall, active-stream count) alongside kernel self-time. For UVA
+offload, host reads hide inside GEMM self-time (no memcpy events), so the stream is found by
+wall-span attribution, not by searching for H2D rows. A correct trace retires whole ladders (here:
+NCCL/Engram/attention P3/P4 were negligible; P2 was ~91 % of the wall).
+
+**P-Q · For sparse active-set UVA weights, stage only the deduplicated active set to HBM with a vectorized copy — but only after dedup and flat-dtype vectorization.** `[measured 2026-12-18, R-114/R-118/R-120/R-122/R-124, DeepSeek-V4.1-Flash TP2]` The in-kernel UVA read in DeepGEMM ran at 13.7–14.5 GiB/s at c=1 while a zero-copy PyTorch read reached 24.5–24.8 GB/s and bulk DMA 28.0 GB/s; copy-then-compute with PyTorch `index_select` on uint8 weights + strided scales lost (7.88 vs 9.25 tok/s) because it ran at 14.1 GB/s. Viewing each expert row as contiguous int64/flat rows fixed the copy (25.6 GB/s, 91 % DMA, 1.81×) and made c=1 +33 %, but c=12 regressed −26 % because staging S=72 slots copied duplicated experts (637 MB vs ~430 MB unique at U≈48). Adding a 0.028 ms GPU-side Triton dedup (first-appearance unique ids + local remap, graph-safe) cut the copy to unique bytes and flipped c=12 to +42 % while keeping the exact same DeepGEMM arithmetic. **Use:** for UVA-offloaded MoE decode, (1) measure the real active-expert union U before promising a number; (2) dedup on-device to avoid host sync; (3) stage only U unique rows in a vectorized flat dtype into a preallocated HBM buffer, then reconstruct the kernel's required TMA/stride layout with views; (4) gate out prefill/large batches where bytes explode; (5) prove accuracy with deterministic token_ids + logprobs, not a smoke prompt. The gain ceiling is the lower of the kernel's UVA read rate and copy rate, minus the extra HBM write/read and any duplicate ratio. **Generalizes** to other host-offloaded MoE stacks with sparse top-k routing and insufficient UVA read bandwidth; mechanism is runtime-specific (DeepGEMM TMA stride assert `layout.hpp:124` forced the strided stage view).
 
 ---
 

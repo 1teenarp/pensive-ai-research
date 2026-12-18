@@ -1,12 +1,16 @@
 # DeepSeek-V4.1-Flash on "pensive" — recipe
 
 Date: 2026-10-12 (intake); updated 2026-10-18; **reopened + Stage-2 PROVEN 2026-12-15**; **ctx
-ladder 65K→256K→512K PROVEN 2026-12-17 (R-104/R-105)**; **TP2 next ladders prioritized 2026-12-18**. Status:
-**FP8 path open, proven, optimized, and long-context-proven** — serving `:8094` via
+ladder 65K→256K→512K PROVEN 2026-12-17 (R-104/R-105)**; **TP2 P0 decode profile COMPLETE
+2026-12-18 (R-111/R-113)**; **P2 UVA expert-stream staging PROVEN + PROMOTED 2026-12-18
+(R-122/R-124)**. Status:
+**FP8 path open, proven, optimized, long-context-proven, and P2-promoted** — serving `:8094` via
 `recipe/serve-deepseek-v41-flash.sh` + `vllm/vllm-openai:nightly`, `MAX_MODEL_LEN=524288`
 (promoted default). Verified config: TP2, cap-90 + `--cpu-offload-params experts` + 6 GiB KV arena
-+ seqs 12 + graphs + parsers — **9.25 tok/s single-stream (ITL 103.8 ms), 17.23 tok/s aggregate @
-c=12, prefill ~1.15 ms/tok LINEAR to ≥438K depth, deep-context ITL = short-context ITL**. The
++ seqs 12 + graphs + parsers + **P2 expert-staging overlay (`P2_EXPERT_STAGING=1`, Triton unique
+dedup + vectorized UVA→GPU staging; §6)** — **12.20 tok/s single-stream (ITL 77.8 ms; baseline
+pre-P2 9.25/103.8), 23.54 tok/s aggregate @ c=12 (baseline 17.23; R-122 fork 24.38), prefill
+~1.15 ms/tok LINEAR to ≥438K depth, deep-context ITL = short-context ITL**. The
 R-044 closure (751 GiB RAM wall) is retired: on 1003 GiB the construction ramp **plateaus at 786 GiB
 Shmem**. New hard constraint found (R-085): **DeepGEMM's sm_120 kernels require CUDA ≥ 13** — the
 cu129 image family is structurally dead for this model on this GPU. NVFP4 path remains closed as of
@@ -17,12 +21,53 @@ Image: `vllm/vllm-openai:nightly` (0.34.1rc1.dev353, nvcc 13.2 — CUDA ≥ 13 R
 tcfix-derived image (R-043) is retained for history; it cannot serve this model on sm_120.
 
 **Next optimization work (2026-12-18):** see **§6 "NEXT — TP2 optimization ladders"** and
-`recipe/DEEPSEEK-V41-TP2-OPTIMIZATION-PLAN.md` — P0 profile TP2 decode round first, then
-offload-boundary/arena, UVA expert-stream packing/prefetch, Engram/logits collectives, attention
-leftovers. Mainline remains TP2; the TP3 plan/iterator config live only on branch
-`dsv41-padded-tp3`.
+`recipe/DEEPSEEK-V41-TP2-OPTIMIZATION-PLAN.md` §2.1 — **P0 complete (R-111/R-113)**; **P2
+COMPLETE + PROMOTED (R-114…R-124): Triton unique-expert dedup + vectorized staging overlay,
+c=1 12.20 tok/s (+31.9 %), c=12 23.54 tok/s (+36.6 %), broad accuracy 6/6 exact**, canonical
+`:8094` serving P2. Remaining P2 ladder: routing-union skew probe, copy-engine tuning, profile
+the promoted step, overlap/hot-set cache; P1 parked; P3/P4 re-ranked from the new profile.
+Mainline remains TP2; the TP3 plan/iterator config live only on branch `dsv41-padded-tp3`.
 
 ## 0. Where this stands (read before running anything)
+
+- **2026-12-18 (R-114…R-124): P2 UVA EXPERT-STREAM STAGING PROVEN + PROMOTED — c=1 12.20 tok/s
+  (+31.9 %), c=12 23.54 tok/s (+36.6 %), broad accuracy 6/6 exact; canonical `:8094` serving P2.**
+  Mechanism: `recipe/experiments/deep_gemm_moe_p2.py` bind-mounted over vLLM's
+  `fused_moe/experts/deep_gemm_moe.py`. For decode batches rows≤12 on UVA-offloaded layers only
+  (prefill rows=8192 and 13 GPU-resident layers bypass): Triton `_p2_dedup_kernel` dedups S≤72
+  routed ids to first-appearance unique ids + local remap (0.028 ms, graph-safe, −1-safe), then
+  Triton `_p2_copy_unique_kernel` copies ONLY unique experts' w1/w1s/w2/w2s from UVA host into a
+  0.63 GiB GPU staging buffer at **25.6 GB/s** (91 % of bulk DMA; 1.81× PyTorch stride/byte
+  `index_select`), preserving TMA N-major scale strides `w1s(92160,1,2304)`/`w2s(46080,1,5120)`;
+  same DeepGEMM kernels run on local slots. **Measured progression:** baseline 9.25 tok/s /
+  ITL 103.8 ms (c=1), 17.23 / 688.3 ms (c=12) → R-118 stride staging 7.88/12.76 (accuracy exact
+  but negative, copy 14 GB/s) → R-120 vectorized flat_i64 12.30 (+33 % c=1) but c=12 12.71
+  (−26 %, duplicate bytes) → R-122 dedup 12.19 / 77.7 ms and 24.38 / 481.7 ms (U≈48, staged
+  bytes 637→430 MB) → R-124 promoted canonical 12.20/77.8 ms and 23.54/497.7 ms single-pass;
+  concurrency curve c=1/2/4/8/12 = **12.20 / 13.86 / 17.13 / 21.21 / 23.54** tok/s (baseline
+  9.25 / 10.87 / 12.37 / 15.30 / 17.23; +27.5…38.6 %). **Accuracy:** token_ids bit-identical and
+  logprobs max abs diff 0.0 across R-118/R-120/R-122; R-124 broad 6/6 exact (arithmetic, primes,
+  code, logic, 3923-tok long needle with 7.15e-7 one-ULP max diff, tool_weather tool_calls exact).
+  VRAM 62,970 MiB/card launch → margin 10.20 GiB pre-deep (10.84 baseline − 0.63 staging); after
+  sweep 9.19 GiB (>5 watch). Rollback: `P2_EXPERT_STAGING=0`. Evidence:
+  `evidence/v41-p2-{microbench,staging,promotion}/`; plan §2.1 ladder + remaining P2.3–P2.7.
+
+- **2026-12-18 (R-111/R-112/R-113): P0 TP2 DECODE PROFILE COMPLETE — host-MoE chain is the
+  critical path; P2 (UVA expert stream) prioritized, P3/P4 deferred.** Torch-profiler trace captured
+  on a loopback fork of the canonical config (same 512K/cap90/experts/6GiB/seqs12/graphs; warmups
+  discarded; ext=1 discarded as profiler-start artifact — one 140 ms NCCL kernel on rank0). Steady
+  5 steps × 2 ranks: **wall 103.33 ms, GPU busy 102.97 ms (99.5 %), kernel sum 143.53 ms (1.39×
+  overlap, 1–2 streams)**. Breakdown: **27 host-offloaded MoE layers = 94.18 ms serial
+  (3.49 ms/layer; span 99.50 ms = 96.3 % of wall; in-kernel UVA wait, explicit H2D ≈ 0)**; **13
+  GPU-resident MoE layers = 1.11 ms total (0.085 ms/layer, 41× faster)** + 3.56 ms tail; dense
+  flashinfer GEMMs 40.73 ms (39 % wall active, mostly overlapped); other 4.68 ms; mHC 0.78;
+  sparse-MLA 0.61; embed/gather 0.39; **NCCL all-reduce 0.95 ms** (81/step — NOT 24.2 ms, that was
+  the profiler-start artifact; R-111 corrected in place); all-gather 0.026 ms. GPU 100 % util @
+  90–106 W = stall-bound confirmed. Thus P2 (14→27.5 GB/s stream headroom; each host layer ~3.4 ms
+  = 3.3 % single at ~3.36 GiB/rank) is the only ≥10 % lever; P1 arena 6→4→3 + whole-layer boundary
+  cap can cheaply buy ~one layer; P3 gathers and P4 attention kernels are negligible at c=1.
+  Artifacts: `evidence/v41-p0-profile/` (+ `recipe/experiments/p0_analyze_trace.py`, fork
+  `recipe/serve-deepseek-v41-flash-p0.sh`). Canonical `:8094` restored unchanged (R-112).
 
 - **2026-12-17 (R-104/R-105): CONTEXT LADDER 65K→256K→512K PROVEN — the A8 experiment, both rungs,
   one session.** ONE variable each (P2): `MAX_MODEL_LEN` 65536→262144→524288; everything else = the
@@ -347,7 +392,7 @@ bash recipe/serve-deepseek-v41-flash-nvfp4.sh --serve     # then: --wait (WAIT_T
 
 ## 5. Launcher reference — `recipe/serve-deepseek-v41-flash.sh` (ACTIVE, FP8; the NVFP4 launcher `serve-deepseek-v41-flash-nvfp4.sh` :8095 is retained for the untested reopen candidate)
 
-Defaults below are the **R-096-verified config** (promoted 2026-12-15).
+Defaults below include the **P2 promoted config (R-122/R-124, 2026-12-18)** on top of the R-105/R-102/R-101 config. Set `P2_EXPERT_STAGING=0` to restore the pre-P2 baseline UVA path (no patch mount/env).
 
 | Env | Default | Notes |
 |---|---|---|
@@ -361,7 +406,12 @@ Defaults below are the **R-096-verified config** (promoted 2026-12-15).
 | `KV_CACHE_MEMORY_BYTES` | `6442450944` (6 GiB) | 777,527 tok = 11.86× @ 65k — covers the 8×65k worst case; funds the deeper cap cuts. `0` = vLLM default (57 GiB arena) |
 | `MAX_MODEL_LEN` | **`524288`** (promoted 2026-12-17, R-105; was 65536) | **ctx ladder 65K→256K→512K PROVEN (R-104/R-105)** — zero measured decode/TTFT cost; prefill ~1.15 ms/tok LINEAR (512K prompt ≈ 10 min TTFT); deep-context ITL = short-context ITL; needles perfect at 30/85 % of 438K. **The KV readback is ctx-dependent** — same 6 GiB arena reads back 777k@65k → 1.87M@256k → 2.45M@512k tokens (sparse-KV: bounded hot region + SWA replay; only 4 indexer layers linear) → **re-read the "Maximum concurrency" line after EVERY ctx change; never carry it across launches** (the A8 pre-computation underestimated 2.4× by carrying the 65k figure). 1M untested — readback would decide (one 1M request needs 0.74××2.45M… likely boots; NOT requested). |
 | `MAX_NUM_SEQS` | `12` (promoted 2026-12-16, R-102) | admission cap; 8→12 = **+12.6 % aggregate** (17.23 vs 15.30 tok/s), single-stream unchanged, ITL(12) within 1.3 % of the union-law fit. 12 = the 6 GiB arena's full-context capacity (11.86× @ 65k; beyond that KV-based admission waits gracefully). 16 rejected: +4 % extrapolated at 1.1 tok/s/stream. Per-stream at saturation: 1.44 tok/s |
-| `GPU_MEM_UTIL` | `0.92` | margin at cap-100: ~14.6 GiB/card |
+| `P2_EXPERT_STAGING` | **`1`** (promoted 2026-12-18, R-122/R-124) | enables bind-mount of `recipe/experiments/deep_gemm_moe_p2.py` over `.../fused_moe/experts/deep_gemm_moe.py` + `VLLM_P2_*` envs. `0` = rollback to baseline UVA in-kernel path (no mount/env). Allocates 0.63 GiB/GPU staging (margin 10.20 GiB pre-deep). Verified c=1 +31.9 %, c=12 +36.6 %, broad accuracy 6/6 exact |
+| `P2_DEDUP` | `1` | graph-safe Triton unique-expert dedup (S≤72 → unique ids + local remap, 0.028 ms) before staging; required for c=12 (dedup cuts 637→430 MB at U≈48). Workload win scales with union size U (uniform U=62 predicted still ≥+20 % from copybench) |
+| `P2_MAX_ROWS` / `P2_MAX_SLOTS` | `12` / `72` | gate staging to decode batches rows≤12 / rows×topk≤72; prefill (rows=8192) and >12 bypass untouched |
+| `P2_COPY_MODE` / `P2_COPY_BLOCK` | `flat_i64` / `4096` | vectorized int64 flat-row Triton copy (25.6 GB/s, 91 % bulk DMA; BLOCK 1024–8192 tied ±0.1 %); `flat_i32`/`stride` are experiment fallbacks only |
+| `P2_PATCH_FILE` | `$REPO_DIR/recipe/experiments/deep_gemm_moe_p2.py` | overlay source; `--check` py_compiles it; missing file fails loudly unless `P2_EXPERT_STAGING=0` |
+| `GPU_MEM_UTIL` | `0.92` | margin at cap-100: ~14.6 GiB/card; with P2 staging launch margin 10.20 GiB, post-sweep 9.19 GiB (>5 GiB watch) |
 | `ENFORCE_EAGER` | `0` (graphs) | perf-neutral here (R-089); `1` = eager, faster launches |
 | `SPEC_METHOD` / `SPEC_TOKENS` | `""` / `3` | **dspark REJECTED 0.51×** (R-091); `mtp` rejected for this model |
 | `TOOL_CALL_PARSER` / `REASONING_PARSER` | `deepseek_v41` / `deepseek_v41` | nightly registry keys (R-087). Tool parser implies `--enable-auto-tool-choice` — OpenWebUI's `tool_choice:"auto"` requires it. `""` = disable that half |
@@ -381,35 +431,44 @@ hit a ~2-min unreaped-pid window; the NVFP4 sibling already carried it). No PLE/
 
 ## 6. Verdict
 
-**PROVEN + OPTIMIZED + LONG-CONTEXT (2026-12-14/17, R-084…R-105): the FP8 `-1214` build on
-`vllm/vllm-openai:nightly` is the servable path on this box.** Verified config (now the launcher
-defaults): TP2, **offload cap 90/wkr + `--cpu-offload-params experts` + 6 GiB KV arena + seqs 12 +
-ctx 524288 + graphs + parsers** — measured **9.25 tok/s single-stream** (ITL 103.8 ms; was 5.09 @
-declaration-order placement, R-101's 1.90×) and **17.23 tok/s aggregate at c=12** (R-102; was 15.30
-@ c=8, 11.92 pre-placement-fix); tool calling, **parallel tool calls**, and the reasoning split
-verified live post-promotion. **Context: 65K→256K→512K all proven (R-104/R-105) with zero measured
-decode cost — prefill ~1.15 ms/tok linear (512K ≈ 10 min), deep-context ITL identical to
-short-context, needle retrieval perfect at 30/85 % of 438K depth, 2×218K concurrent admitted
-wait=0.** OpenWebUI: model id `deepseek-ai/DeepSeek-V4.1-Flash-1214`;
+**PROVEN + OPTIMIZED + LONG-CONTEXT + P2-PROMOTED (2026-12-14/18, R-084…R-124): the FP8 `-1214`
+build on `vllm/vllm-openai:nightly` is the servable path on this box.** Verified config (now the
+launcher defaults): TP2, **offload cap 90/wkr + `--cpu-offload-params experts` + 6 GiB KV arena +
+seqs 12 + ctx 524288 + graphs + parsers + P2 expert-staging overlay** — measured **12.20 tok/s
+single-stream** (ITL 77.8 ms; baseline pre-P2 9.25/103.8; R-122 fork 12.19/77.7) and **23.54 tok/s
+aggregate at c=12** (R-124 single-pass; R-122 2-pass mean 24.38/481.7; baseline pre-P2 17.23/688.3;
+R-102 pre-P2 17.23); tool calling, **parallel tool calls**, and the reasoning split verified live
+post-promotion. **P2 mechanism:** Triton unique-expert dedup + int64 vectorized UVA→GPU staging of
+only the active unique experts (25.6 GB/s = 91 % bulk DMA) into a 0.63 GiB GPU buffer, same
+DeepGEMM kernels; prefill and GPU-resident layers bypass. **Accuracy: broad deterministic 6/6
+exact** (token_ids bit-identical; logprob max diff 0.0 except one 7.15e-7 float32 ULP at 3923-token
+depth; tool_calls exact). Rollback `P2_EXPERT_STAGING=0`. **Context: 65K→256K→512K all proven
+(R-104/R-105) with zero measured decode cost — prefill ~1.15 ms/tok linear (512K ≈ 10 min),
+deep-context ITL identical to short-context, needle retrieval perfect at 30/85 % of 438K depth,
+2×218K concurrent admitted wait=0.** OpenWebUI: model id `deepseek-ai/DeepSeek-V4.1-Flash-1214`;
 `chat_template_kwargs: {"reasoning_effort": N}` (1–100, card default 75) is the cheapest UX dial on
-a thinking model. Knee: 9.25/10.87/12.37/15.30/**17.23** tok/s aggregate at c=1/2/4/8/12 — 12 = the
+a thinking model. Knee (promoted P2, R-124): **12.20 / 13.86 / 17.13 / 21.21 / 23.54** tok/s
+aggregate at c=1/2/4/8/12 (baseline 9.25 / 10.87 / 12.37 / 15.30 / 17.23; +27.5…38.6 %) — 12 = the
 arena's full-context capacity at 65k (11.86×); at 512k the same arena covers 4.66 full-ctx
-requests; per-stream at saturation 1.44 tok/s.
+requests; per-stream at saturation ~1.96 tok/s. VRAM launch margin 10.20 GiB pre-deep (64,000 MiB /
+9.19 GiB after sweep; >5 GiB watch).
 
 The original "20–45 tok/s post-tuning" band was **not reached, and the reason is now measured**: decode is **host-weight-stall-bound** (R-089 — GPUs at 100 % util @ ~91 W pre-promotion, ~110 W after; UVA scattered reads run far below the P-B bulk ceiling). What moved, in measured order: **placement composition** (`--cpu-offload-params experts` — all dense/attention GPU-resident instead of the first ~23 layers' dense host-streamed per token; **1.90× single-stream**, R-101, KNOWLEDGE P-O) → **weight residency** via the offload-cap exchange (ladder 200→90: **1.52×**, ~2 ms ITL per GiB moved per rank, P-N; R-094…R-098) → **batch amortization** (2.28–2.39× at 8-way pre-promotion). What measured dead: CUDA graphs (1.0×), dspark spec decode (0.51× — **regime-conditional**; ngram/lookup retired by the same knee arithmetic, R-100), arena resize alone (placement-neutral), upstream prefetch offloader (layer-granular bulk DMA per forward = prefill/fit mechanism, not expert prefetch — R-100 source read), KV-footprint shrink (both FP4 paths kernel-gated off sm_120; the bundled FlashInfer *has* the kernels vLLM never passes → upstream issue drafted, R-100). **Hard constraint: CUDA ≥ 13 image** (DeepGEMM sm_120 `#error`, R-085) — any image swap re-runs stage 0 + that gate.
 
 **NEXT — TP2 optimization ladders (2026-12-18, prioritized; mainline stays TP2):**
-`recipe/DEEPSEEK-V41-TP2-OPTIMIZATION-PLAN.md` captures the detailed plan distilled from the
-padded-TP3 lower-level source audit (the TP3 plan/iterator live on branch `dsv41-padded-tp3`, not
-main). TP2 has no padding waste; the transferable findings are replicated modules, collective
-paths, offload tensor granularity, and the UVA stream gap. Order: **P0** profile one TP2 decode
-round (UVA H2D wait vs all-reduce/Engram/logits gather vs compute) → **P1** offload tensor-boundary
-cap + KV arena squeeze (4→3 GiB, boundary-aligned caps; post-deep margin ≥5 GiB) → **P2** attack
-the host→GPU expert stream (~14 vs 27.5 GB/s bulk, ~2× headroom): microbenchmark, routing skew/hot
-cache, packed host-expert layout + expert-aware async prefetch (own patches, P12-clean) →
-**P3** Engram/logits collectives (SM120 lacks the SM80/90 Lamport side-by-side gather; replicate
-Engram `wkv` ~150 MiB/rank to drop one gather/layer; defer indexer/compressor sharding) → **P4**
-SM120 attention leftovers (deferred; no TP2 head padding).
+`recipe/DEEPSEEK-V41-TP2-OPTIMIZATION-PLAN.md` §2.1 captures the P2 result table, mechanism and
+remaining ladder (P2.3 routing-skew union probe, P2.4 copy-engine/kernel micro-opt, P2.5 profile
+the promoted P2 step, P2.6 overlap/prefetch, P2.7 hot-expert persistent cache; P1 parked, P3/P4
+re-ranked from the new profile). **P0 is DONE (R-111/R-113):** pre-P2 103.3 ms round was a serial
+**27-layer host-MoE chain = 94.18 ms (91 % of wall, 3.49 ms/layer)** vs **13 GPU-resident layers =
+1.11 ms total (0.085 ms/layer)**; dense flashinfer GEMMs 40.73 ms mostly overlapped; NCCL
+all-reduce 0.95 ms, all-gather 0.026 ms, sparse-MLA 0.61 ms. **P2 is DONE + PROMOTED (R-114…R-124;
+§2.1):** unique-expert dedup + vectorized UVA→GPU staging beats the UVA path at every concurrency
+point measured — c=1 +31.9 %, c=2 +27.5 %, c=4 +38.5 %, c=8 +38.6 %, c=12 +36.6 % (promoted
+canonical R-124), accuracy 6/6 exact. **Next candidates:** routing-skew probe to quote the win vs
+unique-union size U (copybench predicts still ≥+20 % at uniform U=62); copy-engine/TMA tuning for
+the last ~8 % copy headroom; re-profile the promoted step to see whether dense flashinfer/shared
+GEMMs are now the floor and whether P1/P3/P4 become worthwhile. P1 remains a cheap fallback/support.
 
 Remaining structural swings (expected-payoff order): **cap-floor re-check under the new placement** (cap-85 predicts ~6 GiB margin — thin vs the 5 GiB watch rule; user call; use P1 boundary-aware ladder instead of blind cap drop), **regime B for this family** (KT-class CPU-expert execution — the yuzuri stack proves it works for `deepseek_v41` + Engram at 57 tok/s on 2×16 GB cards, P12-barred as a serving path; P-K's GLM 2.4× suggests ~20+ tok/s here if it ever becomes servable), **upstream KV-layout wiring** (if the filed issue moves, the arena shrinks and the ladder gets room), and **sub-Q8 quantization** (P12-blocked absent an explicit user amendment — unsloth's UD-Q2_K_XL rung retains ~99.8 % on their 6-bench average and would cut the streamed expert bytes ~40 %). The residency ladder at declaration-order placement is **exhausted** (R-098); under experts-only placement its floor has moved (margin improved ~1.1 GiB) — re-walk only with the watch rule in hand.
 

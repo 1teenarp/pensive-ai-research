@@ -4,7 +4,7 @@
 makes it repeatable.**
 
 "pensive" is a single-socket AMD EPYC workstation with two NVIDIA Blackwell RTX PRO 5000 72 GB cards
-and ~751 GiB of RAM. This repo is the working record of everything it took to get **125B- and
+and ~1.0 TiB of RAM (8×128 GB; full config restored after DIMM RMA 2026-12-03). This repo is the working record of everything it took to get **125B- and
 320B-parameter models actually serving on it** — what fits, what it costs, which flags matter, which
 blockers were real, and how to do it again for the next model.
 
@@ -42,7 +42,7 @@ to be **software or capacity**, and that is where most of the work went.
 | **Interconnect** | **No NVLink**; the two cards sit on different root complexes / NUMA nodes (`SYS` in `topo -m`). This single fact shapes almost every recipe here. |
 | **CPU** | AMD EPYC 7663 — 56c/112t, 1 socket, **NPS4 (4 NUMA nodes)** |
 | **RAM** | 1.0 TiB (8× 128 GB DDR4-3200 RDIMM) — **full config live again** (RMA replacements + new board installed; re-verify with `free -h`) |
-| **Host→GPU** | **~8.6 GB/s pageable, ~10.2 GB/s pinned** (measured) — the hard ceiling on every offloaded model |
+| **Host→GPU** | **~27.5–28.0 GB/s pinned H2D** (Gen4 x16 under load; R-103/R-114; older ~10 GB/s figure superseded) — the ceiling on every offloaded model |
 | **Storage** | `/trunk/ai` ZFS 17 T (~175 MB/s, model library) · `/buffer` NVMe 1 T (images, telemetry) · root NVMe 512 G |
 | **Software** | Docker + vLLM (incl. a patched image) + SGLang + llama.cpp, NVIDIA Container Toolkit |
 
@@ -54,6 +54,7 @@ Full detail, with a "currently broken" banner at the top: [`SYSTEM-SPEC.md`](SYS
 
 | Model | Format / size | Config | Measured | Recipe |
 |---|---|---|---|---|
+| **DeepSeek-V4.1-Flash-1214** | FP8 dense + FP4-expert MoE, 763B/16B, 510 GB | TP2, cap-90 + experts-only offload, 6 GiB KV arena, full **524,288 ctx**, seqs 12, graphs, parsers, **P2 expert staging** | **12.20 tok/s single (ITL 77.8 ms; +31.9 %), 23.54 tok/s @ c=12 (+36.6 %); broad accuracy 6/6 exact — serving `:8094`** | `DEEPSEEK-V41-FLASH-RECIPE.md` |
 | **Qwen3.8-Flash-Next-FP8** | FP8 MoE, 125B/6B, 173 GB | TP2, 8 GB/wkr weight offload, **native 262,144 ctx**, CUDA graphs + MTP spec decode (4) | **~20–24 tok/s** steady state (vs ~11.5 graphs-only, ~8 eager); 54.5 GiB/rank resident | Recipe C |
 | **Qwen3.8-Flash-Next-NVFP4** | NVFP4 MoE, 125B/6B, 124 GB | TP2, native 262,144 ctx, CUDA graphs, PLE offloaded to RAM, P2P on | **72–74 tok/s** re-proven 2026-11-14 on the new board (R-055/R-056; Sept band was 39–55) | Recipe A |
 | **Qwen3.8-27B-FP8** | FP8 dense, 27B, 29 GB | single GPU, native 262,144 ctx, in-checkpoint MTP | **22.6–24 tok/s** eager, MTP ~2.8× — proven 2026-11-15 (R-057/R-058) | Recipe B |
@@ -65,13 +66,15 @@ Full detail, with a "currently broken" banner at the top: [`SYSTEM-SPEC.md`](SYS
 Recipes A/B/C with the complete flag sets, the rejected alternatives, and the bottleneck forensics:
 [`recipe/MODEL-CATALOG.md`](recipe/MODEL-CATALOG.md).
 
-**Latest proven (2026-11-15):** Recipe B — `Qwen/Qwen3.8-27B-FP8`, port 8096, single GPU, native
-262k context, in-checkpoint MTP (~2.8×) at 22.6–24 tok/s eager. → `RESUME-NOTE.md`
+**Latest promoted (2026-12-18):** **DeepSeek-V4.1-Flash-1214** — 12.20 tok/s single (ITL 77.8 ms,
++31.9 %) and 23.54 tok/s aggregate @ c=12 (+36.6 %) on the canonical `:8094` server after the P2
+UVA expert-stream staging overlay (R-122/R-124; broad deterministic accuracy 6/6 exact, rollback
+`P2_EXPERT_STAGING=0`). → `RESUME-NOTE.md`, [`recipe/DEEPSEEK-V41-FLASH-RECIPE.md`](recipe/DEEPSEEK-V41-FLASH-RECIPE.md)
 
-**Closed:** `nvidia/DeepSeek-V4.1-Flash-NVFP4` (429 GB) — model *construction* ramps host memory
-≥672 GiB with no plateau; it cannot complete at TP2 in 751 GiB (R-045→R-048). The FP8 variant
-closed earlier (R-044: no tuning knob fits). Both post-mortems are thorough —
-→ [`recipe/DEEPSEEK-V41-FLASH-RECIPE.md`](recipe/DEEPSEEK-V41-FLASH-RECIPE.md)
+**Still closed:** `nvidia/DeepSeek-V4.1-Flash-NVFP4` (429 GB) — model *construction* ramps host
+memory ≥672 GiB with no plateau; untested since the 1.0 TiB restore (R-045→R-048; reopen candidate).
+The FP8 `-1214` sibling that had closed earlier (R-044) is now **reopened, proven, optimized,
+long-context-proven, and P2-promoted** on this box. → [`recipe/DEEPSEEK-V41-FLASH-RECIPE.md`](recipe/DEEPSEEK-V41-FLASH-RECIPE.md)
 
 ---
 
@@ -101,10 +104,14 @@ launcher contract, benchmarking, failure triage, and the documentation templates
 ## Quick start
 
 ```bash
-# Bring up the current server (arms telemetry + watchers + power cap, then serves)
-bash recipe/serve-qwen38-27b-fp8.sh --serve     # Recipe B: Qwen3.8-27B-FP8, port 8096
+# Bring up the current server (arms telemetry + watchers + power cap, then serves) — P2 default
+bash recipe/serve-deepseek-v41-flash.sh --serve   # DeepSeek-V4.1-Flash-1214, port 8094
+bash recipe/serve-deepseek-v41-flash.sh --status
+bash recipe/serve-deepseek-v41-flash.sh --stop
+
+# (historical example) single-GPU dense recipe, port 8096
+bash recipe/serve-qwen38-27b-fp8.sh --serve
 bash recipe/serve-qwen38-27b-fp8.sh --status
-bash recipe/serve-qwen38-27b-fp8.sh --stop
 
 # Take a new model up the ladder (cheap stage first — --check needs no GPU at all)
 bash recipe/serve-glm-53-flash-nvfp4.sh --check
@@ -152,6 +159,14 @@ The transferable results — the parts that would still be true on someone else'
   ~9.5 GB/token ÷ ~10 GB/s ≈ **~1 tok/s** — and the 397B model measured exactly 1.0 tok/s. Halving
   the weight bytes (NVFP4 instead of FP8) roughly doubles it. Compute is *not* the constraint: the
   GPU showed 100 % SM with ~0 % HBM utilization — starved on weight delivery.
+- **Unique-expert dedup + vectorized staging beats in-kernel UVA reads for sparse MoE decode.**
+  On DeepSeek-V4.1-Flash TP2, DeepGEMM's in-kernel UVA reads ran at ~14–16 GB/s single-stream; a
+  graph-safe Triton dedup followed by an int64 vectorized copy of only the unique active experts
+  into a 0.63 GiB GPU staging buffer runs at **25.6 GB/s (91 % of bulk DMA)** and reuses the same
+  DeepGEMM kernels. Result: **c=1 9.25→12.20 tok/s (+31.9 %), c=12 17.23→23.54 tok/s (+36.6 %)**,
+  token IDs bit-identical / logprobs exact on broad prompts (R-122/R-124). Dedup first is essential:
+  staging duplicated 72-slot routes lost −26 % at c=12 until unique rows were copied (637→~430 MB).
+  → `KNOWLEDGE.md` pattern P-Q, `recipe/DEEPSEEK-V41-TP2-OPTIMIZATION-PLAN.md` §2.1
 - **KV-cache offload does not extend one request's context.** `--kv-offloading-size` is for
   cross-request prefix reuse; **weight** offload is the lever that buys you context headroom.
 - **Staging weights to NVMe is a cold-start optimization only** — it doesn't reduce the engine's
@@ -202,7 +217,7 @@ The rough shape:
 |---|---|
 | **Comfortable, 1 GPU** | 27B dense at NVFP4/FP8, 35B/3B MoE, OCR/TTS/vision models |
 | **2 GPUs, proven** | Qwen3.8-Flash-Next at NVFP4 and FP8 (125B/6B, 262k ctx), Qwen3-Coder-Next-FP8 |
-| **2 GPUs, tight** | 122B MoE FP8, DeepSeek-V4-Flash NVFP4 (~150 GB) |
+| **2 GPUs, tight / offload** | DeepSeek-V4.1-Flash-1214 (510 GB, proven, P2-promoted `:8094`), 122B MoE FP8, DeepSeek-V4-Flash NVFP4 (~150 GB) |
 | **Offload tier** | 397B-A17B NVFP4 (~1 tok/s), GLM-5.3-Flash FP8 305 GB / NVFP4 190 GiB |
 | **Out of reach** | Kimi-K3 (1.4 TB), Inkling (1.8 TB), DeepSeek-V4-Pro (786 GB), MiniMax-M3 (664 GB) |
 

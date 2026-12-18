@@ -1,0 +1,232 @@
+{
+  "base": "http://127.0.0.1:8194",
+  "model": "deepseek-ai/DeepSeek-V4.1-Flash-1214",
+  "models": {
+    "object": "list",
+    "data": [
+      {
+        "id": "deepseek-ai/DeepSeek-V4.1-Flash-1214",
+        "object": "model",
+        "created": 1797567740,
+        "owned_by": "vllm",
+        "root": "/model",
+        "parent": null,
+        "max_model_len": 524288,
+        "permission": [
+          {
+            "id": "modelperm-b949c2f28f56c0c9",
+            "object": "model_permission",
+            "created": 1797567740,
+            "allow_create_engine": false,
+            "allow_sampling": true,
+            "allow_logprobs": true,
+            "allow_search_indices": false,
+            "allow_view": true,
+            "allow_fine_tuning": false,
+            "organization": "*",
+            "group": null,
+            "is_blocking": false
+          }
+        ]
+      }
+    ]
+  },
+  "metrics_before_all": {
+    "vllm:num_requests_running": 0.0,
+    "vllm:num_requests_waiting": 0.0,
+    "vllm:num_requests_waiting_by_reason": 0.0,
+    "vllm:generation_tokens_total": 0.0,
+    "vllm:request_success_total": 0.0,
+    "vllm:inter_token_latency_seconds_count": 0.0,
+    "vllm:inter_token_latency_seconds_sum": 0.0
+  },
+  "warmups": [
+    {
+      "label": "warmup1",
+      "wall_s": 2.5887,
+      "n_chunks": 10,
+      "first_token_s": 1.4468,
+      "median_chunk_gap_ms": 103.868,
+      "mean_chunk_gap_ms": 115.225,
+      "min_chunk_gap_ms": 102.643,
+      "max_chunk_gap_ms": 207.602,
+      "usage": {
+        "prompt_tokens": 38,
+        "total_tokens": 50,
+        "completion_tokens": 12,
+        "completion_tokens_details": {
+          "reasoning_tokens": 8
+        }
+      },
+      "finish_reason": "stop",
+      "text_preview": "We need answer single word READY.READY"
+    },
+    {
+      "label": "warmup2",
+      "wall_s": 5.7514,
+      "n_chunks": 40,
+      "first_token_s": 1.6953,
+      "median_chunk_gap_ms": 103.931,
+      "mean_chunk_gap_ms": 103.993,
+      "min_chunk_gap_ms": 103.492,
+      "max_chunk_gap_ms": 104.827,
+      "usage": {
+        "prompt_tokens": 43,
+        "total_tokens": 83,
+        "completion_tokens": 40,
+        "completion_tokens_details": {
+          "reasoning_tokens": 40
+        }
+      },
+      "finish_reason": "length",
+      "text_preview": "We need answer simple. Need write English alphabet A through Z one letter per line. Need comply exactly. No extra? They ask write alphabet A through Z one letter per line. So output A new"
+    }
+  ],
+  "capture": {
+    "wall_s": 7.764,
+    "n_chunks": 42,
+    "first_token_s": 1.6596,
+    "events_relative_s": [
+      1.6596,
+      1.7641,
+      1.8679,
+      1.9724,
+      2.0763,
+      2.3608,
+      2.6202,
+      2.8257,
+      2.9294,
+      3.0333,
+      3.1373,
+      4.2247,
+      4.3285,
+      4.4324,
+      4.5363,
+      4.6397,
+      4.7444,
+      4.8483,
+      5.0566,
+      5.161,
+      5.2658,
+      5.4748,
+      5.579,
+      5.6829,
+      5.7869,
+      5.8908,
+      5.995,
+      6.0992,
+      6.2032,
+      6.4109,
+      6.5147,
+      6.6193,
+      6.8273,
+      6.931,
+      7.036,
+      7.14,
+      7.2442,
+      7.3594,
+      7.4529,
+      7.5558,
+      7.6596,
+      7.7635
+    ],
+    "gaps_ms": [
+      104.457,
+      103.869,
+      104.496,
+      103.896,
+      284.5,
+      259.347,
+      205.52,
+      103.725,
+      103.874,
+      103.998,
+      1087.447,
+      103.797,
+      103.918,
+      103.895,
+      103.401,
+      104.624,
+      103.913,
+      208.33,
+      104.367,
+      104.872,
+      208.944,
+      104.201,
+      103.913,
+      104.003,
+      103.926,
+      104.184,
+      104.225,
+      103.965,
+      207.679,
+      103.863,
+      104.572,
+      207.933,
+      103.7,
+      105.052,
+      103.951,
+      104.251,
+      115.209,
+      93.473,
+      102.901,
+      103.78,
+      103.971
+    ],
+    "usage": {
+      "prompt_tokens": 53,
+      "total_tokens": 101,
+      "completion_tokens": 48,
+      "completion_tokens_details": {
+        "reasoning_tokens": 37
+      }
+    },
+    "finish_reason": "length",
+    "text_preview": "We need answer only integers 1 to 80 one per line. Need comply. Count upward from 1 stop at 80. Output only integers. Ensure exactly 80 lines.1\n2\n3\n4\n5\n",
+    "profile_start": {
+      "t_since_req_s": 2.3608,
+      "after_chunks": 5,
+      "status": 200,
+      "text": "",
+      "body": {
+        "profile_prefix": "p0-c1",
+        "delay_iterations": 1,
+        "max_iterations": 6
+      }
+    },
+    "profile_stop": {
+      "t_since_req_s": 7.773,
+      "status": 200,
+      "text": ""
+    }
+  },
+  "metrics_after_all": {
+    "vllm:num_requests_running": 0.0,
+    "vllm:num_requests_waiting": 0.0,
+    "vllm:num_requests_waiting_by_reason": 0.0,
+    "vllm:generation_tokens_total": 100.0,
+    "vllm:request_success_total": 3.0,
+    "vllm:inter_token_latency_seconds_count": 97.0,
+    "vllm:inter_token_latency_seconds_sum": 11.303063572035171
+  },
+  "output_dir_listing_before_flush": [
+    "capture-output.txt",
+    "nvidia-smi-during-capture.csv",
+    "p0-c1_0be04534be4c_63.async_llm.1797567756319280017.pt.trace.json.gz",
+    "p0-c1_0be04534be4c_63.async_llm.profiler_out.txt",
+    "p0-c1_dp0_pp0_tp0_dcp0_ep0_rank0.1797567751768213224.pt.trace.json.gz",
+    "p0-c1_dp0_pp0_tp0_dcp0_ep0_rank0.profiler_out.txt",
+    "p0-c1_dp0_pp0_tp1_dcp0_ep1_rank1.1797567751767003030.pt.trace.json.gz",
+    "p0-c1_dp0_pp0_tp1_dcp0_ep1_rank1.profiler_out.txt"
+  ],
+  "output_dir_listing_after_5s": [
+    "capture-output.txt",
+    "nvidia-smi-during-capture.csv",
+    "p0-c1_0be04534be4c_63.async_llm.1797567756319280017.pt.trace.json.gz",
+    "p0-c1_0be04534be4c_63.async_llm.profiler_out.txt",
+    "p0-c1_dp0_pp0_tp0_dcp0_ep0_rank0.1797567751768213224.pt.trace.json.gz",
+    "p0-c1_dp0_pp0_tp0_dcp0_ep0_rank0.profiler_out.txt",
+    "p0-c1_dp0_pp0_tp1_dcp0_ep1_rank1.1797567751767003030.pt.trace.json.gz",
+    "p0-c1_dp0_pp0_tp1_dcp0_ep1_rank1.profiler_out.txt"
+  ]
+}

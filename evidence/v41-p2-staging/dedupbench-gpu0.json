@@ -1,0 +1,200 @@
+{
+  "gpu": 0,
+  "device": "NVIDIA RTX PRO 5000 72GB Blackwell",
+  "row_elems": {
+    "w1": 737280,
+    "w1s": 46080,
+    "w2": 368640,
+    "w2s": 23040
+  },
+  "results": {
+    "slots6_unique": {
+      "slots": 6,
+      "unique": 6,
+      "dedup_ok": true,
+      "unique_ids_ok": true,
+      "local_ids_ok": true
+    },
+    "slots6_unique_BLOCK1024": {
+      "copy_ok": true,
+      "unique": 6,
+      "bytes": 56401920,
+      "copy_only_ms": 2.205519914627075,
+      "copy_only_GBps": 25.573072193064665,
+      "dedup_only_ms": 0.029248000122606754,
+      "dedup_plus_copy_ms": 2.2141759395599365,
+      "dedup_plus_copy_GBps": 25.47309768491558
+    },
+    "slots6_unique_BLOCK2048": {
+      "copy_ok": true,
+      "unique": 6,
+      "bytes": 56401920,
+      "copy_only_ms": 2.2055039405822754,
+      "copy_only_GBps": 25.5732574139538,
+      "dedup_only_ms": 0.027807999402284622,
+      "dedup_plus_copy_ms": 2.2141919136047363,
+      "dedup_plus_copy_GBps": 25.472913912045165
+    },
+    "slots6_unique_BLOCK4096": {
+      "copy_ok": true,
+      "unique": 6,
+      "bytes": 56401920,
+      "copy_only_ms": 2.205440044403076,
+      "copy_only_GBps": 25.573998324341538,
+      "dedup_only_ms": 0.02816000021994114,
+      "dedup_plus_copy_ms": 2.2141120433807373,
+      "dedup_plus_copy_GBps": 25.473832802914377
+    },
+    "slots6_unique_BLOCK8192": {
+      "copy_ok": true,
+      "unique": 6,
+      "bytes": 56401920,
+      "copy_only_ms": 2.2074880599975586,
+      "copy_only_GBps": 25.550271832529134,
+      "dedup_only_ms": 0.02759999968111515,
+      "dedup_plus_copy_ms": 2.2160959243774414,
+      "dedup_plus_copy_GBps": 25.451028260811754
+    },
+    "slots72_uniform": {
+      "slots": 72,
+      "unique": 62,
+      "dedup_ok": true,
+      "unique_ids_ok": true,
+      "local_ids_ok": true
+    },
+    "slots72_uniform_BLOCK1024": {
+      "copy_ok": true,
+      "unique": 62,
+      "bytes": 582819840,
+      "copy_only_ms": 22.707040786743164,
+      "copy_only_GBps": 25.666921791951953,
+      "dedup_only_ms": 0.028303999453783035,
+      "dedup_plus_copy_ms": 22.720767974853516,
+      "dedup_plus_copy_GBps": 25.651414628459868
+    },
+    "slots72_uniform_BLOCK2048": {
+      "copy_ok": true,
+      "unique": 62,
+      "bytes": 582819840,
+      "copy_only_ms": 22.703920364379883,
+      "copy_only_GBps": 25.670449448650484,
+      "dedup_only_ms": 0.029439999721944332,
+      "dedup_plus_copy_ms": 22.712575912475586,
+      "dedup_plus_copy_GBps": 25.660666682895627
+    },
+    "slots72_uniform_BLOCK4096": {
+      "copy_ok": true,
+      "unique": 62,
+      "bytes": 582819840,
+      "copy_only_ms": 22.70687961578369,
+      "copy_only_GBps": 25.667103972968544,
+      "dedup_only_ms": 0.02734400052577257,
+      "dedup_plus_copy_ms": 22.715344429016113,
+      "dedup_plus_copy_GBps": 25.65753919432179
+    },
+    "slots72_uniform_BLOCK8192": {
+      "copy_ok": true,
+      "unique": 62,
+      "bytes": 582819840,
+      "copy_only_ms": 22.70479965209961,
+      "copy_only_GBps": 25.669455310349072,
+      "dedup_only_ms": 0.028528000228106976,
+      "dedup_plus_copy_ms": 22.713600158691406,
+      "dedup_plus_copy_GBps": 25.65950954177481
+    },
+    "slots72_skew48": {
+      "slots": 72,
+      "unique": 48,
+      "dedup_ok": true,
+      "unique_ids_ok": true,
+      "local_ids_ok": true
+    },
+    "slots72_skew48_BLOCK1024": {
+      "copy_ok": true,
+      "unique": 48,
+      "bytes": 451215360,
+      "copy_only_ms": 17.584640502929688,
+      "copy_only_GBps": 25.659629488861334,
+      "dedup_only_ms": 0.027168000116944313,
+      "dedup_plus_copy_ms": 17.59121608734131,
+      "dedup_plus_copy_GBps": 25.65003793709839
+    },
+    "slots72_skew48_BLOCK2048": {
+      "copy_ok": true,
+      "unique": 48,
+      "bytes": 451215360,
+      "copy_only_ms": 17.580639839172363,
+      "copy_only_GBps": 25.665468613640723,
+      "dedup_only_ms": 0.02820800058543682,
+      "dedup_plus_copy_ms": 17.587871551513672,
+      "dedup_plus_copy_GBps": 25.654915586483618
+    },
+    "slots72_skew48_BLOCK4096": {
+      "copy_ok": true,
+      "unique": 48,
+      "bytes": 451215360,
+      "copy_only_ms": 17.580032348632812,
+      "copy_only_GBps": 25.666355502189433,
+      "dedup_only_ms": 0.026832000352442265,
+      "dedup_plus_copy_ms": 17.59275245666504,
+      "dedup_plus_copy_GBps": 25.647797927666314
+    },
+    "slots72_skew48_BLOCK8192": {
+      "copy_ok": true,
+      "unique": 48,
+      "bytes": 451215360,
+      "copy_only_ms": 17.58030414581299,
+      "copy_only_GBps": 25.665958692043656,
+      "dedup_only_ms": 0.0266720000654459,
+      "dedup_plus_copy_ms": 17.58897590637207,
+      "dedup_plus_copy_GBps": 25.653304797383644
+    },
+    "pad_mixed": {
+      "slots": 6,
+      "unique": 3,
+      "dedup_ok": true,
+      "unique_ids_ok": true,
+      "local_ids_ok": true
+    },
+    "pad_mixed_BLOCK1024": {
+      "copy_ok": true,
+      "unique": 3,
+      "bytes": 28200960,
+      "copy_only_ms": 1.107871949672699,
+      "copy_only_GBps": 25.45507177822443,
+      "dedup_only_ms": 0.026480000466108322,
+      "dedup_plus_copy_ms": 1.1158080101013184,
+      "dedup_plus_copy_GBps": 25.274025410015902
+    },
+    "pad_mixed_BLOCK2048": {
+      "copy_ok": true,
+      "unique": 3,
+      "bytes": 28200960,
+      "copy_only_ms": 1.1071679592132568,
+      "copy_only_GBps": 25.471257333024106,
+      "dedup_only_ms": 0.028831999748945236,
+      "dedup_plus_copy_ms": 1.1154879927635193,
+      "dedup_plus_copy_GBps": 25.28127616159696
+    },
+    "pad_mixed_BLOCK4096": {
+      "copy_ok": true,
+      "unique": 3,
+      "bytes": 28200960,
+      "copy_only_ms": 1.10862398147583,
+      "copy_only_GBps": 25.437804405474004,
+      "dedup_only_ms": 0.027408000081777573,
+      "dedup_plus_copy_ms": 1.116815984249115,
+      "dedup_plus_copy_GBps": 25.251214522113738
+    },
+    "pad_mixed_BLOCK8192": {
+      "copy_ok": true,
+      "unique": 3,
+      "bytes": 28200960,
+      "copy_only_ms": 1.109760046005249,
+      "copy_only_GBps": 25.411763652434296,
+      "dedup_only_ms": 0.027375999838113785,
+      "dedup_plus_copy_ms": 1.1186559796333313,
+      "dedup_plus_copy_GBps": 25.209680646630613
+    }
+  }
+}
