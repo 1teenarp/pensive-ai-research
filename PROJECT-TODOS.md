@@ -219,6 +219,12 @@ R-087…R-098: single-stream 5.09 tok/s, 8-way aggregate 11.9, knee measured R-1
   (R-104/R-105); **9.25 tok/s single (ITL 103.8 ms), 17.23 tok/s aggregate @ c=12, prefill
   ~1.15 ms/tok linear, 512K verified end-to-end** (R-101/R-102/R-105). History: recipe §0/§6.
 - **Open:**
+  - **Padded TP3 plan (2026-12-17, PROPOSED — not started):** `recipe/DEEPSEEK-V41-PADDED-TP3-PLAN.md`
+    — 3-GPU DSV4.1 via group-aligned head/group zero-padding (8→9 groups, 24 slots/rank),
+    padded Engram `wkv` / vocab, per-rank offload retune, conservative real serve. **First
+    follow-up is Step 0: confirm FlashInfer SM120 sparse-MLA accepts `h_q=24` (decode/prefill/
+    CUDA graph) before writing model patches.** Requires a third GPU for Steps 4+ (host currently
+    shows 2); canonical TP2 `:8094` stays default until TP3 clears correctness/performance gates.
   - **✅ DONE 2026-12-17 (R-104/R-105): the 256K/512K-context experiment — both rungs PROVEN,
     better than pre-computed, launcher default promoted to `MAX_MODEL_LEN=524288`.** The A8
     pre-computation (2.96× @ 256K from the stale 65k readback) **underestimated 2.4×**: the KV

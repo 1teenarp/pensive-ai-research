@@ -1,0 +1,13 @@
+{
+  "$schema": "https://opencode.ai/config.json",
+  "model": "local-deepseek-v41-flash/deepseek-ai/DeepSeek-V4.1-Flash-1214",
+  "default_agent": "build",
+  "agents": {
+    "build": {
+      "model": "local-deepseek-v41-flash/deepseek-ai/DeepSeek-V4.1-Flash-1214"
+    },
+    "plan": {
+      "model": "local-deepseek-v41-flash/deepseek-ai/DeepSeek-V4.1-Flash-1214"
+    }
+  }
+}
