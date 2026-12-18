@@ -53,6 +53,11 @@ a full entry whenever something failed, surprised you, or moved a number.
 
 | # | Date (local) | Model · stage | Changed | Outcome | Detail |
 |---|---|---|---|---|---|
+| **R-110** | 2026-12-17 17:28 | deepseek-ai/DeepSeek-V4.1-Flash-1214 · stage `serve` — **RESTORE after E2a/E2b** | none — canonical proven recipe relaunched UNCHANGED from the NVMe dev-copy (R-105 defaults) | **PASS — proven config serving :8094 again, verified end-to-end.** `/v1/models` reports `max_model_len: 524288` for `deepseek-ai/DeepSeek-V4.1-Flash-1214`; smoke `17×23 → '391'` finish=stop; launch readbacks exact: offload **90.7**/wkr, loading **50.56 GiB**, KV **2,445,538 tok = 4.66× @ 512K**, graphs PIECEWISE+FULL, margin **10.8 GiB/card** pre-deep-ctx → **8.18 GiB** after a 306,875-tok deep probe (prefill 1.144 ms/tok linear, deep ITL 104.4 ms, both needles verbatim, 0 preemptions), Shmem 608 GiB, caps 250 W read back, EDAC 0/0 delta 0, worker numactl canonical `--preferred=3`/`--preferred=2` (no test mounts; E2a/E2b ran as pure env-override runs). Both test containers stopped + removed (R-088b slow-teardown pattern ~95–100 s each, GPUs verified 2 MiB + Shmem released before each relaunch). Parent session handover complete. | [below](#r-110) |
+| **R-109** | 2026-12-17 17:03 | deepseek-ai/DeepSeek-V4.1-Flash-1214 · stage `tune` — **E2b: cap 90→88 on top of E2a** | ONE lever vs R-108 config: `CPU_OFFLOAD_GB` 90→**88** (KV arena 4 GiB kept; test identity `deepseek-v41-flash-e2b-serve` :8096, dev-copy MODEL) | **SMALL WIN, P-N RATE CONFIRMED, ALL GATES GREEN.** Placement readback: offload 90.7→**89.52**, loading 50.56→**51.75 GiB** (+1.19 GiB/rank into VRAM — the cap bought 1.19, not 2.0: per-tensor granularity of the experts pool). c=1 **9.34/9.34 tok/s (ITL 102.9/103.0 ms)** vs 9.25/103.8 = **+1.0 %, −0.9 ms — outside the ±0.1 % c=1 noise band and matching the ~1.1 ms/GiB exchange rate at 1.19 GiB**; c=12 17.40/17.43 (ITL 681.6/680.6) vs 17.23/688.3 = +1.1 % mean, tight passes but inside the ±1.2–1.9 % c=12 band. KV 1,630,343/3.11× unchanged; smoke `391` ✓; deep probe (306,875 tok): prefill 1.143 ms/tok linear, deep ITL 103.4 = short-ctx, both needles perfect, 0 preemptions; **margin 11.7 GiB pre-deep / 8.9 GiB post-deep — > 5 GiB watch rule PASSED**; 0 CE, logs clean. Decision for parent: promote 88+4 GiB (pays +1 % single for 1.9 GiB less margin) or hold proven 90+6 GiB. | [below](#r-109) |
+| **R-108** | 2026-12-17 16:26 | deepseek-ai/DeepSeek-V4.1-Flash-1214 · stage `tune` — **E2a: KV arena 6→4 GiB** | ONE lever vs R-107 config: `KV_CACHE_MEMORY_BYTES` 6442450944→**4294967296** (test identity `deepseek-v41-flash-e2a-serve` :8096, dev-copy MODEL) | **NEUTRAL on throughput, WIN on margin — E2b precondition met.** c=1 9.24/9.24 tok/s (ITL 103.9/104.0 ms vs 103.8) = exact reproduction; c=12 16.81/17.23 (mean 17.02 vs 17.23, −1.2 %, pass spread ±1.2 % → noise). KV readback **1,630,343 tok = 3.11× @ 512K** (predicted 3.11; ≥2× gate PASSED), offload 90.7 + loading 50.56 GiB unchanged (placement untouched, R-092 law holds), **margin 13.2 GiB/card pre-deep-ctx (+2.1 vs ~10.9 baseline — exactly the freed arena)**, graphs PIECEWISE 7/7 + FULL 5/5, smoke `391` ✓, 0 CE, 0 preemptions, access log clean. Snapshot before teardown; E2b (cap 90→88 on top) authorized next. | [below](#r-108) |
+| **R-107** | 2026-12-17 15:18 | deepseek-ai/DeepSeek-V4.1-Flash-1214 · stage `serve` — **RESTORE after E1** | none — canonical proven recipe relaunched UNCHANGED from the NVMe dev-copy (R-105 defaults) | **PASS — proven config serving :8094 again.** `/v1/models` reports `max_model_len: 524288`; smoke `17×23 → '391'` finish=stop; launch readbacks exact: offload **90.7**/wkr, loading **50.56 GiB**, KV **2,445,538 tok = 4.66× @ 512K**, graphs captured, margin **~10.8 GiB/card** pre-deep-ctx (R-102 parity; the R-105 8.4 GiB figure returns after a deep-ctx request), Shmem 608 GiB, caps 250 W read back, EDAC 0/0 live + journal delta 0 CE. Worker numactl lines back to canonical `--preferred=3`/`--preferred=2` (E1 patch NOT mounted — verified via `docker inspect` mounts). E1 test container removed; GPUs were verified free before relaunch. Parent session handover complete. | [below](#r-107) |
+| **R-106** | 2026-12-17 14:58 | deepseek-ai/DeepSeek-V4.1-Flash-1214 · stage `tune` — **E1: per-worker `--preferred-many=3,2`** | ONE lever vs R-105 config: worker memory policy `--preferred=<local>` → `--preferred-many=3,2` (patched `numa_utils_e1.py` bind-mount in fork launcher `serve-deepseek-v41-flash-e1.sh`, test port :8095) | **NEGATIVE/NEUTRAL — ran clean end-to-end, no win.** c=1 exact reproduction (9.25/9.24 tok/s, ITL 104.0/104.1 ms vs 103.8); c=12 17.82 then 17.16 tok/s (mean 17.49 = +1.5 %, pass-to-pass spread ±1.9 % > delta → noise; ITL 661.1/687.1 vs 688.3). Placement verified: launch lines + worker `numa_maps` `prefer (many):2-3` (campaign gate string hit); TP0 mapped spill 75→21 GB, N1 shmem spill 6.8→0 GB — **but N0 ghost shmem unchanged (223.4 vs 224.8 GB): the CUDA pinned allocator does not follow the worker mempolicy, so the streamed-weight hot path never moved**; TP1's Engram pin landed remote on N0 (55 GB, adverse side effect). All serving readbacks identical (offload 90.7, 50.56 GiB, KV 2,445,538/4.66×, margin ~10.7–11.1 GiB, 0 CE delta, smoke `391` ✓). No promotion; proven :8094 recipe restored (R-107). | [below](#r-106) |
 | **R-105** | 2026-12-17 08:07 | deepseek-ai/DeepSeek-V4.1-Flash-1214 · stage `tune` — **`MAX_MODEL_LEN` 262144→524288 (512K)** | ONE lever vs R-104: ctx 256K→512K | **PASS — 512K serves end-to-end with zero measured cost.** Arena readback **2,445,538 tok = 4.66× @ 512K** (sublinear law continues: 777k@65k → 1.87M@256k → 2.45M@512k, same 6 GiB). Probes: **438,489-tok needle prompt — prefill 502.6 s = 1.146 ms/tok (linear law holds at 438K depth: 1.166/1.158/1.15/1.146 @ 53K/107K/162K/438K), ITL 104.6 ms = short-ctx ITL, BOTH needles (30 %+85 % depth) retrieved perfectly** on re-ask (`ZR-1-5540-FOXTROT\nWR-7-3328-LIMA`, finish=stop); **2×217,982-tok concurrent — both admitted wait=0, chunked-prefill interleaved (137.2 s each ≈ 2× serialization, aggregate ~1,627 tok/s ≈ 1.87× single-stream), ITL(2) 163.1 ms consistent with the c=2 knee**. Margin 65,040 MiB/card (same one-time +2.7 GiB deep-ctx workspace as R-104 — fixed, not cumulative), Shmem 608 / MemAvail 329 GiB steady, 0 CECC/UECC. Launcher default promoted ctx→524288; `--init` added (R-029 zombie hygiene, see entry). Server left running on :8094. | [below](#r-105) |
 | **R-104** | 2026-12-17 07:34 | deepseek-ai/DeepSeek-V4.1-Flash-1214 · stage `tune` — **`MAX_MODEL_LEN` 65536→262144 (256K, A8)** | ONE lever vs R-102/R-103 config: ctx 65536→262144 (dev-copy `MODEL=` override per SOP) | **PASS — 256K serves end-to-end, better than the A8 pre-computation on every axis.** Arena readback **1,871,869 tok = 7.14× @ 256K** (A8 predicted 2.96× from the old 65k readback — the readback is ctx-dependent, see Lesson). Probes: short-prompt ITL **103.7 ms = exact R-102 baseline** (no regression); **161,844-tok needle probe: prefill 186 s (871 tok/s, 1.15 ms/tok), needle at 85 % depth retrieved perfectly, deep-context ITL 103.9 ms = short-context ITL**; **2×96,831-tok concurrent: admitted (one waited ~10 s, graceful), both 200 OK**; prefill scaling **linear** (1.166/1.158/1.15 ms/tok @ 53K/107K/162K). Margin 65,000 MiB/card (+2.7 GiB one-time long-ctx alloc — watch), Shmem 608 GiB steady, MemAvail 330 GiB, 0 CECC/UECC. | [below](#r-104) |
 | **R-103** | 2026-12-16 17:30 | deepseek-ai/DeepSeek-V4.1-Flash-1214 · **forensics + upstream filings** (no restart of its own) | Host-RAM/NUMA audit of the running R-101 config + bandwidth re-measurement + gh filings | **"Unattributed Shmem" mystery SOLVED: ~361 GiB of the 608 GiB plateau is driver-held GHOST PAGES** (UVA offloader frees the pinned CPU tensor after creating the device view; pages survive via the driver registration — invisible in every process RSS, cgroup `memory.numa_stat` is the only honest ledger). **N0 (no GPU) holds 185.5 GiB ≈ TP1's entire footprint — suspected remote hot path [inferred]**. **PCIe negotiates Gen4 x16 under load (16.0 GT/s) — the "Gen3-capped" entry was old-board-era; bulk pinned H2D re-measured 27.5 / D2H 28.3 GB/s (87–90 % of link); UVA decode stream ≈ 13.7–14.5 GiB/s ≈ 53 % of bulk → ~2× stream headroom exists.** P-B/P-K byte-miscount corrections filed (×40-layers; the "0.2 GB/s / 50× over-predict" story was an artifact). **Filed: vllm#75012 (SM120 V4.1 KV layouts) + comment on #54593 (A/B data); follow-up correction comment posted.** | [below](#r-103) |
@@ -171,6 +176,157 @@ a full entry whenever something failed, surprised you, or moved a number.
 ---
 
 ## Entries
+
+### R-110 · 2026-12-17 17:28 local — deepseek-ai/DeepSeek-V4.1-Flash-1214 · stage `serve` — RESTORE of the proven recipe after E2a/E2b (R-108/R-109)
+*(Entry written 2026-12-17 ~17:30 local by the `dsv41-throughput-tester` subagent (GLM-5.3-Flash-FP4-Local @ spark-c081) — mandatory parent-handover restore per `recipe/DEEPSEEK-V41-THROUGHPUT-CAMPAIGN.md` §5.)*
+
+| | |
+|---|---|
+| **Outcome** | **PASS — the proven R-105 config is serving :8094 again, verified end-to-end including a deep-context probe. Parent session can resume.** |
+| **Duration** | launched 17:06, bound ~17:18 (dev-copy; weights 50.56 GiB in 374/554 s per rank); smoke + readbacks + deep probe ~15 min; left running |
+| **Image** | `vllm/vllm-openai:nightly` — same image as R-086…R-109 |
+| **Host** | driver 595.112.07 matched; RAM 1003 GB total, 331 GB avail; booted 2026-12-14 16:37:21 (no reboot across the whole E2 window); caps read back **250 W**; EDAC 0/0 live, journal delta 0 CE around E2a + E2b + restore |
+| **Capture** | armed, klog writing (1 s fresh at snapshot) |
+| **Changed vs. last attempt** | NONE (restore). Canonical launcher called unchanged: `MODEL=/home/praneet/models-cache/DeepSeek-V4.1-Flash-1214 bash recipe/serve-deepseek-v41-flash.sh --serve` + `--wait` — no test env overrides (E2a/E2b were pure env-override runs on the same launcher, so nothing to un-patch; verified via `docker inspect` mounts = model + vllm-cache only). E2b container stopped first (R-088b slow-teardown again: `rm -f` immediate error → exit event ~100 s later, exit 137, OOMKilled=false); GPUs verified 2 MiB + Shmem ~8 MB before relaunch. |
+
+**Read (P4 — restore verification, all green):**
+- `GET /v1/models` → `id: deepseek-ai/DeepSeek-V4.1-Flash-1214`, **`max_model_len: 524288`** ✓
+- Coherence smoke: `17×23` → **`content='391'`, finish=stop** ✓
+- Launch readbacks exact: `Total CPU offloaded parameters: 90.7` (both workers); `Model loading took 50.56 GiB` (both); `GPU KV cache size: 2,445,538 tokens, Maximum concurrency for 524,288 tokens per request: 4.66x` (exact R-105/R-107 readback) ✓; graphs PIECEWISE + FULL captured; worker numactl canonical (`--cpunodebind=3 --preferred=3` / `--cpunodebind=2 --preferred=2`, EngineCore `--preferred-many=2,3`) ✓
+- **Margin**: 73,415 − 62,310 = **10.8 GiB/card** pre-deep-ctx (R-102/R-107 parity) → **8.18 GiB/card** after a 306,875-tok deep probe (proven post-deep band 8.2–8.4; deep probe itself: prefill **1.144 ms/tok** linear, deep ITL **104.4 ms** = short-ctx parity, both needles verbatim, 0 preemptions) ✓
+- Shmem 608 GiB / MemAvail 331 GiB steady; 0 CECC/UECC throughout.
+
+**Lesson:** unchanged from R-107 — the R-088b teardown signature (immediate `rm -f` CLI error, SIGKILL landing 60–100 s later) is the reliable stop path; verify GPU memory + Shmem release before every relaunch. New sub-note: when the experiment lever is a launcher-exposed env var (as both E2 attempts were), the restore needs no un-patching — distinct NAME/PORT + namespaced logs keep test and proven evidence separable.
+
+**Next:** parent owns promotion/next-phase decisions (E2a neutral-on-throughput + margin win; E2b small single-stream win + exchange-rate confirmation; both recorded in R-108/R-109). No tester follow-up.
+
+### R-109 · 2026-12-17 17:03 local — deepseek-ai/DeepSeek-V4.1-Flash-1214 · stage `tune` — E2b: offload cap 90 → 88 on top of E2a
+*(Entry written 2026-12-17 ~17:05 local by the `dsv41-throughput-tester` subagent (GLM-5.3-Flash-FP4-Local @ spark-c081), delegated by the parent session per `recipe/DEEPSEEK-V41-THROUGHPUT-CAMPAIGN.md` §3 E2 / §4.)*
+
+| | |
+|---|---|
+| **Outcome** | **SMALL WIN — single-stream +1.0 % (real, matches the P-N exchange rate); aggregate +1.1 % (consistent both passes, inside the c=12 noise band). All gates green: no OOM, 0 CE, 0 preemptions, margins above the watch rule. Parent decision: promote or hold.** |
+| **Duration** | launched 16:30, bound ~16:40 (dev-copy; weights 397/516 s per rank); 2× bench passes + deep probe ~25 min; snapshot 17:03 while still serving |
+| **Image** | `vllm/vllm-openai:nightly` — same image as R-086…R-108 |
+| **Host** | driver 595.112.07 matched; RAM 1003 GB total, 334–350 GB avail; Shmem plateau 603–633 GB (608 GiB band); booted 2026-12-14 16:37:21 (no reboot); caps read back **250 W** both cards; EDAC 0 CE/0 UE live, delta 0 around the run; capture klog 0 s fresh |
+| **GPUs** | 61,466 MiB/card pre-deep → 64,336 MiB/card post-deep-ctx of 73,415 → **margin 11.7 GiB pre-deep / 8.9 GiB post-deep** |
+| **Capture** | armed, klog writing (0 s fresh at launch and snapshot) |
+| **Changed vs. last attempt** | ONE variable (P2) vs R-108 (E2a): `CPU_OFFLOAD_GB` 90 → **88** (explicit env; KV arena stays at E2a's 4 GiB; every other flag byte-identical canonical, same test identity scheme NAME `deepseek-v41-flash-e2b-serve` PORT 8096, dev-copy `MODEL=`, namespaced logs). Per campaign: NOT stacking the 85 step — this attempt's verdict decides. |
+
+**Config** (run-log.sh snapshot, /tmp/opencode/e2b-runlog-snapshot.md): identical to R-108's except `--cpu-offload-gb 88`.
+
+**Read (P4 — readbacks and what they rule in/out):**
+- **Placement followed the cap**: `Total CPU offloaded parameters: 90.7 → 89.52`, `Model loading took 50.56 → 51.75 GiB` (both workers) — the 2 GiB cap cut moved **1.19 GiB/rank** into VRAM, not 2.0. Mechanism: the experts-only offloadable pool is ~90.7 GiB and the offloader commits whole tensors — the cap-88 budget exhausted at a tensor boundary 1.19 GiB short. Rule-in: the cap still binds below the pool (unlike R-093's ≥139 inert caps); rule-out: expecting a linear 2 GiB move.
+- **KV readback unchanged**: `1,630,343 tokens / 3.11x` @ 524,288 — arena untouched, gate still ≥ 2×.
+- **numactl lines canonical** (E1 patch absent); graphs PIECEWISE 7/7 + FULL 5/5; smoke `17×23 = 391.` finish=stop.
+- **Deep probe** (306,875-tok needle prompt, ~30 % + 85 % depth): prefill **1.143 ms/tok** (linear law holds at depth), **deep-context ITL 103.4 ms = short-context ITL** (102.9–103.0), **both needles retrieved verbatim** (`ZR-1-5540-FOXTROT` / `WR-7-3328-LIMA`), finish=stop, `num_preemptions` delta 0. Post-deep margin **8.9 GiB/card > 5 GiB watch rule** (the one-time +2.7 GiB deep-ctx workspace, same as R-104/R-105).
+
+**Measurement** (campaign §4 protocol; pass 1 base 200, pass 2 base 230; access log audited around both windows + the deep probe — **only 172.17.0.1 local probes, zero external contamination**):
+
+| Metric | Baseline (R-102/R-107) | E2a (R-108) | E2b pass 1 | E2b pass 2 | E2b mean | Verdict |
+|---|---|---|---|---|---|---|
+| c=1 aggregate tok/s | 9.25 | 9.24 | 9.34 | 9.34 | **9.34** | **+1.0 % — outside the ±0.1 % c=1 noise band → real** |
+| c=1 windowed ITL | 103.8 ms | 104.0 | 102.9 | 103.0 | **102.95** | **−0.9 ms ≈ 1.19 GiB × the ~1.1 ms/GiB exchange rate — P-N rate re-confirmed under experts-only placement** |
+| c=12 aggregate tok/s | 17.23 | 17.02 | 17.40 | 17.43 | **17.42** | +1.1 % mean; passes tight (±0.1 %) but inside the ±1.2–1.9 % c=12 pass band → suggestive, not proven |
+| c=12 windowed ITL | 688.3 ms | 695.9 | 681.6 | 680.6 | 681.1 | −1.0 % mean, same caveat |
+
+**Lesson:** two compounding facts for the ledger: (1) under `--cpu-offload-params experts`, a 2 GiB cap step delivers ~1.19 GiB/rank of actual residency (tensor-granular), and its decode payoff prices exactly at the corrected experts-only exchange rate (~1.1 ms/GiB/rank, R-102) — the ladder still pays, just ~45 % less per nominal GiB than the declaration-order era; (2) the margin ledger must be tracked against *actual* residency moved (loading GiB delta), not the nominal cap delta. Single-stream gains are resolvable at this harness (±0.1 %); c=12 aggregate needs 3+ passes to resolve ~1 % deltas.
+
+**Next:** none within E2b's scope (85 NOT attempted per parent constraint). Parent decisions: (a) promote `CPU_OFFLOAD_GB=88 + KV_CACHE_MEMORY_BYTES=4294967296` (+1.0 % single, +1.1 % aggregate, margin 11.7/8.9 GiB — still ≥ 2 GiB above the watch rule) or hold the proven 90 + 6 GiB; (b) if promoting, re-check the overnight VRAM creep watch rule at the new margin.
+
+### R-108 · 2026-12-17 16:26 local — deepseek-ai/DeepSeek-V4.1-Flash-1214 · stage `tune` — E2a: KV arena 6 GiB → 4 GiB
+*(Entry written 2026-12-17 ~16:30 local by the `dsv41-throughput-tester` subagent (GLM-5.3-Flash-FP4-Local @ spark-c081), delegated by the parent session per `recipe/DEEPSEEK-V41-THROUGHPUT-CAMPAIGN.md` §3 E2 / §4.)*
+
+| | |
+|---|---|
+| **Outcome** | **NEUTRAL on throughput, WIN on VRAM margin — E2b precondition met.** Server ran clean end-to-end (load, KV init, graphs, probes; 0 CE, 0 preemptions, no OOM/host stress). The campaign's E2a gate (readback ≥ 2× full-512K) PASSED at 3.11×. No throughput regression beyond pass-to-pass noise; the freed 2 GiB/card is what E2b spends. |
+| **Duration** | launched 15:58, bound ~16:09 (dev-copy; weights 50.56 GiB in 373/520 s per rank); 2× bench passes + smokes ~20 min; snapshot 16:26 while still serving |
+| **Image** | `vllm/vllm-openai:nightly` — same image as R-086…R-107 |
+| **Host** | driver 595.112.07 matched; RAM 1003 GB total, 333–350 GB avail; Shmem plateau 608 GiB (607.6–637.6 GB across probes); booted 2026-12-14 16:37:21 (no reboot); caps read back **250 W** both cards; EDAC 0 CE/0 UE live, delta 0 around the run; capture klog 0–1 s fresh |
+| **GPUs** | 60,250–60,278 MiB/card used of 73,415 → **margin 13.1–13.2 GiB/card** pre-deep-ctx |
+| **Capture** | armed, klog writing (0–1 s fresh at launch and snapshot) |
+| **Changed vs. last attempt** | ONE variable (P2): `KV_CACHE_MEMORY_BYTES` 6442450944 (6 GiB) → **4294967296 (4 GiB)** — delivered via canonical launcher env override (no fork needed; no file patched). Everything else byte-identical to R-105/R-107 canonical: TP2, ctx 524288, seqs 12, cap-90 auto + `--cpu-offload-params experts`, graphs, parsers, dev-copy `MODEL=`, test identity NAME `deepseek-v41-flash-e2a-serve` PORT **8096** (distinct from :8094 so tailnet clients cannot contaminate probes, R-102 lesson), namespaced SERVE_LOG/MEMSAMPLE_LOG. |
+
+**Config** (run-log.sh snapshot, /tmp/opencode/e2a-runlog-snapshot.md): identical to R-107's config line except `--kv-cache-memory-bytes 4294967296`.
+
+**Read (P4 — readbacks and what they rule in/out):**
+- **KV readback — the gate**: `GPU KV cache size: 1,630,343 tokens, Maximum concurrency for 524,288 tokens per request: 3.11x` — exactly the predicted 4/6 × 4.66 = 3.11, linear in arena bytes at fixed ctx (the readback scales with arena, sublinear per-request KV in ctx unchanged). **≥ 2× full-512K gate PASSED** — a full 512K request admits with 3.11× headroom. Rule-out: no arena-starvation risk at current workloads; at seqs 12 × full 512K the arena self-throttles via KV-based admission (graceful, per R-102 precedent).
+- **Placement untouched by the arena shrink**: `Total CPU offloaded parameters: 90.7` (both workers), `Model loading took 50.56 GiB` (both) — identical to R-107. Confirms R-092's law still holds post-placement-fix: arena shrink alone does NOT move weights; only the cap does. (This is why E2b's cap-88 step is the actual throughput lever.)
+- **numactl lines canonical** (`--cpunodebind=3 --preferred=3` / `--cpunodebind=2 --preferred=2`; EngineCore `--cpunodebind=2,3 --preferred-many=2,3`) — E1's numa patch not present (env-override run, no mounts beyond model + vllm-cache).
+- **Graphs**: PIECEWISE 7/7 + FULL 5/5 captured; decode graphs to 12 requests as before.
+- **Margin**: 73,415 − 60,250 = **13,165 MiB ≈ 12.9 GiB/card** pre-deep-ctx (baseline pre-deep ~10.8–10.9; +2.1 GiB = exactly the arena bytes freed). Comfortably above the 5 GiB watch rule → E2b go.
+- **Coherence smoke**: `17×23 = 391.` finish=stop ✓. `num_preemptions_total=0` lifetime.
+
+**Measurement** (campaign §4: warmup discarded; windowed `/metrics` deltas; distinct essay prompts per leg — pass 1 base 120, pass 2 base 150; 384 max_tokens, temp 1.0, `enable_thinking: true`; access log audited around both windows — **only 172.17.0.1 local probes, zero external contamination**):
+
+| Metric | Baseline (R-102/R-107) | E2a pass 1 | E2a pass 2 | E2a mean | Verdict |
+|---|---|---|---|---|---|
+| c=1 aggregate tok/s | 9.25 | 9.24 | 9.24 | 9.24 | unchanged (−0.1 %) |
+| c=1 windowed ITL | 103.8 ms | 103.9 | 104.0 | 104.0 | unchanged |
+| c=12 aggregate tok/s | 17.23 | 16.81 | 17.23 | 17.02 | **−1.2 % mean; baseline inside the ±1.2 % pass spread → noise, NOT a regression** |
+| c=12 windowed ITL | 688.3 ms | 705.7 | 686.0 | 695.9 | +1.1 % mean, same caveat |
+
+**Lesson:** shrinking the KV arena below need is free at this operating point — it buys VRAM margin linearly (2 GiB arena = +2.1 GiB/card measured) without touching placement or decode throughput, and the ctx-dependent readback scales ~linearly with arena bytes (4.66× @ 6 GiB → 3.11× @ 4 GiB, same 512K ctx). The margin, not throughput, is the currency here — exactly the precondition E2b needs to move the cap below 90. (Also re-confirmed: canonical launcher env-override runs are clean — no fork/mount needed when the lever is a flag the launcher already exposes.)
+
+**Next:** E2b (parent-authorized): on top of this config, `CPU_OFFLOAD_GB` 90→88 as the ONLY further change; gates = pre-deep margin safe, post-deep-context margin > 5 GiB watch rule; stop without pushing to 85 if either fails.
+
+### R-107 · 2026-12-17 15:18 local — deepseek-ai/DeepSeek-V4.1-Flash-1214 · stage `serve` — RESTORE of the proven recipe after E1 (R-106)
+*(Entry written 2026-12-17 ~15:20 local by the `dsv41-throughput-tester` subagent — mandatory parent-handover restore per `recipe/DEEPSEEK-V41-THROUGHPUT-CAMPAIGN.md` §5.)*
+
+| | |
+|---|---|
+| **Outcome** | **PASS — the proven R-105 config is serving :8094 again, verified end-to-end.** Parent session can resume. |
+| **Duration** | bound in ~13 min (dev-copy; weights 50.56 GiB in 386/519 s per rank); smoke + readbacks +5 min; left running |
+| **Image** | `vllm/vllm-openai:nightly` — same image as R-086…R-106 |
+| **Host** | driver 595.112.07 matched; RAM 1003 GB total, 332 GB avail; booted 2026-12-14 16:37:21 (no reboot across the whole test window); caps read back 250 W; EDAC 0/0 live, journal delta 0 CE around E1 + restore |
+| **Capture** | armed, klog writing (0 s fresh at snapshot) |
+| **Changed vs. last attempt** | NONE (restore). Canonical launcher called unchanged: `MODEL=/home/praneet/models-cache/DeepSeek-V4.1-Flash-1214 bash recipe/serve-deepseek-v41-flash.sh --serve` + `--wait`. E1 container (`deepseek-v41-flash-e1-serve`) removed first (R-088b slow-teardown again: `docker rm -f`/`docker kill` errored on first attempt, exit event landed ~90 s later; exit 137, OOMKilled=false, GPUs freed to 2 MiB, Shmem → 0 before relaunch); GPUs verified free before the relaunch. |
+
+**Read (P4 — restore verification, all green):**
+- `GET /v1/models` → `id: deepseek-ai/DeepSeek-V4.1-Flash-1214`, **`max_model_len: 524288`** ✓
+- Coherence smoke: `17×23` → **`content='391'`, finish=stop** ✓
+- Launch line = canonical defaults exactly (TP2, ctx 524288, seqs 12, util 0.92, `--kv-cache-memory-bytes 6442450944`, `--cpu-offload-gb 90`, `--cpu-offload-params experts`, parsers deepseek_v41, graphs on) ✓
+- `Total CPU offloaded parameters: 90.7` (both workers); `Model loading took 50.56 GiB` (both); `GPU KV cache size: 2,445,538 tokens, Maximum concurrency for 524,288 tokens per request: 4.66x` (exact R-105 readback) ✓
+- **Worker numactl lines back to canonical**: `--cpunodebind=3 --preferred=3` / `--cpunodebind=2 --preferred=2` (EngineCore `--cpunodebind=2,3 --preferred-many=2,3`), and `docker inspect` mounts show ONLY model + vllm-cache — **the E1 `numa_utils_e1.py` mount is NOT present** ✓
+- VRAM margin 73,415 − 62,318 = **~10.8 GiB/card** (pre-deep-ctx; matches R-102's ~10.9 parity point — the R-105 8.4 GiB deep-ctx figure returns once a long-prompt request allocates the one-time workspace). Shmem 608 GiB / MemAvail 332 GiB steady. 0 CECC/UECC.
+
+**Lesson:** the R-088b teardown signature (immediate `rm -f`/`kill` CLI error, exit event ~1.5 min later) reproduced on both stops this session; the kill+wait-for-exit+rm fallback is the reliable path — budget ~2 min, verify GPU memory + Shmem release before any relaunch.
+
+**Next:** parent owns promotion/next-phase decisions (E1 negative recorded; E2/E3 available per campaign, parent-gated). No tester follow-up.
+
+
+### R-106 · 2026-12-17 14:58 local — deepseek-ai/DeepSeek-V4.1-Flash-1214 · stage `tune` — E1: per-worker `--preferred-many=3,2` (NUMA placement)
+*(Entry written 2026-12-17 ~15:00 local by the `dsv41-throughput-tester` subagent (GLM-5.3-Flash-FP4-Local @ spark-c081), delegated by the parent session per `recipe/DEEPSEEK-V41-THROUGHPUT-CAMPAIGN.md` §3 E1.)*
+
+| | |
+|---|---|
+| **Outcome** | **NEGATIVE/NEUTRAL — the server ran clean end-to-end (no load/OOM/health deviation anywhere) but the campaign's success gate is not met: c=1 unchanged (exact reproduction), c=12 within pass-to-pass noise.** Test container stopped after the snapshot; the proven :8094 recipe restored (R-107). No promotion — fork artifacts left for the parent's review. |
+| **Duration** | bound in ~13 min (dev-copy: weights 407 s); 2× bench passes +25 min; stopped 15:0x after snapshot |
+| **Image** | `vllm/vllm-openai:nightly` — same image as R-086…R-105 |
+| **Host** | driver 595.112.07 matched; RAM 1003 GB total, 333–350 GB avail; booted 2026-12-14 16:37:21 (no reboot); power caps read back **250 W**; EDAC 0 CE/0 UE live, journal this boot 1 pre-existing CE / 0 UE (delta 0 around the run) |
+| **Capture** | armed, klog writing (0 s fresh at launch and at snapshot) |
+| **Changed vs. last attempt** | ONE variable (P2): the auto NUMA-binding branch of `vllm/utils/numa_utils.py` — worker subprocesses launch with `numactl --cpunodebind=<local> --preferred-many=3,2` (the GPU-node set) instead of `--cpunodebind=<local> --preferred=<local>`, delivered by bind-mounting the patched `recipe/experiments/numa_utils_e1.py` over the image's file, in the fork `recipe/serve-deepseek-v41-flash-e1.sh` (NAME `deepseek-v41-flash-e1-serve`, PORT **8095** — distinct port so tailnet clients bound to :8094 cannot contaminate probe windows, R-102 lesson; `--push` disabled). EngineCore's `--cpunodebind=2,3 --preferred-many=2,3` untouched; the strict `--membind` branch untouched; **every serving flag identical to canonical** (run-log.sh config line matches R-105's byte-for-byte). `MODEL=` → NVMe dev-copy per SOP; fingerprint re-verified pre-launch (48/48 shards, per-file sizes byte-identical to /trunk, md5 match shards 1/24 + tail-1MB of 48). |
+
+**Config**: identical to the run-log.sh snapshot — serving args exactly R-105's (TP2, ctx 524288, seqs 12, cap-90, `--cpu-offload-params experts`, 6 GiB arena, graphs, parsers).
+
+**Read (P4 — readbacks and what they rule in/out):**
+- **Launch-log numactl lines — the ONE variable verified live (P4)**: `Launching worker subprocess (local_rank=0) ... with numactl --cpunodebind=3 --preferred-many=3,2` and `(local_rank=1) ... with numactl --cpunodebind=2 --preferred-many=3,2` (baseline R-105: `--cpunodebind=3 --preferred=3` / `--cpunodebind=2 --preferred=2`). EngineCore line unchanged (`--cpunodebind=2,3 --preferred-many=2,3`). **Zero `numactl args rejected; falling back` warnings** — `--preferred-many` + `get_mempolicy` accepted under the launcher's `seccomp=unconfined` (campaign §2 precondition confirmed in practice).
+- **Worker `numa_maps` (mapped pages only; ghosts invisible by definition)**: TP0 policy histogram `4998× prefer` = **`prefer (many):2-3` — the campaign's success-gate policy string, hit**. Mapped per-node: **TP0: N3=191.6 GB (local) / N0=20.8 / N1=0.6 / N2=0.0** (baseline: N3=191 / N0=70 / N1=5) → TP0's mapped node-0/1 spill **75 → 21.4 GB**. **TP1: N0=55.0 / N1=0.5 / N2=0.1 / N3=1.9 GB** — TP1's mapped memory (≈ its 47.21 GiB Engram pin + misc; RSS 56.2 GiB this early in the run) landed **on node 0, REMOTE to TP1** (baseline TP1: N2=99 local of RSS 149). Re-read after 25 min of traffic: identical — `numa_balancing=1` did not migrate them.
+- **cgroup `memory.numa_stat` shmem (the honest ghost-page ledger, R-103)**: **N0=223.4 / N1=0.0 / N2=238.8 / N3=190.8 GB** vs baseline pre-test 224.8 / 6.8 / 227.1 / 194.3 (total 653 GB unchanged). Node-0/1 spill 231.6 → 223.4 GB: **the N1 spill vanished, but the dominant N0 charge did not move.** Mechanism: ~361 GB of the 608 GiB plateau is driver-held ghost pages created by the UVA offloader's `pin_memory()` — those allocations go through the **CUDA pinned-memory allocator, which does not follow the process mempolicy**; `numactl` on the worker can steer only the ~215 GB mapped portion, and TP1's big mapped pin fell back to node 0 anyway.
+- **Serving readbacks — all identical to baseline**: `Total CPU offloaded parameters: 90.7` (both workers), `Model loading took 50.56 GiB` (407.5 s), `GPU KV cache size: 2,445,538 tokens, Maximum concurrency for 524,288 tokens per request: 4.66x` (exact R-105), graphs PIECEWISE 7/7 + FULL 5/5 + decoder replay 6/6, VRAM margin **10.7–11.1 GiB/card** across the run (R-102's pre-deep-ctx margin ~10.9 — unchanged; the 8.4 GiB R-105 figure includes the one-time deep-ctx workspace, not present at this probe depth), Shmem 608 GiB plateau / MemAvail 334–350 GiB, `num_preemptions_total=0`, coherence smoke `17×23 → content='391'` finish=stop.
+
+**Measurement** (campaign §4 protocol: warmup discarded; windowed `/metrics` deltas for ITL + `generation_tokens_total`, not lifetime counters; distinct essay prompts per leg (bases 40+ and 80+ for the two passes); 384 max_tokens, temp 1.0, `enable_thinking: true`; access log audited before/between/after both windows — **only `172.17.0.1` local probes touched :8095, zero external contamination**):
+
+| Metric | Baseline (R-102) | E1 pass 1 | E1 pass 2 | E1 mean | Verdict |
+|---|---|---|---|---|---|
+| c=1 aggregate tok/s | 9.25 | 9.25 | 9.24 | 9.25 | **unchanged (exact)** |
+| c=1 windowed ITL | 103.8 ms | 104.0 | 104.1 | 104.1 | unchanged (harness parity proof) |
+| c=12 aggregate tok/s | 17.23 | 17.82 | 17.16 | 17.49 | **+1.5 % mean; pass spread ±1.9 % exceeds the delta → noise, NOT a win** |
+| c=12 windowed ITL | 688.3 ms | 661.1 | 687.1 | 674.1 | −2.1 % mean, same caveat |
+
+**Lesson:** the auto-binding `--preferred-many` lever reaches only process-mapped pages; the UVA offloader's ghost pages — which ARE the per-token-streamed expert weights, ~361 GB — are placed by the CUDA pinned-memory allocator **outside** the process mempolicy, so steering the workers' `numactl` policy cannot move the real hot path. And the mapped shifts that did happen bought nothing measurable: a mapped page on the other GPU's node is as remote (all-pairs distance 12 here) as a node-0 page, and single-stream decode never touches the spilled tail enough to matter. Corollary for any future NUMA work on a UVA-offloaded serve: target the **pinned-allocator path** (driver-level policy / allocation-time pinning order / `numactl` on the *offloader thread's* allocation site is not reachable via process policy) — not worker `numactl`. Recorded as a negative per campaign §3 ("Otherwise record negative in RUN-LOG and stop"); no second variable stacked.
+
+**Next:** none inside E1's scope (negative → stop). Parent decisions open: (1) keep or retire the fork artifacts (`recipe/serve-deepseek-v41-flash-e1.sh`, `recipe/experiments/numa_utils_e1.py`); (2) whether a pinned-allocator NUMA experiment is worth designing (would need driver/allocation-site control, possibly upstream); (3) E2 (arena/cap) remains available per campaign but only on parent direction.
 
 ### R-105 · 2026-12-17 08:07 local — deepseek-ai/DeepSeek-V4.1-Flash-1214 · stage `tune` — `MAX_MODEL_LEN` 262144→524288 (512K context)
 *(Entry written 2026-12-17 ~08:10 local, opencode session — same session as R-104.)*

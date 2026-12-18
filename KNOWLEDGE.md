@@ -265,12 +265,23 @@ mapping), so they stay charged to the cgroup and to host Shmem while appearing i
 This is R-093's "319 GiB unattributed" (same order, same mechanism) and R-045's "~243 GiB pinned
 unattributed" ancestor. Two consequences: **(1) accounting** — audit host RAM on offloaded runs
 with the cgroup `memory.numa_stat`, never process RSS; expect ~600 GiB plateau ≈ ~250 live + ~360
-ghost. **(2) NUMA placement is uncontrolled** — the pages land wherever the allocating thread
-faulted them, NOT per vLLM's per-worker CPU affinity (which IS set: TP0→node-3 CPUs, TP1→node-2
-CPUs, matching GPU0→node3 / GPU1→node2). The N0 charge (185.5 GiB) ≈ TP1's full expected footprint
-(94.4 engram + 90.7 experts = 185.1) — **suspected (unproven; no root for page tracing) that TP1's
-hot weights are DMA-read from a node with no GPU**. A container-level `--cpuset-mems 2,3` fix is
-NOT safe: the load path stages ~326 GiB/worker (VmHWM) and 2×326 > the 512 GiB on nodes 2+3.
+ghost. **(2) NUMA placement is only partly controlled** — **corrected 2026-12-17 (source + live
+logs): vLLM nightly DOES have per-worker NUMA binding and it is active on the running server**
+(`vllm/utils/numa_utils.py` auto mode): EngineCore `--cpunodebind=2,3 --preferred-many=2,3`,
+Worker_TP0 `--cpunodebind=3 --preferred=3`, Worker_TP1 `--cpunodebind=2 --preferred=2`; worker
+`numa_maps` shows `prefer:3`/`prefer:2`. The earlier "pages land wherever the faulting thread
+chose, not per vLLM affinity" line was wrong. Still, soft `--preferred` spills when the local
+node is low on free/cache and the 608 GiB footprint exceeds nodes 2+3 (~500 GiB): live cgroup
+shmem is **N0=224.8 / N1=6.8 / N2=227.1 / N3=194.3 GB**, mapped worker pages TP0 = 191 GB local
+N3 + 70 GB N0 + 5 GB N1; TP1 = 99 GB local N2 + 46 GB N0 + 2.7 GB N1 (rest ghost/invisible). The
+old N0≈TP1-footprint inference is therefore weakened — N0 holds a mix. A container-level
+`--cpuset-mems 2,3` fix is NOT safe (608 GiB > ~500 GiB on nodes 2+3). The R-103 TODO candidate
+"entrypoint `set_mempolicy(MPOL_PREFERRED,{2,3})`" was doubly wrong: `MPOL_PREFERRED` with a
+2-node mask uses only the first node (multi-node is `MPOL_PREFERRED_MANY` / `numactl
+--preferred-many=2,3`, and `get_mempolicy` needs seccomp=unconfined), and a non-default entry
+mempolicy makes vLLM skip auto binding (losing per-worker CPU bind). Next testable candidate =
+per-worker `--preferred-many=<GPU nodes>` while preserving `--cpunodebind`; plan in
+`recipe/DEEPSEEK-V41-THROUGHPUT-CAMPAIGN.md` (E1).
 **Use:** (a) when ITL looks bandwidth-limited, check the per-node shmem split before blaming the
 model — a hot-path charge on a GPU-less node is a free A/B candidate; (b) treat the ghost pages as
 live data, not reclaimable garbage — they hold the weights the GPU streams; (c) upstream-worthy
@@ -778,14 +789,22 @@ sparse attention + Lightning Indexer · 1 M native ctx · **DSpark** spec head (
   arena's full-context capacity (11.86× @ 65k). Also retires ngram/lookup spec-decode
   (verification of K drafts prices at a c=K+1 step before acceptance).
 - **The decode stream runs at ~53 % of the bulk pinned ceiling — ~2× headroom, NUMA-locality
-  suspect.** `[measured 2026-12-16, R-103]` Bulk pinned H2D/D2H = 27.5/28.3 GB/s (Gen4-x16
-  negotiated under load; old "Gen3-capped" + "10.2 GB/s pinned" entries retired); the UVA expert
-  stream during decode prices at 13.7–14.5 GiB/s across three placements. ~361 GiB of the 608 GiB
-  host plateau is driver-held **ghost pages** (UVA offloader frees the pinned CPU tensor after the
-  device view) with uncontrolled NUMA placement — node 0 (no GPU) holds ~185 GiB ≈ TP1's whole
-  footprint `[inferred remote-read path]`. Safe knobs exhausted (cpuset-mems OOM-infeasible at
-  608 GiB > 512); next candidate = entrypoint-level `set_mempolicy(MPOL_PREFERRED,{2,3})`
-  wrapper. See §1 ghost-pages entry.
+  suspect.** `[measured 2026-12-16, R-103; live audit corrected 2026-12-17]` Bulk pinned H2D/D2H
+  = 27.5/28.3 GB/s (Gen4-x16 negotiated under load; old "Gen3-capped" + "10.2 GB/s pinned"
+  entries retired); the UVA expert stream during decode prices at 13.7–14.5 GiB/s across three
+  placements. ~221–240 GiB of the 608 GiB host plateau is driver-held **ghost pages** (UVA
+  offloader frees the pinned CPU tensor after the device view). **Correction:** vLLM nightly
+  already runs per-worker NUMA binding (`--cpunodebind=3 --preferred=3` / `--cpunodebind=2
+  --preferred=2`, EngineCore `--preferred-many=2,3`) and live cgroup shmem is
+  N0=224.8/N1=6.8/N2=227.1/N3=194.3 GB — soft preference still spills to GPU-less nodes and the
+  608 GiB footprint exceeds nodes 2+3 (~500 GiB). Entry-level `MPOL_PREFERRED {2,3}` was the
+  wrong primitive (use `MPOL_PREFERRED_MANY`) and would disable auto binding; **next candidate
+  = per-worker `preferred-many=<GPU nodes>` with CPU bind preserved** — **tested 2026-12-17:
+  NEGATIVE/NEUTRAL (R-106)**; mapped spill shrank (TP0 75→21 GB) but the ~361 GB pinned-allocator
+  ghost pages (the actual streamed-weight hot path) ignored mempolicy and N0 shmem stayed ~223 GB;
+  c=1 exact / c=12 within noise → worker `numactl` NUMA retired. E1/E2 campaign closed by user;
+  E2b (arena 4 GiB + cap 88) small win held unpromoted (R-108/R-109). See
+  `recipe/DEEPSEEK-V41-THROUGHPUT-CAMPAIGN.md`. See §1 ghost-pages entry.
 - **The context ladder is nearly free: 65K→256K→512K proven with zero measured decode cost, and
   the KV readback IMPROVES with ctx.** `[measured 2026-12-17, R-104/R-105]` The
   "GPU KV cache size / Maximum concurrency" line is **derived** (`max_concurrency ×

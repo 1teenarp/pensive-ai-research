@@ -51,8 +51,12 @@ tcfix-derived image (R-043) is retained for history; it cannot serve this model 
   `memory.numa_stat` is the honest ledger); **node 0 holds ~185 GiB ≈ TP1's whole footprint →
   suspected remote hot path [inferred]**; **PCIe = Gen4 x16 under load** (old "Gen3-capped" entry
   corrected — old-board era); **bulk pinned H2D 27.5 / D2H 28.3 GB/s** (stale 10.2 retired); UVA
-  decode stream ≈ 13.7–14.5 GiB/s ≈ **53 % of bulk → ~2× headroom**, next lever = NUMA-preferred
-  entrypoint experiment (documented, needs launcher work). P-B/P-K byte-miscount corrections filed
+  decode stream ≈ 13.7–14.5 GiB/s ≈ **53 % of bulk → ~2× headroom**; **2026-12-17 correction:
+  vLLM auto NUMA binding is already active** (`--preferred=3`/`--preferred=2` per worker) yet
+  shmem still splits 224.8/6.8/227.1/194.3 GB N0–N3; E1 per-worker `--preferred-many` was then
+  tested and **NEGATIVE/NEUTRAL (R-106)** — ghost pages are CUDA pinned-allocator memory that
+  ignores process mempolicy; E2b arena4/cap88 small win held unpromoted (R-108/R-109); campaign
+  closed by user (`recipe/DEEPSEEK-V41-THROUGHPUT-CAMPAIGN.md`). P-B/P-K byte-miscount corrections filed
   (the "124 MB/token" line dropped ×40 layers; "0.2 GB/s / 50× over-predict" was an artifact).
   **Filed: vllm#75012 + #54593 comment** (`evidence/upstream-issue-drafts-v41-sm120.md`). Method
   note: an external tailnet client touched the server mid-sweep — audit access logs around probe

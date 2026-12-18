@@ -230,13 +230,16 @@ R-087…R-098: single-stream 5.09 tok/s, 8-way aggregate 11.9, knee measured R-1
     prefill ~1.87× single-stream via chunked interleaving; margin −2.7 GiB one-time (deep-ctx
     workspace, fixed). 1M untested (readback would decide; not requested). Remaining follow-up only
     if long-prefill TTFT matters: `--max-num-batched-tokens` (launcher surgery required).
-  - **NUMA-locality experiment (chases the ~2× UVA-vs-bulk headroom, R-103):** bulk pinned H2D
-    measures 27.5 GB/s (Gen4-x16) but the decode stream runs ~14.7 GB/s; ~361 GiB of ghost pages
-    (driver-held, RSS-invisible) sit partly on node 0 — no GPU's node — with TP1's whole footprint
-    suspected remote. `--cpuset-mems 2,3` is OOM-infeasible (608 GiB footprint > 512 GiB on
-    nodes 2+3); the clean route is an entrypoint-level `set_mempolicy(MPOL_PREFERRED,{2,3})`
-    wrapper (python ctypes preexec, inherited across exec) — needs launcher surgery + an idle
-    window. Mechanism + numbers: KNOWLEDGE §1 ghost-pages entry, RUN-LOG R-103.
+  - **Throughput campaign (NUMA/residency) — CLOSED 2026-12-17 by user; no promotion.**
+    E1 per-worker `--preferred-many=3,2` **NEGATIVE/NEUTRAL** (R-106): worker policy took effect
+    (TP0 mapped spill 75→21 GB, N1 spill gone) but **N0 ghost shmem stayed ~223 GB — the ~361 GB
+    pinned-allocator ghost pages ignore the process mempolicy**, and c=1 was exact / c=12 noise;
+    worker `numactl` NUMA is retired as a lever. E2a arena 6→4 GiB neutral / +2.1 GiB margin
+    (R-108); E2b cap 90→88 **small win +1.0 % single (9.34 tok/s / 102.9 ms), +1.1 % aggregate
+    (17.42), margin 11.7 pre / 8.9 post-deep, KV concurrency 4.66→3.11×** (R-109) — held
+    unpromoted (below user's ≥10 % bar). E2c (cap→84) and E5 (seqs→16) **not run**. Plan + results:
+    `recipe/DEEPSEEK-V41-THROUGHPUT-CAMPAIGN.md`; mechanism: KNOWLEDGE §1 ghost-pages entry,
+    RUN-LOG R-103/R-106/R-108/R-109.
   - **Upstream watch:** vllm#75012 (SM120 V4.1 KV-layout integration gap — filed 2026-12-16) and
     the #54593 comment thread (A/B data + corrections). Draft 4 (ghost-page accounting/placement
     hazard) in `evidence/upstream-issue-drafts-v41-sm120.md` — file after a minimal repro.
