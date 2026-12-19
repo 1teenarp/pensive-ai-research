@@ -236,12 +236,17 @@ Concurrency curve on promoted canonical (R-124 single-pass): c=1 12.20 (base 9.2
 
 **Ladder ledger + remaining candidates (anything not yet tried is written down here):**
 
-- **DONE (negative, recorded):** R-114 microbench (UVA zero-copy kernel read 24.5–24.8 GB/s contiguous / 22.9 slices; bulk pinned H2D 28.0 GB/s; DeepGEMM UVA stream 13.7–14.5 GiB/s is access-pattern/dispatch-bound, not DMA-size/launch-interleave) · R-116/R-118 bare-container DeepGEMM JIT selftest blocked (`cuLaunchKernelEx` 719 + Xid 43; allocator-env and serve-flag hypotheses falsified; fork serve containers launch fine; upstream filing still open) · R-118 stride staging (accuracy exact, throughput negative) · R-120 flat_i64 without dedup (c=1 win, c=12 duplicate-bytes regression) · R-122/R-124 win.
-- **P2.3 routing-skew probe (open):** launch a fork with `--enable-return-routed-experts` and replay c=1/c=12 + diverse workload prompts; parse `routed_experts` base64 `.npy` (shape `(num_tokens-1, 40, 6)`, uint8/16/int32) to measure per-layer unique union U, frequency skew, hot-set overlap across steps. Use to quote the win-vs-U curve (copybench: U=48 → 17.6 ms/layer, U=62 → 22.7 ms/layer; even uniform U=62 predicts a win) and decide whether any adaptive fallback threshold is needed.
-- **P2.4 copy-engine / kernel micro-optimization (open):** `slice_copy` DMA reference is 27.69 vs Triton 25.6 GB/s (~8 % copy headroom); try cache modifiers (`.cg`), 128-bit/vector widths, TMA/`cp.async.bulk` copy, `num_warps` tuning, or a graph-safe DMA path; copy is ~60 ms of the 77.8 ms c=1 step, so +8 % copy ≈ +4 % total.
-- **P2.5 profile the promoted P2 step (open):** re-run the P0 torch-profiler analysis on the promoted config to find the new critical chain (likely dense/shared flashinfer GEMMs + staged copy + 13 resident layers); this decides whether P1/P3/P4 are now worth budget.
-- **P2.6 side-stream overlap/prefetch (open):** shared experts already overlap on an aux stream before the gate; explore overlapping per-layer copy with shared-expert/dense work more explicitly, or (if routing probe shows stability) **P2.7 hot-expert persistent GPU cache** using the ~9 GiB margin to pin the stable hot set across steps and copy only cold unique experts; requires routing stability proof first.
-- **P2.8 P1 fallback/support (parked):** arena 4→3 GiB + whole-layer boundary cap (~+3.3 %/host layer) remains available for extra margin or if P2 staging capacity is raised.
+- **DONE (negative, recorded):** R-114 microbench (UVA zero-copy kernel read 24.5–24.8 GB/s contiguous / 22.9 slices; bulk pinned H2D 28.0 GB/s; DeepGEMM UVA stream 13.7–14.5 GiB/s is access-pattern/dispatch-bound, not DMA-size/launch-interleave) · R-116/R-118 bare-container DeepGEMM JIT selftest blocked (`cuLaunchKernelEx` 719 + Xid 43; allocator-env and serve-flag hypotheses falsified; fork serve containers launch fine; upstream filing still open) · R-118 stride staging (accuracy exact, throughput negative) · R-120 flat_i64 without dedup (c=1 win, c=12 duplicate-bytes regression) · R-122/R-124 win (promoted).
+
+**NEXT PLANNED — prioritized order (2026-12-19; written down so the ladder is explicit):**
+
+1. **P2.5 — Profile the promoted P2 step (FIRST, diagnostic; open).** Re-run the P0 torch-profiler method on a loopback fork of the promoted config (warmups discarded, first step excluded) to find the new critical chain of the 77.8 ms c=1 / 497.7 ms c=12 step: how much is the 4 copy kernels + dedup (~60 ms naive copy estimate at c=1), local HBM GEMMs, 13 resident layers, or dense/shared flashinfer work previously hidden behind the 94 ms host chain. **Use:** decide whether P2.4 copy tuning, P2.6 overlap, P1, or P3/P4 gets the next budget; report per-category self-time + stream overlap as in R-111/R-113.
+2. **P2.3 — Routing-skew / union-size probe (open).** Launch a fork with `--enable-return-routed-experts` and replay c=1/c=12 + diverse workload prompts; parse `routed_experts` base64 `.npy` (shape `(num_tokens-1, 40, 6)`, uint8/16/int32) to measure per-layer unique union U, frequency skew, hot-set overlap across steps. **Use:** quote the win-vs-U curve (copybench: U=48 → 17.6 ms/layer, U=62 → 22.7 ms/layer; even uniform U=62 predicts a win) and decide whether an adaptive fallback threshold or hot-expert cache is worth it.
+3. **P2.4 — Copy-engine / Triton kernel micro-optimization (open).** `slice_copy` DMA reference is 27.69 vs Triton copy 25.6 GB/s (~8 % copy headroom); try cache modifiers (`.cg`), 128-bit/vector widths, TMA/`cp.async.bulk` copy, `num_warps`/block tuning, fused multi-tensor copy (cut 4 launches/layer), or a graph-safe DMA path. **Expected:** copy ~60 ms of 77.8 ms c=1 => +8 % copy ≈ +4 % end-to-end; similar relative taste at c=12. No accuracy risk (byte copies unchanged).
+4. **P2.6 — Side-stream overlap / prefetch (open).** Shared experts already overlap on an aux stream before the gate; after P2.5, explore overlapping per-layer copy with shared-expert/dense work more explicitly or splitting copy streams/dependency; cross-layer expert prefetch remains blocked until a layer's router fires. Only pursue if P2.5 shows idle overlap headroom.
+5. **P2.7 — Hot-expert persistent GPU cache (open; requires P2.3 proof first).** Use the ~9 GiB free VRAM margin to pin frequently reused experts (per layer, ~8.96 MiB each) across steps and copy only cold unique experts. Requires routing-stability proof (P2.3), graph-safe cache bookkeeping/eviction, and full accuracy re-validation; skip if routing is near-uniform. Potentially large if a stable hot set exists.
+6. **P2.8 / P1 — Boundary cap + arena squeeze (parked support; open fallback).** Arena 6→4→3 GiB + whole-layer boundary cap at cumulative tensor boundaries (~+3.3 % per host layer moved at ~3.36 GiB/rank/layer pre-P2; lower incremental value now that UVA streaming is no longer the whole cost). Keep post-deep margin ≥5 GiB; with P2 launch margin 10.20 GiB this buys at most ~1–2 layers. Use as margin support for P2.7 or fallback if P2.3–P2.6 stall.
+7. **P3/P4 — Re-rank after P2.5 (deferred; open only if profile says visible).** Pre-P2 P3 (Engram/logits collectives ~0.4 ms, NCCL all-gather 0.026 ms) and P4 (sparse MLA 0.61 ms, mHC 0.78 ms; dense flashinfer GEMMs 40.73 ms hidden behind host MoE) were ≤1.5 ms combined at c=1. After P2.5, if dense/shared GEMMs or attention are the new critical chain, prioritize specific dense/collective work (e.g., replicated Engram `wkv`, SM120 attention leftovers) from the fresh profile rather than pre-P2 assumptions.
 
 ### P3 — Engram/logits all-gathers and replicated work (profile-driven)
 
@@ -304,8 +309,9 @@ Candidate experiments, in order:
       chain 94.18 ms (91 % wall) is the critical path; P2 main budget, P1 cheap support, P3/P4 defer.**
 - [x] **P2 DONE + PROMOTED (R-122/R-124):** unique-expert dedup + vectorized UVA→GPU staging overlay;
       c=1 12.20 tok/s (+31.9 %), c=12 23.54 tok/s (+36.6 %), broad accuracy 6/6 exact; canonical :8094
-      serving P2. Remaining ladder: §2.1 P2.3–P2.7 (routing skew, copy-engine tuning, promoted-P2
-      profile, overlap/hot-set cache).
+      serving P2. Remaining ladder: §2.1 NEXT PLANNED 1–7 (P2.5 promoted-P2 profile → P2.3
+      routing skew → P2.4 copy-engine tuning → P2.6 overlap/prefetch → P2.7 hot-expert cache →
+      P2.8/P1 boundary/arena → P3/P4 re-ranked from the new profile).
 - [ ] P1 (parked fallback/support): arena 4→3 GiB → measure readback/margin; boundary-aware cap.
 - [ ] P3/P4: re-rank after profiling the promoted P2 step (P2.5).
 - [ ] Promote only measured wins to canonical launcher defaults; update recipe §0/§6,
@@ -317,8 +323,9 @@ Candidate experiments, in order:
 The canonical :8094 is serving the promoted P2 config (`P2_EXPERT_STAGING=1`, Triton dedup +
 vectorized staging) at c=1 12.20 tok/s / 77.8 ms and c=12 23.54 tok/s / 497.7 ms, broad accuracy
 6/6 exact. The pre-P2 P0 breakdown is historical; next session resumes with the remaining P2
-ladder (P2.3 routing skew → P2.5 promoted-P2 profile → P2.4 copy-engine tuning / P2.6–P2.7
-overlap/hot cache), with P1 parked and P3/P4 re-ranked from the new profile.
+ladder in §2.1 "NEXT PLANNED" order: P2.5 promoted-P2 profile first → P2.3 routing skew → P2.4
+copy-engine tuning → P2.6 overlap/prefetch → P2.7 hot-expert cache → P2.8/P1 boundary/arena →
+P3/P4 re-ranked from the new profile.
 
 Order on resume:
 

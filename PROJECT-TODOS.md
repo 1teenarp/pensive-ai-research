@@ -241,9 +241,11 @@ R-087…R-098: single-stream 5.09 tok/s, 8-way aggregate 11.9, knee measured R-1
       duplicate-bytes). Win: Triton dedup (0.028 ms) + int64 copy unique experts at 25.6 GB/s
       (91 % bulk DMA) → c=1 12.20 tok/s/77.8 ms (+31.9 %), c=12 23.54/497.7 ms (+36.6 %),
       broad accuracy 6/6 exact (R-122/R-124). Canonical :8094 serving P2.
-      Remaining ladder: P2.3 routing-skew union probe (`--enable-return-routed-experts`),
-      P2.4 copy-engine/TMA last ~8 % headroom, P2.5 profile promoted step, P2.6 overlap/prefetch,
-      P2.7 hot-expert persistent cache (needs routing stability proof); P3/P4 re-rank after P2.5.
+      Remaining ladder in plan §2.1 "NEXT PLANNED" priority order: (1) P2.5 profile promoted
+      P2 step first, (2) P2.3 routing-skew union probe (`--enable-return-routed-experts`), (3) P2.4
+      copy-engine/Triton last ~8 % headroom, (4) P2.6 overlap/prefetch, (5) P2.7 hot-expert
+      persistent cache (needs routing stability proof), (6) P2.8/P1 boundary cap + arena squeeze,
+      (7) P3/P4 re-rank after P2.5.
     - **P1 (cheap support):** offload tensor-boundary cap tuning + KV arena squeeze (6→4 proved
       neutral/+2.1 GiB; try 4→3 GiB and boundary-aligned cap steps to move a full host layer —
       ~3.36 GiB/rank/layer, ~3.3 % single each; stop at post-deep margin <5 GiB).

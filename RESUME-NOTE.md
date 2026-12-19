@@ -39,12 +39,13 @@ beats the UVA path at every concurrency point (table above), accuracy exact 6/6.
 remaining ladder: `recipe/DEEPSEEK-V41-TP2-OPTIMIZATION-PLAN.md` §2.1; recipe §0/§6; knowledge
 `KNOWLEDGE.md` §3 DeepSeek bullet + §4 P-P/P-Q; ledger R-114…R-124; evidence
 `evidence/v41-p2-{microbench,staging,promotion}/`.
-Open candidates (in order): **P2.3** routing-skew union probe (`--enable-return-routed-experts`;
+Open candidates, prioritized (`plan §2.1 "NEXT PLANNED"`): **1) P2.5** profile the promoted P2 step
+first for the new critical chain; **2) P2.3** routing-skew union probe (`--enable-return-routed-experts`;
 measure U/layer/step and win-vs-U curve — copybench predicts still ≥+20 % at uniform U=62);
-**P2.5** profile the promoted P2 step for the new critical path; **P2.4** copy-engine/TMA tuning for
-the last ~8 % copy headroom (slice DMA 27.7 vs Triton 25.6 GB/s); **P2.6** overlap/prefetch;
-**P2.7** hot-expert persistent GPU cache (needs routing stability proof); **P1** (arena/boundary cap)
-parked; **P3/P4** re-rank after P2.5. Upstream filing open for bare-container DeepGEMM JIT 719/Xid43
+**3) P2.4** copy-engine/Triton tuning for the last ~8 % copy headroom (slice DMA 27.7 vs Triton
+25.6 GB/s); **4) P2.6** overlap/prefetch; **5) P2.7** hot-expert persistent GPU cache (needs P2.3
+routing-stability proof); **6) P2.8/P1** boundary cap + arena squeeze (parked support/fallback);
+**7) P3/P4** re-rank after P2.5. Upstream filing open for bare-container DeepGEMM JIT 719/Xid43
 (R-116). Raw P0 traces: `evidence/v41-p0-profile/`.
 
 ---

@@ -465,10 +465,20 @@ re-ranked from the new profile). **P0 is DONE (R-111/R-113):** pre-P2 103.3 ms r
 all-reduce 0.95 ms, all-gather 0.026 ms, sparse-MLA 0.61 ms. **P2 is DONE + PROMOTED (R-114…R-124;
 §2.1):** unique-expert dedup + vectorized UVA→GPU staging beats the UVA path at every concurrency
 point measured — c=1 +31.9 %, c=2 +27.5 %, c=4 +38.5 %, c=8 +38.6 %, c=12 +36.6 % (promoted
-canonical R-124), accuracy 6/6 exact. **Next candidates:** routing-skew probe to quote the win vs
-unique-union size U (copybench predicts still ≥+20 % at uniform U=62); copy-engine/TMA tuning for
-the last ~8 % copy headroom; re-profile the promoted step to see whether dense flashinfer/shared
-GEMMs are now the floor and whether P1/P3/P4 become worthwhile. P1 remains a cheap fallback/support.
+canonical R-124), accuracy 6/6 exact. **NEXT PLANNED — prioritized P2 ladder (plan §2.1):**
+1. **P2.5 — Profile the promoted P2 step first** (find whether copy, local GEMMs, dense/shared
+   flashinfer, or resident tail is the new critical chain).
+2. **P2.3 — Routing-skew / union-size probe** (`--enable-return-routed-experts`; quote win-vs-U
+   curve; copybench predicts still ≥+20 % at uniform U=62).
+3. **P2.4 — Copy-engine / Triton micro-optimization** (last ~8 % copy headroom: 25.6 vs 27.7 GB/s
+   slice DMA; `.cg`, vector width, TMA/`cp.async.bulk`, fused launches; ≈+4 % total if copy-bound).
+4. **P2.6 — Side-stream overlap/prefetch** (only if P2.5 shows idle overlap headroom).
+5. **P2.7 — Hot-expert persistent GPU cache** using ~9 GiB margin (requires P2.3 routing-stability
+   proof; skip if near-uniform).
+6. **P2.8 / P1 — Boundary cap + arena squeeze** (parked support/fallback; ~+3.3 %/host layer
+   pre-P2, lower now; keep margin ≥5 GiB).
+7. **P3/P4 — Re-rank after P2.5** (Engram/logits collectives, sparse MLA/mHC/dense GEMMs) — pursue
+   only if the fresh profile shows them visible.
 
 Remaining structural swings (expected-payoff order): **cap-floor re-check under the new placement** (cap-85 predicts ~6 GiB margin — thin vs the 5 GiB watch rule; user call; use P1 boundary-aware ladder instead of blind cap drop), **regime B for this family** (KT-class CPU-expert execution — the yuzuri stack proves it works for `deepseek_v41` + Engram at 57 tok/s on 2×16 GB cards, P12-barred as a serving path; P-K's GLM 2.4× suggests ~20+ tok/s here if it ever becomes servable), **upstream KV-layout wiring** (if the filed issue moves, the arena shrinks and the ladder gets room), and **sub-Q8 quantization** (P12-blocked absent an explicit user amendment — unsloth's UD-Q2_K_XL rung retains ~99.8 % on their 6-bench average and would cut the streamed expert bytes ~40 %). The residency ladder at declaration-order placement is **exhausted** (R-098); under experts-only placement its floor has moved (margin improved ~1.1 GiB) — re-walk only with the watch rule in hand.
 
