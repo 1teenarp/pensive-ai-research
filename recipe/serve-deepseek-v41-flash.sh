@@ -67,11 +67,11 @@
 # 10 min TTFT); deep-context ITL = short-context ITL (103.7–104.6 ms from 44 tok to 438K);
 # needle retrieval perfect at 30 %+85 % depth of 438K; 2×218K concurrent admitted wait=0.
 # The KV readback is ctx-DEPENDENT (sparse-KV arch: bounded HiSparseHot region + SWA replay
-# on layers 21–39; only 4 indexer layers linear in L) — the same 6 GiB arena reads back
-# 777k @ 65k / 1.87M @ 256k / 2.45M @ 512k tokens: RE-READ "Maximum concurrency" after every
-# ctx change. `--init` added to docker run (R-029 zombie hygiene; the R-104 --stop hit a
-# ~2-min unreaped-pid window). Preempt counter increments 1/request on this arch (hisparse
-# spill path) — NOT KV-pressure preemption.
+# on layers 21–39; only 4 indexer layers linear in L) — the promoted 4 GiB arena reads back
+# 1,630,343 tok = 3.11× @ 512K (6 GiB for reference: 777k @ 65k / 1.87M @ 256k / 2.45M @ 512k):
+# RE-READ "Maximum concurrency" after every ctx change. `--init` added to docker run (R-029
+# zombie hygiene; the R-104 --stop hit a ~2-min unreaped-pid window). Preempt counter increments
+# 1/request on this arch (hisparse spill path) — NOT KV-pressure preemption.
 #
 # 2026-12-18 P2 EXPERT-STAGING PATCH (PROMOTED, R-122/R-124): the decode step was 91 % a serial
 # 27-layer UVA-offloaded MoE chain (R-113: 27 × 3.49 ms = 94.18 ms). The promoted overlay
@@ -86,10 +86,59 @@
 #   c=1  12.19 tok/s / ITL 77.7 ms  vs 9.25 / 103.8  = +31.8 % single-stream
 #   c=12 24.38 tok/s / ITL 481.7 ms vs 17.23 / 688.3 = +41.5 % aggregate (U≈48 unique union)
 # Accuracy: token_ids bit-identical + chosen-token logprobs max abs diff 0.0 on deterministic
-# prompts across three implementations (R-118/R-120/R-122). VRAM cost 0.63 GiB/GPU (margin
-# 10.20 GiB/card pre-deep, still >5 GiB watch). Rollback: P2_EXPERT_STAGING=0 restores baseline
-# UVA path with no mount/env. Env knobs: P2_DEDUP=1, P2_MAX_ROWS=12, P2_MAX_SLOTS=72,
-# P2_COPY_MODE=flat_i64, P2_COPY_BLOCK=4096, P2_PATCH_FILE=<path>.
+# prompts across three implementations (R-118/R-120/R-122). VRAM cost 0.63 GiB/GPU. Rollback:
+# P2_EXPERT_STAGING=0 restores baseline UVA path with no mount/env. Env knobs: P2_DEDUP=1,
+# P2_MAX_ROWS=12, P2_MAX_SLOTS=72, P2_COPY_MODE=flat_i64, P2_COPY_BLOCK=4096,
+# P2_PATCH_FILE=<path>.
+#
+# 2026-12-20 P2.8/P1 BOUNDARY-CAP + ARENA SQUEEZE (PROMOTED, R-131…R-134; R-136 relaunch):
+# the UVA offloader checks the budget BEFORE each whole parameter and never splits one, so a
+# fractional --cpu-offload-gb lands on an exact whole-layer boundary (first prefix-sum >= cap).
+# Per-rank host MoE layer = w1 2.109375 + w1s 0.1318359375 + w2 1.0546875 + w2s 0.06591796875
+# = 3.36181640625 GiB; baseline cap-90 readback 90.703125 = 26 full layers 0–25 + layer26
+# w1+w1s+w2 (its w2s already resident). PROMOTED: arena 6→4 GiB (1,630,343 tok = 3.11× @512K,
+# neutral) + cap 90→87.374 → offload 87.4072265625 = 26 full layers (0–25), layer26 fully
+# resident: loading 50.56→53.86 GiB, margin 12.21 (arena4/cap90)→8.51 pre-deep → 6.04 post-deep
+# (deep workspace is a fixed ~2.5 GiB/card). Measured c=1 12.21→12.58 tok/s (ITL 77.5→75.5 ms,
+# +3.0 %), c=12 24.70→24.95 mean (+3.0 % vs same-session a; 23.54→24.95 vs R-124 single-pass);
+# accuracy smoke + 306,875-tok needles exact, 0 preemptions. NOT PROMOTED: arena 3 + cap
+# 84.012 (two resident layers 0–24 offloaded) gives c=1 13.00 tok/s / ITL 72.9 ms (+3.5 % more,
+# +6.6 % vs R-124) and c=12 25.20, but launch margin 6.28 → post-deep 4.00 GiB < 5 GiB watch
+# rule (R-134 gate FAIL). Watch VRAM creep at the new 8.51/6.04 margin — back off to cap 90 +
+# arena 4 (margin 12.2) if margin <5 GiB or loads misbehave.
+#
+# 2026-12-20 P2.7 DYNAMIC LFU EXPERT CACHE (PROMOTED, R-137/R-138): the promoted P2 step was
+# 84.8 % the UVA unique-expert copy (R-125). Overlay recipe/experiments/deep_gemm_moe_p27.py
+# adds a per-host-layer persistent GPU LFU cache (P2_CACHE_SLOTS=4 → 4 experts × 35.9 MiB ×
+# 26 host layers = 0.91 GiB/rank); cache hits gather their weights from HBM into the shared
+# staging buffer instead of re-reading UVA, graph-safe Triton plan/copy kernels with no host
+# sync. Funded by the proven-neutral arena 4→3 GiB (R-133; KV 2.33× @ 512K): launch margin
+# 8.98 GiB → post-deep 6.14 GiB (≥5 watch). MEASURED (R-137, 2-pass warmup-discarded bench):
+# c=1 14.76 tok/s / ITL 63.7 ms (12.58→+17.3 %), c=12 26.81 tok/s mean (24.95→+7.5 %), accuracy
+# broad 6/6 exact + 256-token deterministic token_ids/logprobs 0.0 + deep 306,875-tok needles.
+# Rollback: P2_CACHE_SLOTS=0 + KV_CACHE_MEMORY_BYTES=4294967296 + P2_PATCH_FILE=…p2.py
+# (or P2_EXPERT_STAGING=0 for pre-P2). K=8 would need ~1.8 GiB more (post-deep ~5.2, too thin).
+#
+# 2026-12-21 P2.7b FUNDED CACHE GEOMETRY (PROMOTED, R-142/R-143; validation R-145): the fresh
+# P2.7 step profile (R-140/R-141) showed p2_stage_copy still 47.28 ms = 79.3 % of the 59.59 ms
+# c=1 step (84.2 % at c=12) with copy+compute overlap collapsed to ~0.0 % (non-copy work is
+# dependency-locked between per-layer copy chains; P2.6 overlap structurally ≤~2 %/P3+P4 ≤2.5 %)
+# and K=4 hit rate only ~20–25 % of unique-expert bytes. Funding rung: cap 87.374→**90.735**
+# offloads layer26 too (27 full host layers 0–26 = 90.769 GiB/wkr; loading 53.86→50.50 GiB;
+# frees 3.3618 GiB/rank; costs −2.7 % c=1 / −3.1 % c=12 — measured control R-142). On top, ONE
+# variable: **P2_CACHE_SLOTS=4→16** (27 host layers × 16 × 8.96 MiB = 3.78 GiB/rank vs 0.91 GiB;
+# net margin +0.49 GiB vs old canonical). MEASURED (R-143, 2-pass warmup-discarded bench, same
+# 512K/seqs12/arena3/experts/graphs config): c=1 **18.61 tok/s / ITL 49.45 ms** (+25.0 % vs
+# R-139 14.89/63.0; +29.5 % vs R-142 control 14.37/65.4), c=12 **31.79 tok/s / ITL 368.7 ms**
+# (+18.5 % vs 26.82/438.9; +22.4 % vs control 25.97/452.0), readbacks exact (offload 90.77,
+# loading 50.50 GiB, KV 1,222,746 = 2.33× @512K, 27 cache-state lines/rank K=16 143.4 MiB/layer
+# = 54 total), margin **9.40 GiB launch → 7.00 GiB post-deep** (≥5 watch PASS), accuracy
+# broad 6/6 exact + long gate 256/256 token_ids / logprob 0.0 vs valid R-137-era reference
+# chain (R-144 confirmatory; the pre-window 09:29 baseline was a busy-server outlier),
+# deep 306,875-tok needles verbatim / 0 preemptions. Rollback to P2.7 K=4 canonical:
+# P2_CACHE_SLOTS=4 CPU_OFFLOAD_GB=87.374; to P2.8b: P2_CACHE_SLOTS=0 CPU_OFFLOAD_GB=87.374
+# KV_CACHE_MEMORY_BYTES=4294967296 P2_PATCH_FILE=…p2.py. K=32 would need another funding layer
+# (+3.73 GiB/rank, ~−3 % more drag) — not attempted/unfunded.
 #
 # VRAM math (recipe §2): 510 GB weights vs ~128 GB usable (2x72 @ util 0.92) -> ~382 GB offload
 # -> ~200 GB/worker at TP2 (auto-resolved below; floor ~179/wkr per R-044). Host RAM was 751 GiB
@@ -126,10 +175,18 @@
 #   IMAGE  vllm/vllm-openai:nightly   (0.34.1rc1.dev353, nvcc 13.2 — CUDA≥13 REQUIRED, see below)
 #   NAME   deepseek-v41-flash-serve    PORT 8094
 #   TP=2 PP=1                          (TP*PP must be 2)
-#   CPU_OFFLOAD_GB=                    empty = auto-resolve by TP (TP2 -> 100, TP1 -> 440 untested),
-#                                      per-worker --cpu-offload-gb. THE decode lever: the offloader's
-#                                      natural size is ~138.74 GiB/worker — caps ≥ that are inert;
-#                                      caps below force GPU residency at ~2 ms ITL per GiB moved (R-093…R-095).
+#   CPU_OFFLOAD_GB=                    empty = auto-resolve by TP (TP2 -> 90.735, TP1 -> 440 untested),
+#                                      per-worker --cpu-offload-gb (float accepted). THE decode lever:
+#                                      the offloader's natural size is ~138.74 GiB/worker — caps ≥
+#                                      that are inert; below it caps force GPU residency. It commits
+#                                      whole params in declaration order (checks before each param),
+#                                      so fractional windows land exact layers: **90.735 → 27 full
+#                                      layers (0–26) offloaded = 90.769 GiB (promoted P2.7b R-143,
+#                                      frees layer26's 3.3618 GiB/rank to fund the K=16 cache)**;
+#                                      87.374 → 26 full layers (0–25) / layer26 resident (R-132,
+#                                      ~+3.0 % single/layer); 84.012 → 25 layers (R-134, post-deep
+#                                      margin 4.00 < 5, rejected). Ladder 200→90 = 1.52× (R-094…R-098);
+#                                      cap 90→87.374 = +3.0 % (R-132); cap 87.374→90.735 = −2.7 %.
 #   CPU_OFFLOAD_PARAMS=experts         PROMOTED 2026-12-16 (R-101): space-separated name segments
 #                                      -> --cpu-offload-params. The empty default fills the cap
 #                                      budget in declaration order — early layers' HOT dense weights
@@ -150,8 +207,11 @@
 #                                      +12.6% aggregate (17.23 vs 15.30 tok/s), single-stream
 #                                      unchanged; graphs perf-neutral here (R-089) — set
 #                                      ENFORCE_EAGER=1 for faster launches if preferred)
-#   KV_CACHE_MEMORY_BYTES=12884901888  12 GiB explicit KV arena (R-092/R-095): 1.55M tok = 23.7×
-#                                      @ 65k; frees ~45 GiB/card for weight residency. 0 = vLLM default.
+#   KV_CACHE_MEMORY_BYTES=3221225472   3 GiB explicit KV arena (promoted P2.7 R-137): 1,222,746 tok
+#                                      = 2.33× @ 512K (≥2× gate); neutral decode (R-133) and funds
+#                                      the LFU cache margin (P2.7b K=16 cache = 3.78 GiB/rank, funded
+#                                      by the cap 90.735 layer26 offload; 4 GiB = 3.11× pre-P2.7).
+#                                      0 = vLLM default (57 GiB arena).
 #   SPEC_METHOD=""                     set "dspark" for the built-in speculative decoder
 #                                      (stage-3 lever 2; "mtp" is REJECTED for this model)
 #   SPEC_TOKENS=3                      dspark n_predict=3; must divide/be consistent with it
@@ -188,7 +248,7 @@ PORT="${PORT:-8094}"
 SERVED_MODEL="${SERVED_MODEL:-deepseek-ai/DeepSeek-V4.1-Flash-1214}"
 GPU_POWER_CAP="${GPU_POWER_CAP:-250}"
 MAX_MODEL_LEN="${MAX_MODEL_LEN:-524288}"   # R-104/R-105 (2026-12-17): 65K->256K->512K ladder PROVEN, zero measured decode cost; prefill ~1.15 ms/tok LINEAR (512K prompt ~10 min TTFT); deep-ctx ITL = short-ctx ITL. NOTE: the KV arena readback is ctx-dependent (sparse-KV: bounded hot region + SWA replay; 6 GiB reads back 777k@65k / 1.87M@256k / 2.45M@512k tokens) — re-read "Maximum concurrency" after EVERY ctx change.
-MAX_NUM_SEQS="${MAX_NUM_SEQS:-12}"       # R-102: 8→12 = +12.6% aggregate (17.23 vs 15.30 tok/s), single-stream unchanged (9.25/103.8 ms reproduced), ITL(12) within 1.3% of the union-law power fit. Arena 6 GiB = 11.86x @ 65k — 12 full-ctx requests self-throttle gracefully (KV-based admission waiting). Decode graphs capture to 8 requests; batches 9-12 run graphless — R-089 showed graphs are neutral on this stall-bound model, and the measured ITL confirms no penalty. R-090's seqs=8 (2.3x aggregate) predates the placement fix.
+MAX_NUM_SEQS="${MAX_NUM_SEQS:-12}"       # R-102: 8→12 = +12.6% aggregate, single-stream unchanged, ITL(12) within 1.3% of union-law fit. Arena 3 GiB (P2.7 promotion, R-137) = 1,222,746 tok = 2.33× @ 512K (R-133); beyond full-ctx capacity KV-based admission waits gracefully. Decode graphs capture to 8 requests; batches 9-12 run graphless — R-089 showed graphs are neutral on this stall-bound model. R-090's seqs=8 predates the placement fix.
 GPU_MEM_UTIL="${GPU_MEM_UTIL:-0.92}"
 ENFORCE_EAGER="${ENFORCE_EAGER:-0}"      # 0 = CUDA graphs ON — the verified config (R-096). Graphs are perf-neutral here (R-089: decode is stall-bound), so set 1 for faster launches if preferred.
 CPU_OFFLOAD_GB="${CPU_OFFLOAD_GB:-}"
@@ -207,7 +267,7 @@ KV_OFFLOADING_BACKEND="${KV_OFFLOADING_BACKEND:-native}"
 # arena crowds VRAM that host-streamed weights need. 0 = vLLM default sizing. Whether freed VRAM
 # actually returns to weight residency is the experiment — read back "GPU KV cache size" +
 # "Model loading took X GiB" (P4) at launch.
-KV_CACHE_MEMORY_BYTES="${KV_CACHE_MEMORY_BYTES:-6442450944}"   # 6 GiB (R-097/R-098): 777,527 tok = 11.86× @ 65k — covers 8×65k worst case; the freed ~6 GiB/card funds the deeper offload-cap cut. 0 = vLLM default (57 GiB arena).
+KV_CACHE_MEMORY_BYTES="${KV_CACHE_MEMORY_BYTES:-3221225472}"   # 3 GiB (promoted 2026-12-20 R-137/P2.7): 1,222,746 tok = 2.33× @ 512K; neutral decode (R-133) and funds the 0.91 GiB LFU cache margin. 4 GiB = 3.11× (pre-P2.7). 0 = vLLM default (57 GiB arena).
 LOAD_FORMAT="${LOAD_FORMAT:-auto}"
 NCCL_CUMEM_HOST_ENABLE="${NCCL_CUMEM_HOST_ENABLE:-auto}"
 NCCL_P2P_DISABLE="${NCCL_P2P_DISABLE:-0}"
@@ -236,7 +296,8 @@ P2_MAX_ROWS="${P2_MAX_ROWS:-12}"
 P2_MAX_SLOTS="${P2_MAX_SLOTS:-72}"
 P2_COPY_MODE="${P2_COPY_MODE:-flat_i64}"
 P2_COPY_BLOCK="${P2_COPY_BLOCK:-4096}"
-P2_PATCH_FILE="${P2_PATCH_FILE:-$REPO_DIR/recipe/experiments/deep_gemm_moe_p2.py}"
+P2_CACHE_SLOTS="${P2_CACHE_SLOTS:-16}"  # P2.7b promoted 2026-12-21 (R-143): per-host-layer LFU cache K=16 = 27×16×8.96 MiB = 3.78 GiB/rank (was K=4 0.91 GiB, R-137); funded by cap 90.735 (27 host layers); 0 disables cache (pre-P2.7 path)
+P2_PATCH_FILE="${P2_PATCH_FILE:-$REPO_DIR/recipe/experiments/deep_gemm_moe_p27.py}"
 P2_PATCH_URL="${P2_PATCH_URL:-}"  # optional fallback if P2_PATCH_FILE is absent (pushed run.sh pins raw GitHub URL at commit)
 # Other launchers that can hold the GPUs (exclusivity gate). Updated 2026-12-14 with the
 # image/embedding serves that landed since October (all Exited at time of writing — verified).
@@ -280,6 +341,7 @@ check_p2_patch(){
     return 0
   fi
   ensure_p2_patch
+  case "$P2_CACHE_SLOTS" in 0|1|2|4|8|16|32) ;; *) die "P2_CACHE_SLOTS must be 0 or a power of two (1/2/4/8/16/32), got $P2_CACHE_SLOTS" ;; esac
   python3 -m py_compile "$P2_PATCH_FILE" || die "P2 patch failed py_compile: $P2_PATCH_FILE"
   log "stage 0: P2 patch present + py_compile OK ($P2_PATCH_FILE)"
 }
@@ -367,14 +429,18 @@ resolve_offload_gb(){
     return 0
   fi
   case "$TP" in
-    1) CPU_OFFLOAD_GB=440 ;;   # TP1 UNTESTED for this model — values assume the TP2 natural offload (~138.74 GiB/worker)
-    2) CPU_OFFLOAD_GB=90 ;;    # R-094…R-098: cap BELOW the offloader's natural size forces GPU residency — the VRAM↔host-stream
-                               # exchange (~2 ms ITL per GiB moved per rank). Ladder 200→120→100→95→90 = 1.52× decode
-                               # (298→196 ms, 3.4→5.09 tok/s). Margin floor at 90: ~9.8 GiB/card — WATCH it (overnight VRAM
-                               # creep was +2.1 GiB/18h at cap-100); back off to 92/95 if margin <5 GiB or load misbehaves.
+    1) CPU_OFFLOAD_GB=440 ;;      # TP1 UNTESTED for this model — values assume the TP2 natural offload (~138.74 GiB/worker)
+    2) CPU_OFFLOAD_GB=90.735 ;;   # PROMOTED 2026-12-21 (P2.7b R-142/R-143): boundary-aware funding cap — offloader commits
+                                  # whole params (check before each param) so 90.735 lands 27 full layers (0–26) =
+                                  # 90.76904296875 GiB, removing layer26 (3.3618 GiB/rank) from VRAM to fund the K=16 cache
+                                  # (3.78 GiB/rank). Costs −2.7 % single vs the old cap 87.374, but net of the K=16 cache the
+                                  # config is +25.0 % c=1 / +18.5 % c=12 vs R-139 and margin IMPROVES: 9.40 launch / 7.00 post-deep
+                                  # (>=5 watch). Rollback to P2.7 K=4: P2_CACHE_SLOTS=4 CPU_OFFLOAD_GB=87.374.
     *) die "auto CPU_OFFLOAD_GB undefined for TP=$TP — set CPU_OFFLOAD_GB explicitly (per worker)" ;;
   esac
-  log "auto-resolved CPU_OFFLOAD_GB=$CPU_OFFLOAD_GB per worker (TP=$TP, ~$(( CPU_OFFLOAD_GB * TP )) GB host total)"
+  local host_total
+  host_total="$(awk -v g="$CPU_OFFLOAD_GB" -v t="$TP" 'BEGIN{printf "%.3f", g*t}')"
+  log "auto-resolved CPU_OFFLOAD_GB=$CPU_OFFLOAD_GB per worker (TP=$TP, ~${host_total} GB host total)"
 }
 
 arm_capture(){
@@ -564,8 +630,8 @@ start_serve(){
   if [ "$P2_EXPERT_STAGING" = "1" ]; then
     ensure_p2_patch
     patch_mount=(-v "$P2_PATCH_FILE:/usr/local/lib/python3.14/dist-packages/vllm/model_executor/layers/fused_moe/experts/deep_gemm_moe.py:ro")
-    p2_env=(-e "VLLM_P2_EXPERT_STAGING=$P2_EXPERT_STAGING" -e "VLLM_P2_DEDUP=$P2_DEDUP" -e "VLLM_P2_MAX_ROWS=$P2_MAX_ROWS" -e "VLLM_P2_MAX_SLOTS=$P2_MAX_SLOTS" -e "VLLM_P2_COPY_MODE=$P2_COPY_MODE" -e "VLLM_P2_COPY_BLOCK=$P2_COPY_BLOCK")
-    log "P2 expert staging ENABLED (patch=$P2_PATCH_FILE dedup=$P2_DEDUP rows<=$P2_MAX_ROWS slots<=$P2_MAX_SLOTS copy=$P2_COPY_MODE block=$P2_COPY_BLOCK)"
+    p2_env=(-e "VLLM_P2_EXPERT_STAGING=$P2_EXPERT_STAGING" -e "VLLM_P2_DEDUP=$P2_DEDUP" -e "VLLM_P2_MAX_ROWS=$P2_MAX_ROWS" -e "VLLM_P2_MAX_SLOTS=$P2_MAX_SLOTS" -e "VLLM_P2_COPY_MODE=$P2_COPY_MODE" -e "VLLM_P2_COPY_BLOCK=$P2_COPY_BLOCK" -e "VLLM_P2_CACHE_SLOTS=$P2_CACHE_SLOTS")
+    log "P2 expert staging ENABLED (patch=$P2_PATCH_FILE dedup=$P2_DEDUP rows<=$P2_MAX_ROWS slots<=$P2_MAX_SLOTS copy=$P2_COPY_MODE block=$P2_COPY_BLOCK cache_slots=$P2_CACHE_SLOTS)"
   else
     log "P2 expert staging DISABLED — baseline UVA in-kernel path"
   fi
@@ -715,7 +781,7 @@ case "$ACTION" in
 usage: $0 [--check|--dummy|--serve|--start|--restart|--wait|--logs|--stop|--status] [--no-capture] [--no-edac]
 env: MODEL IMAGE NAME PORT SERVED_MODEL TP PP CPU_OFFLOAD_GB CPU_OFFLOAD_PARAMS MAX_MODEL_LEN MAX_NUM_SEQS
      GPU_MEM_UTIL ENFORCE_EAGER SPEC_METHOD SPEC_TOKENS NCCL_P2P_DISABLE NCCL_DEBUG
-     P2_EXPERT_STAGING P2_DEDUP P2_MAX_ROWS P2_MAX_SLOTS P2_COPY_MODE P2_COPY_BLOCK P2_PATCH_FILE P2_PATCH_URL (see header)
+     P2_EXPERT_STAGING P2_DEDUP P2_MAX_ROWS P2_MAX_SLOTS P2_COPY_MODE P2_COPY_BLOCK P2_CACHE_SLOTS P2_PATCH_FILE P2_PATCH_URL (see header)
      NOTE: --dummy is FORBIDDEN for this model (R-045/R-046: the dummy loader OOMs the host).
 see recipe/DEEPSEEK-V41-FLASH-RECIPE.md for the staged plan and fit math
 EOF

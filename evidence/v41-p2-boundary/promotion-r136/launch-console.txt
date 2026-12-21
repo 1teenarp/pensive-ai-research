@@ -1,0 +1,22 @@
+[v41flash] model present: 48 shards in /home/praneet/models-cache/DeepSeek-V4.1-Flash-1214
+[v41flash] iommu=pt present in /proc/cmdline — P2P allowed (NCCL_P2P_DISABLE=0)
+[v41flash] capture already running (powertrip-capture)
+[v41flash] EDAC CE watch already running
+[v41flash] setting GPU power cap to 250 W (nvidia-smi -pl)
+[v41flash] warn: cap command failed on gpu 0 (needs root — apply manually if you want the margin)
+[v41flash] warn: cap command failed on gpu 1 (needs root — apply manually if you want the margin)
+[v41flash] capture alive: /buffer/powertrip/klog-20261214-222757.log updated 0s ago
+[v41flash] NUMA topology check (GPU-local node memory):
+[v41flash]   gpu 00000000:01:00.0 -> numa node 3 (253922 MB local memory)
+[v41flash]   gpu 00000000:45:00.0 -> numa node 2 (257988 MB local memory)
+[v41flash] -> all GPU-local NUMA nodes have memory; leaving NCCL_CUMEM_HOST_ENABLE at its default
+[v41flash] auto-resolved CPU_OFFLOAD_GB=87.374 per worker (TP=2, ~174.748 GB host total)
+[v41flash] dropping page caches (reduce load-time RAM peak); needs root
+recipe/serve-deepseek-v41-flash.sh: line 502: /proc/sys/vm/drop_caches: Permission denied
+[v41flash] warn: drop_caches needs root (continuing)
+[v41flash] CPU_OFFLOAD_PARAMS='experts' — segment-matched offload selection (unmatched params stay GPU-resident)
+[v41flash] explicit KV arena: --kv-cache-memory-bytes 4294967296 (~4 GiB)
+[v41flash] P2 expert staging ENABLED (patch=/home/praneet/Workspace/github/pensive-ai-research/recipe/experiments/deep_gemm_moe_p2.py dedup=1 rows<=12 slots<=72 copy=flat_i64 block=4096)
+[v41flash] launching deepseek-v41-flash-serve (model=/home/praneet/models-cache/DeepSeek-V4.1-Flash-1214, served=deepseek-ai/DeepSeek-V4.1-Flash-1214, TP=2 PP=1, ctx=524288, seqs=12, eager=0, load_format=auto, cpu_offload=87.374GB/wkr, offload_params=experts, kv_offload=0GiB/native, spec=none/3, tool_parser=deepseek_v41, reasoning_parser=deepseek_v41, NCCL_CUMEM_HOST_ENABLE=<default>, publish=<all-ifaces>:8094, auth=off, p2_staging=1)
+[v41flash] serve launching; log=/var/tmp/serve-deepseek-v41-flash.log (docker run -d returns fast; real output: docker logs -f deepseek-v41-flash-serve)
+[v41flash] memory sampler armed -> /var/tmp/v41fp8-memsample.log (5 s interval; stops when deepseek-v41-flash-serve is not running)

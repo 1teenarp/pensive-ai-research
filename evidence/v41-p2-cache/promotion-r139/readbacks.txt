@@ -1,0 +1,70 @@
+# R-139 promotion-validation readbacks (canonical P2.7 defaults, :8094)
+recorded: 2026-12-20T07:45:01+00:00
+
+## launch console (key lines)
+[v41flash] iommu=pt present in /proc/cmdline — P2P allowed (NCCL_P2P_DISABLE=0)
+[v41flash] EDAC CE watch already running
+[v41flash] setting GPU power cap to 250 W (nvidia-smi -pl)
+[v41flash] capture alive: /buffer/powertrip/klog-20261214-222757.log updated 0s ago
+[v41flash]   gpu 00000000:01:00.0 -> numa node 3 (253922 MB local memory)
+[v41flash]   gpu 00000000:45:00.0 -> numa node 2 (257988 MB local memory)
+[v41flash] auto-resolved CPU_OFFLOAD_GB=87.374 per worker (TP=2, ~174.748 GB host total)
+[v41flash] explicit KV arena: --kv-cache-memory-bytes 3221225472 (~3 GiB)
+[v41flash] P2 expert staging ENABLED (patch=/home/praneet/Workspace/github/pensive-ai-research/recipe/experiments/deep_gemm_moe_p27.py dedup=1 rows<=12 slots<=72 copy=flat_i64 block=4096 cache_slots=4)
+[v41flash] launching deepseek-v41-flash-serve (model=/home/praneet/models-cache/DeepSeek-V4.1-Flash-1214, served=deepseek-ai/DeepSeek-V4.1-Flash-1214, TP=2 PP=1, ctx=524288, seqs=12, eager=0, load_format=auto, cpu_offload=87.374GB/wkr, offload_params=experts, kv_offload=0GiB/native, spec=none/3, tool_parser=deepseek_v41, reasoning_parser=deepseek_v41, NCCL_CUMEM_HOST_ENABLE=<default>, publish=<all-ifaces>:8094, auth=off, p2_staging=1)
+
+## docker inspect
+Image: vllm/vllm-openai:nightly
+RestartPolicy: no
+Binds: ["/home/praneet/models-cache/DeepSeek-V4.1-Flash-1214:/model:ro","/buffer/vllm-cache/deepseek-v41-flash:/root/.cache/vllm","/home/praneet/Workspace/github/pensive-ai-research/recipe/experiments/deep_gemm_moe_p27.py:/usr/local/lib/python3.14/dist-packages/vllm/model_executor/layers/fused_moe/experts/deep_gemm_moe.py:ro"]
+Args: serve /model --tensor-parallel-size 2 --pipeline-parallel-size 1 --served-model-name deepseek-ai/DeepSeek-V4.1-Flash-1214 --max-model-len 524288 --max-num-seqs 12 --gpu-memory-utilization 0.92 --disable-custom-all-reduce --max-parallel-loading-workers 1 --host 0.0.0.0 --cpu-offload-gb 87.374 --cpu-offload-params experts --kv-cache-memory-bytes 3221225472 --enable-auto-tool-choice --tool-call-parser deepseek_v41 --reasoning-parser deepseek_v41
+VLLM_P2_EXPERT_STAGING=1
+VLLM_P2_DEDUP=1
+NCCL_P2P_DISABLE=0
+PYTORCH_CUDA_ALLOC_CONF=expandable_segments:True
+VLLM_P2_MAX_ROWS=12
+VLLM_P2_MAX_SLOTS=72
+VLLM_P2_COPY_MODE=flat_i64
+VLLM_P2_COPY_BLOCK=4096
+VLLM_P2_CACHE_SLOTS=4
+VLLM_WORKER_MULTIPROC_METHOD=spawn
+VLLM_ENABLE_CUDA_COMPATIBILITY=0
+VLLM_CUDA_COMPATIBILITY_PATH=/usr/local/cuda/compat
+VLLM_USAGE_SOURCE=production-docker-image
+VLLM_BUILD_COMMIT=94e09ea83c2bc6fcdf169fe80694dfb9b97f14c1
+VLLM_BUILD_PIPELINE=019d130e-464e-4ff7-b84b-492992c0c06b
+VLLM_BUILD_URL=https://buildkite.com/vllm/release-v2/builds/11895
+VLLM_IMAGE_TAG=vllm/vllm-openai:nightly-94e09ea83c2bc6fcdf169fe80694dfb9b97f14c1
+
+
+## log readbacks
+-- offload --
+(Worker_TP1 pid=553) INFO 12-20 07:29:25 [uva.py:68] Total CPU offloaded parameters: 87.41
+(Worker_TP0 pid=551) INFO 12-20 07:29:31 [uva.py:68] Total CPU offloaded parameters: 87.41
+-- loading --
+(Worker_TP0 pid=551) INFO 12-20 07:31:15 [model_runner.py:461] Model loading took 53.86 GiB memory and 374.003823 seconds
+(Worker_TP1 pid=553) INFO 12-20 07:32:01 [model_runner.py:461] Model loading took 53.86 GiB memory and 420.403695 seconds
+-- KV --
+(EngineCore pid=395) INFO 12-20 07:33:27 [kv_cache_utils.py:1218] GPU KV cache size: 1,222,746 tokens, Maximum concurrency for 524,288 tokens per request: 2.33x
+-- prewarm --
+(Worker_TP0 pid=551) WARNING 12-20 07:32:52 [deep_gemm_moe.py:286] P2_STAGING: prewarmed triton dedup/copy kernels device=cuda:0 S_PAD=128 block=4096 cache_slots=4
+(Worker_TP1 pid=553) WARNING 12-20 07:32:52 [deep_gemm_moe.py:286] P2_STAGING: prewarmed triton dedup/copy kernels device=cuda:1 S_PAD=128 block=4096 cache_slots=4
+-- staging buffers --
+(Worker_TP1 pid=553) WARNING 12-20 07:34:21 [deep_gemm_moe.py:286] P2_STAGING: allocated staging buffers device=cuda:1 slots=72 bytes=0.630 GiB copy_mode=flat_i64 modes=w1:flat_i64 w1s:flat_i64 w2:flat_i64 w2s:flat_i64 dtypes=w1:torch.uint8/1 w1s:torch.int32/4 w2:torch.uint8/1 w2s:torch.int32/4 strides=w1s(92160, 1, 2304) w2s(46080, 1, 5120)
+(Worker_TP0 pid=551) WARNING 12-20 07:34:21 [deep_gemm_moe.py:286] P2_STAGING: allocated staging buffers device=cuda:0 slots=72 bytes=0.630 GiB copy_mode=flat_i64 modes=w1:flat_i64 w1s:flat_i64 w2:flat_i64 w2s:flat_i64 dtypes=w1:torch.uint8/1 w1s:torch.int32/4 w2:torch.uint8/1 w2s:torch.int32/4 strides=w1s(92160, 1, 2304) w2s(46080, 1, 5120)
+-- P2.7 cache states: 52 total / 26 cuda:0 / 26 cuda:1 / distinct 52
+(Worker_TP1 pid=553) WARNING 12-20 07:34:22 [deep_gemm_moe.py:286] P2_STAGING: allocated P2.7 cache state device=cuda:1 K=4 bytes=35.9 MiB/layer layers=1 modes=w1:flat_i64 w1s:flat_i64 w2:flat_i64 w2s:flat_i64
+(Worker_TP0 pid=551) WARNING 12-20 07:34:22 [deep_gemm_moe.py:286] P2_STAGING: allocated P2.7 cache state device=cuda:0 K=4 bytes=35.9 MiB/layer layers=1 modes=w1:flat_i64 w1s:flat_i64 w2:flat_i64 w2s:flat_i64
+(Worker_TP1 pid=553) WARNING 12-20 07:34:25 [deep_gemm_moe.py:286] P2_STAGING: allocated P2.7 cache state device=cuda:1 K=4 bytes=35.9 MiB/layer layers=25 modes=w1:flat_i64 w1s:flat_i64 w2:flat_i64 w2s:flat_i64
+(Worker_TP1 pid=553) WARNING 12-20 07:34:25 [deep_gemm_moe.py:286] P2_STAGING: allocated P2.7 cache state device=cuda:1 K=4 bytes=35.9 MiB/layer layers=26 modes=w1:flat_i64 w1s:flat_i64 w2:flat_i64 w2s:flat_i64
+-- graphs --
+PIECEWISE 7/7 lines: 2
+FULL 5/5 lines: 2
+decoder-replay 6/6 lines: 2
+-- numactl --
+(APIServer pid=63) INFO 12-20 07:24:43 [numa_utils.py:607] Launching EngineCore subprocess (local_rank=0, dp_local_rank=0) with numactl --cpunodebind=2,3 --preferred-many=2,3
+(EngineCore pid=395) INFO 12-20 07:24:51 [numa_utils.py:607] Launching worker subprocess (local_rank=0, dp_local_rank=None) with numactl --cpunodebind=3 --preferred=3
+(EngineCore pid=395) INFO 12-20 07:24:51 [numa_utils.py:607] Launching worker subprocess (local_rank=1, dp_local_rank=None) with numactl --cpunodebind=2 --preferred=2
+-- expandable_segments (load-time, class/count as R-132/136/137) --
+2026-12-20T07:28:35.636347457Z [rank1]:[W1220 07:28:35.837179406 CUDACachingAllocator.cpp:528] expandable_segments: memory mapping failed wi
+2026-12-20T07:28:37.662634079Z [rank0]:[W1220 07:28:37.863672217 CUDACachingAllocator.cpp:528] expandable_segments: memory mapping failed wi

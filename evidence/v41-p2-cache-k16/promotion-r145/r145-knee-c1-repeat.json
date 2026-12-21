@@ -1,0 +1,25 @@
+[
+  {
+    "level": 1,
+    "pass": 0,
+    "reqs": [
+      {
+        "n": 500,
+        "tok": 384,
+        "prompt_tok": 55,
+        "wall": 20.304,
+        "finish": "length"
+      }
+    ],
+    "wall_s": 20.31,
+    "metrics_gen_tokens": 384.0,
+    "client_completion_tokens": 384,
+    "aggregate_tok_s_metrics": 18.911,
+    "aggregate_tok_s_client": 18.911,
+    "windowed_ITL_ms": 48.6,
+    "per_stream_tok_s": 18.911,
+    "finishes": [
+      "length"
+    ]
+  }
+]

@@ -1,0 +1,51 @@
+# Pre-window readbacks — 2026-12-19 13:18:08 (canonical :8094, before P2.4 teardown)
+
+## /v1/models
+{
+  "id": "deepseek-ai/DeepSeek-V4.1-Flash-1214",
+  "object": "model",
+  "max_model_len": 524288
+}
+
+## launch readbacks (docker logs)
+(Worker_TP1 pid=553) INFO 12-19 07:20:40 [uva.py:68] Total CPU offloaded parameters: 90.7
+(Worker_TP0 pid=551) INFO 12-19 07:20:43 [uva.py:68] Total CPU offloaded parameters: 90.7
+(Worker_TP0 pid=551) INFO 12-19 07:23:12 [model_runner.py:461] Model loading took 50.56 GiB memory and 420.625321 seconds
+(Worker_TP1 pid=553) INFO 12-19 07:24:36 [model_runner.py:461] Model loading took 50.56 GiB memory and 504.405643 seconds
+(Worker_TP0 pid=551) WARNING 12-19 07:25:27 [deep_gemm_moe.py:148] P2_STAGING: prewarmed triton dedup/copy kernels device=cuda:0 S_PAD=128 block=4096
+(Worker_TP1 pid=553) WARNING 12-19 07:25:27 [deep_gemm_moe.py:148] P2_STAGING: prewarmed triton dedup/copy kernels device=cuda:1 S_PAD=128 block=4096
+(EngineCore pid=395) INFO 12-19 07:26:03 [kv_cache_utils.py:1218] GPU KV cache size: 2,445,538 tokens, Maximum concurrency for 524,288 tokens per request: 4.66x
+(Worker_TP1 pid=553) WARNING 12-19 07:26:58 [deep_gemm_moe.py:148] P2_STAGING: staging active rows=2 topk=6 slots=12 M_sum 1536->1536 w1(384, 2304, 2560) w1s(384, 2304, 40) w2(384, 5120, 576) w2s(384, 5120, 9)
+(Worker_TP1 pid=553) WARNING 12-19 07:26:58 [deep_gemm_moe.py:148] P2_STAGING: allocated staging buffers device=cuda:1 slots=72 bytes=0.630 GiB copy_mode=flat_i64 modes=w1:flat_i64 w1s:flat_i64 w2:flat_i64 w2s:flat_i64 dtypes=w1:torch.uint8/1 w1s:torch.int32/4 w2:torch.uint8/1 w2s:torch.int32/4 strides=w1s(92160, 1, 2304) w2s(46080, 1, 5120)
+(Worker_TP0 pid=551) WARNING 12-19 07:26:58 [deep_gemm_moe.py:148] P2_STAGING: staging active rows=2 topk=6 slots=12 M_sum 1536->1536 w1(384, 2304, 2560) w1s(384, 2304, 40) w2(384, 5120, 576) w2s(384, 5120, 9)
+(Worker_TP0 pid=551) WARNING 12-19 07:26:58 [deep_gemm_moe.py:148] P2_STAGING: allocated staging buffers device=cuda:0 slots=72 bytes=0.630 GiB copy_mode=flat_i64 modes=w1:flat_i64 w1s:flat_i64 w2:flat_i64 w2s:flat_i64 dtypes=w1:torch.uint8/1 w1s:torch.int32/4 w2:torch.uint8/1 w2s:torch.int32/4 strides=w1s(92160, 1, 2304) w2s(46080, 1, 5120)
+(Worker_TP0 pid=551) WARNING 12-19 07:27:06 [deep_gemm_moe.py:148] P2_STAGING: staging active rows=12 topk=6 slots=72 M_sum 9216->9216 w1(384, 2304, 2560) w1s(384, 2304, 40) w2(384, 5120, 576) w2s(384, 5120, 9)
+
+## docker inspect (mounts+P2 env)
+/home/praneet/models-cache/DeepSeek-V4.1-Flash-1214 -> /model
+/buffer/vllm-cache/deepseek-v41-flash -> /root/.cache/vllm
+/home/praneet/Workspace/github/pensive-ai-research/recipe/experiments/deep_gemm_moe_p2.py -> /usr/local/lib/python3.14/dist-packages/vllm/model_executor/layers/fused_moe/experts/deep_gemm_moe.py
+
+VLLM_P2_EXPERT_STAGING=1
+VLLM_P2_DEDUP=1
+VLLM_P2_MAX_ROWS=12
+VLLM_P2_MAX_SLOTS=72
+VLLM_P2_COPY_MODE=flat_i64
+VLLM_P2_COPY_BLOCK=4096
+
+## GPU
+0, 65462 MiB, 12.01 W, 250.00 W
+1, 65462 MiB, 16.19 W, 250.00 W
+
+## access log tail
+INFO:     172.17.0.1:40696 - "POST /v1/chat/completions HTTP/1.1" 200 OK
+INFO:     172.17.0.1:40696 - "POST /v1/chat/completions HTTP/1.1" 200 OK
+INFO:     172.17.0.1:40696 - "POST /v1/chat/completions HTTP/1.1" 200 OK
+INFO:     172.17.0.1:40696 - "POST /v1/chat/completions HTTP/1.1" 200 OK
+non-local access lines: 0
+
+## meminfo
+MemAvailable:   347889484 kB
+Shmem:          637664384 kB
+ShmemHugePages:        0 kB
+ShmemPmdMapped:        0 kB

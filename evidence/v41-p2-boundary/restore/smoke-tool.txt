@@ -1,0 +1,1 @@
+tool finish: tool_calls | calls: [('get_weather', '{"location": "San Francisco"}')]

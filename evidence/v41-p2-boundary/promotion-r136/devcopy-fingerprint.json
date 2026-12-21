@@ -1,0 +1,15 @@
+{
+  "dev_copy": {
+    "shards": 48,
+    "index_sha256": "defec104573adef334cdd62afa003f4b939dbfdd5b027c1b429b040a6972e05e",
+    "config_sha256": "8be45ce0476004a3f529fd896115a4a2e800a129ad2d3ec05b16050f52e21879",
+    "size_fingerprint": "MATCH (all 48 shards, byte-exact vs /trunk/ai ZFS source)",
+    "md5_sampled": {
+      "model-00001-of-00048.safetensors": "MATCH f9fa4e72a5d7cec00a8bc623e972a09f",
+      "model-00024-of-00048.safetensors": "MATCH cf8a7894a8f3e6d432008a925067c9e5",
+      "model-00048-of-00048.safetensors": "MATCH 010b4f96e91eda8d5964c7db9f700155"
+    },
+    "du_bytes": 510311350175,
+    "note": "verified 2026-12-20 ~03:26-03:40 UTC before R-136 launch"
+  }
+}

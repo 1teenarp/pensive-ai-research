@@ -1,0 +1,109 @@
+# R-136 final readbacks (post-bench) — 2026-12-20T03:55:10+00:00
+
+## /v1/models
+id: deepseek-ai/DeepSeek-V4.1-Flash-1214
+max_model_len: 524288
+
+## VRAM (post-bench)
+0, 64826 MiB, 73415 MiB, 12.55 W, 250.00 W
+1, 64826 MiB, 73415 MiB, 16.17 W, 250.00 W
+margin/card: 8.49 GiB (launch+smokes) 
+
+## meminfo
+MemAvailable:   362173028 kB
+Shmem:          624536812 kB
+## memsample last 3
+2026-12-20T03:54:59+00:00 status=running MemAvailable=345GiB Shmem=595GiB
+2026-12-20T03:55:04+00:00 status=running MemAvailable=345GiB Shmem=595GiB
+2026-12-20T03:55:09+00:00 status=running MemAvailable=345GiB Shmem=595GiB
+
+## EDAC (baseline mc0 CE=1/UE=0 pre-window)
+ce=1 ue=0
+## Xids since 03:30 (launch window)
+0
+## capture klog age_s
+1s ago: /buffer/powertrip/klog-20261214-222757.log
+
+## uptime (unchanged since 2026-12-14 16:37:21 = no reboot)
+2026-12-14 16:37:21
+
+## bench summary
+[
+ {
+  "level": 1,
+  "pass": 0,
+  "reqs": [
+   {
+    "n": 500,
+    "tok": 384,
+    "prompt_tok": 55,
+    "wall": 30.199,
+    "finish": "length"
+   }
+  ],
+  "wall_s": 30.2,
+  "metrics_gen_tokens": 384.0,
+  "client_completion_tokens": 384,
+  "aggregate_tok_s_metrics": 12.714,
+  "aggregate_tok_s_client": 12.714,
+  "windowed_ITL_ms": 74.5,
+  "per_stream_tok_s": 12.714,
+  "finishes": [
+   "length"
+  ]
+ },
+ {
+  "level": 12,
+  "pass": 0,
+  "reqs": [
+   {
+    "n": 500,
+    "tok": 384,
+    "prompt_tok": 55,
+    "wall": 186.773,
+    "finish": "length"
+   },
+   {
+    "n": 501,
+    "tok": 384,
+    "prompt_tok": 55,
+    "wall": 185.654,
+    "finish": "length"
+   },
+   {
+    "n": 502,
+    "tok": 384,
+    "prompt_tok": 55,
+    "wall": 186.773,
+    "finish": "length"
+   },
+   {
+    "n": 503,
+    "tok": 384,
+    "prompt_tok": 55,
+    "wall": 186.172,
+    "finish": "length"
+   },
+   {
+    "n": 504,
+    "tok": 384,
+    "prompt_tok": 55,
+    "wall": 186.771,
+    "finish": "length"
+   },
+   {
+    "n": 505,
+    "tok": 384,
+    "prompt_tok": 55,
+    "wall": 186.77,
+    "finish": "length"
+   },
+   {
+    "n": 506,
+    "tok": 384,
+    "prompt_tok": 55,
+    "wall": 186.771,
+    "finish": "length"
+   },
+   {
+

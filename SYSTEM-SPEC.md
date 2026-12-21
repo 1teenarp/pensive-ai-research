@@ -1,6 +1,45 @@
 # System Specifications — build "pensive"
 
-> **STATUS BANNER (updated 2026-12-18).**
+> **STATUS BANNER (updated 2026-12-21, P2.7b).**
+> - **2026-12-21 (R-142/R-143; R-144 confirmatory; validation R-145): DeepSeek-V4.1-Flash-1214 —
+>   P2.7b funded cache geometry PROMOTED; canonical :8094 serving it.** Funding rung cap
+>   87.374→**90.735** → 27 full host layers 0–26 offloaded = **90.77 GiB/wkr**, loading
+>   **50.50 GiB**, frees layer26's 3.3618 GiB/rank (alone costs −2.7 % c=1 / −3.1 % c=12, control
+>   R-142); ONE variable `P2_CACHE_SLOTS` 4→**16** on that cap (27 × 16 × 8.96 MiB = **3.78
+>   GiB/rank**; net margin +0.49 GiB) → **c=1 18.61 tok/s / 49.45 ms (+25.0 % vs R-139;
+>   +29.5 % vs control), c=12 31.79 / 368.7 ms (+18.5 %; +22.4 % vs control), margin 9.40 GiB
+>   launch / 7.00 post-deep** (≥5 watch PASS), KV 1,222,746 = 2.33× @512K, 54 cache-state lines
+>   K=16 143.4 MiB/layer; broad 6/6 exact, long gate 256/256 token_ids + logprob 0.0 vs valid
+>   R-137-era chain (R-144 showed the 09:29 baseline was a busy-server outlier), deep 306,875-tok
+>   needles verbatim; 0 new CE/Xid. Rollback to P2.7 K=4: `P2_CACHE_SLOTS=4 CPU_OFFLOAD_GB=87.374`
+>   (margin 8.98/6.14); P2.8b: `P2_CACHE_SLOTS=0` + 4 GiB arena + `deep_gemm_moe_p2.py`.
+>   **Next: K=32 needs another funding layer (+3.73 GiB/rank, ~−3 % drag); P2.6 closed by
+>   dependency analysis (≤~2–3 %; fresh profile R-140/R-141: copy 79.3 %/84.2 % of wall, overlap
+>   0.3 %/0.0 %); P3/P4 ≤2.5 %.**
+> - **2026-12-20 (R-131…R-134; relaunch R-136): DeepSeek-V4.1-Flash-1214 — P2.8/P1 boundary cap
+>   + arena squeeze DONE — P2.8b PROMOTED; P2.8d rejected on margin.** The UVA offloader commits
+>   whole params (cap checked before each param), so fractional caps land exact layers: arena
+>   6→4 GiB neutral (**1,630,343 tok = 3.11× @512K**) + cap 90→**87.374** → offload **87.41** =
+>   26 full layers (0–25), layer26 resident (loading 50.56→**53.86 GiB**) = **c=1 12.58 tok/s
+>   / 75.5 ms (+3.0 % over P2 12.20/77.8), c=12 24.95 tok/s 3-pass mean, margin 8.51 GiB pre-deep
+>   / 6.04 post-deep**; smokes + 306,875-tok needles exact, 0 preemptions/CE/Xid → all gates pass,
+>   launcher defaults now cap 87.374 + 4 GiB arena (rollback cap 90 + 6 GiB arena). Arena 4→3 GiB
+>   neutral (2.33×); cap **84.012** (two resident layers, c=1 13.00/72.9 ms = +6.6 %, c=12 25.20)
+>   measured but **post-deep 4.00 GiB < 5 GiB watch → NOT promoted** (deep workspace fixed
+>   ~2.3–2.5 GiB; transient allocator OOM retries 0→2→2→4). Evidence `evidence/v41-p2-boundary/`.
+>   **Next: P2.7 dynamic delta-cache** — **DONE + PROMOTED 2026-12-20 (R-137/R-138; validation
+>   R-139, top bullet)**: K=4 LFU cache + arena 3 GiB → 14.76 tok/s single / 26.81 c12.
+> - **2026-12-19 (R-129/R-130): DeepSeek-V4.1-Flash-1214 — P2.4 copy-engine/Triton tuning is a
+>   clean NEGATIVE/NULL.** Bare-container screening on the exact TP2 expert shapes (both GPUs,
+>   23 variants × 2 sets, all `copy_ok=True`) put EVERY Triton variant at **25.4–25.6 GB/s = 91 %
+>   of the 28.0 GB/s bulk-DMA ceiling**: block 2048–16384, warps 4/8, `.cg`/`.cv`/`.cs`,
+>   `evict_first`, contiguity hints, 1D grid ordering all ±0.1 %; fused 1-launch-per-layer and
+>   persistent grid-stride only −0.29 % c=1 / −0.04 % c=12. The promoted `flat_i64 block=4096`
+>   kernel is already at the Triton-achievable ceiling; the 25.5→28.0 gap is the UVA source-read
+>   path itself, and the in-server 23.2-vs-25.6 gap (R-125) is therefore NOT launch structure.
+>   No fork A/B is justified (fused upper bound ~0–2 %); canonical `:8094` restored unchanged
+>   (R-130, all readbacks exact). Evidence `evidence/v41-p2-copy-tune/`. (Superseded 2026-12-20:
+>   P2.8/P1 boundary cap + arena squeeze done — P2.8b promoted, see top bullet; next is P2.7.)
 > - **2026-12-18 (R-111…R-124): DeepSeek-V4.1-Flash-1214 — P0 profile → P2 expert-staging overlay
 >   PROVEN + PROMOTED; canonical :8094 now at 12.20 tok/s single (ITL 77.8 ms, +31.9 %) and
 >   23.54 tok/s aggregate @ c=12 (R-124 single-pass; fork 24.38/481.7; baseline 17.23/688.3,

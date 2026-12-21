@@ -1,0 +1,6 @@
+== Worker_TP0 pid=551
+node_totals_GiB: {'N0': 13.9, 'N1': 3.3, 'N2': 0.0, 'N3': 163.8}
+policies: {'prefer:3': 5017}
+== Worker_TP1 pid=553
+node_totals_GiB: {'N0': 3.2, 'N1': 3.2, 'N2': 0.1, 'N3': 1.1}
+policies: {'prefer:2': 5013}

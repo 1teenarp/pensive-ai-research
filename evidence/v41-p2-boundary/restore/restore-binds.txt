@@ -1,0 +1,1 @@
+["/buffer/vllm-cache/deepseek-v41-flash:/root/.cache/vllm","/home/praneet/Workspace/github/pensive-ai-research/recipe/experiments/deep_gemm_moe_p2.py:/usr/local/lib/python3.14/dist-packages/vllm/model_executor/layers/fused_moe/experts/deep_gemm_moe.py:ro","/home/praneet/models-cache/DeepSeek-V4.1-Flash-1214:/model:ro"]

@@ -1,0 +1,260 @@
+{
+  "base": "http://127.0.0.1:8198",
+  "model": "deepseek-ai/DeepSeek-V4.1-Flash-1214",
+  "models": {
+    "object": "list",
+    "data": [
+      {
+        "id": "deepseek-ai/DeepSeek-V4.1-Flash-1214",
+        "object": "model",
+        "created": 1797840436,
+        "owned_by": "vllm",
+        "root": "/model",
+        "parent": null,
+        "max_model_len": 524288,
+        "permission": [
+          {
+            "id": "modelperm-86ceb9ebbc1b2392",
+            "object": "model_permission",
+            "created": 1797840436,
+            "allow_create_engine": false,
+            "allow_sampling": true,
+            "allow_logprobs": true,
+            "allow_search_indices": false,
+            "allow_view": true,
+            "allow_fine_tuning": false,
+            "organization": "*",
+            "group": null,
+            "is_blocking": false
+          }
+        ]
+      }
+    ]
+  },
+  "metrics_before_all": {
+    "vllm:num_requests_running": 0.0,
+    "vllm:num_requests_waiting": 0.0,
+    "vllm:num_requests_waiting_by_reason": 0.0,
+    "vllm:generation_tokens_total": 17.0,
+    "vllm:request_success_total": 1.0,
+    "vllm:inter_token_latency_seconds_count": 16.0,
+    "vllm:inter_token_latency_seconds_sum": 0.9795641760574654
+  },
+  "warmups": [
+    {
+      "label": "warmup1",
+      "wall_s": 2.0294,
+      "n_chunks": 10,
+      "first_token_s": 1.3789,
+      "median_chunk_gap_ms": 59.599,
+      "mean_chunk_gap_ms": 65.237,
+      "min_chunk_gap_ms": 55.042,
+      "max_chunk_gap_ms": 110.66,
+      "usage": {
+        "prompt_tokens": 38,
+        "total_tokens": 50,
+        "completion_tokens": 12,
+        "completion_tokens_details": {
+          "reasoning_tokens": 8
+        }
+      },
+      "finish_reason": "stop",
+      "text_preview": "We need answer single word READY.READY"
+    },
+    {
+      "label": "warmup2",
+      "wall_s": 3.8477,
+      "n_chunks": 40,
+      "first_token_s": 1.5065,
+      "median_chunk_gap_ms": 59.803,
+      "mean_chunk_gap_ms": 60.024,
+      "min_chunk_gap_ms": 51.334,
+      "max_chunk_gap_ms": 68.326,
+      "usage": {
+        "prompt_tokens": 43,
+        "total_tokens": 83,
+        "completion_tokens": 40,
+        "completion_tokens_details": {
+          "reasoning_tokens": 40
+        }
+      },
+      "finish_reason": "length",
+      "text_preview": "We need answer simple. Need write English alphabet A through Z one letter per line. Need comply exactly. No extra? They ask write alphabet A through Z one letter per line. So output A new"
+    }
+  ],
+  "capture": {
+    "wall_s": 6.8249,
+    "n_chunks": 58,
+    "first_token_s": 1.5853,
+    "events_relative_s": [
+      1.5853,
+      1.6455,
+      1.6991,
+      1.7512,
+      1.8059,
+      2.041,
+      2.2679,
+      2.3826,
+      2.4426,
+      2.5011,
+      2.566,
+      3.7354,
+      3.788,
+      3.8415,
+      3.9027,
+      3.9572,
+      4.0186,
+      4.0828,
+      4.2013,
+      4.2681,
+      4.3323,
+      4.4441,
+      4.5076,
+      4.5626,
+      4.6204,
+      4.6773,
+      4.7404,
+      4.7973,
+      4.8576,
+      4.9747,
+      5.0367,
+      5.0986,
+      5.216,
+      5.2778,
+      5.3393,
+      5.4059,
+      5.47,
+      5.5381,
+      5.5995,
+      5.6689,
+      5.7274,
+      5.7965,
+      5.8582,
+      5.928,
+      5.9877,
+      6.0556,
+      6.117,
+      6.1875,
+      6.2425,
+      6.3104,
+      6.3677,
+      6.4338,
+      6.4971,
+      6.5669,
+      6.6281,
+      6.6978,
+      6.7544,
+      6.8246
+    ],
+    "gaps_ms": [
+      60.199,
+      53.587,
+      52.166,
+      54.634,
+      235.094,
+      226.926,
+      114.662,
+      60.003,
+      58.552,
+      64.904,
+      1169.408,
+      52.594,
+      53.447,
+      61.215,
+      54.494,
+      61.461,
+      64.174,
+      118.504,
+      66.78,
+      64.242,
+      111.753,
+      63.514,
+      54.976,
+      57.803,
+      56.928,
+      63.074,
+      56.902,
+      60.338,
+      117.058,
+      61.978,
+      61.89,
+      117.469,
+      61.737,
+      61.499,
+      66.608,
+      64.152,
+      68.076,
+      61.366,
+      69.48,
+      58.489,
+      69.078,
+      61.741,
+      69.75,
+      59.694,
+      67.946,
+      61.314,
+      70.513,
+      55.079,
+      67.805,
+      57.306,
+      66.121,
+      63.331,
+      69.826,
+      61.198,
+      69.637,
+      56.603,
+      70.27
+    ],
+    "usage": {
+      "prompt_tokens": 53,
+      "total_tokens": 117,
+      "completion_tokens": 64,
+      "completion_tokens_details": {
+        "reasoning_tokens": 37
+      }
+    },
+    "finish_reason": "length",
+    "text_preview": "We need answer only integers 1 to 80 one per line. Need comply. Count upward from 1 stop at 80. Output only integers. Ensure exactly 80 lines.1\n2\n3\n4\n5\n6\n7\n8\n9\n10\n11\n12\n13\n",
+    "profile_start": {
+      "t_since_req_s": 2.0409,
+      "after_chunks": 5,
+      "status": 200,
+      "text": "",
+      "body": {
+        "profile_prefix": "p2-c1",
+        "delay_iterations": 1,
+        "max_iterations": 6
+      }
+    },
+    "profile_stop": {
+      "t_since_req_s": 6.838,
+      "status": 200,
+      "text": ""
+    }
+  },
+  "metrics_after_all": {
+    "vllm:num_requests_running": 0.0,
+    "vllm:num_requests_waiting": 0.0,
+    "vllm:num_requests_waiting_by_reason": 0.0,
+    "vllm:generation_tokens_total": 133.0,
+    "vllm:request_success_total": 4.0,
+    "vllm:inter_token_latency_seconds_count": 129.0,
+    "vllm:inter_token_latency_seconds_sum": 9.212163366028108
+  },
+  "output_dir_listing_before_flush": [
+    "p2-c1_58f9e1673f9f_63.async_llm.1797840449708489575.pt.trace.json.gz",
+    "p2-c1_58f9e1673f9f_63.async_llm.profiler_out.txt",
+    "p2-c1_dp0_pp0_tp0_dcp0_ep0_rank0.1797840445525365335.pt.trace.json.gz",
+    "p2-c1_dp0_pp0_tp0_dcp0_ep0_rank0.profiler_out.txt",
+    "p2-c1_dp0_pp0_tp1_dcp0_ep1_rank1.1797840445525184605.pt.trace.json.gz",
+    "p2-c1_dp0_pp0_tp1_dcp0_ep1_rank1.profiler_out.txt"
+  ],
+  "output_dir_listing_after_5s": [
+    "p2-c1_58f9e1673f9f_63.async_llm.1797840449708489575.pt.trace.json.gz",
+    "p2-c1_58f9e1673f9f_63.async_llm.profiler_out.txt",
+    "p2-c1_dp0_pp0_tp0_dcp0_ep0_rank0.1797840445525365335.pt.trace.json.gz",
+    "p2-c1_dp0_pp0_tp0_dcp0_ep0_rank0.profiler_out.txt",
+    "p2-c1_dp0_pp0_tp1_dcp0_ep1_rank1.1797840445525184605.pt.trace.json.gz",
+    "p2-c1_dp0_pp0_tp1_dcp0_ep1_rank1.profiler_out.txt"
+  ]
+}

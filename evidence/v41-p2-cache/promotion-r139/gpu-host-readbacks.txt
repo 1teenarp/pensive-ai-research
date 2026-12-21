@@ -1,0 +1,31 @@
+## nvidia-smi launch (07:34, post-capture): 0,64222 MiB,250.00 W / 1,64222 MiB,250.00 W -> margin 8.98 GiB
+## nvidia-smi post-bench (07:44):
+0, 64370 MiB, 13.83 W, 250.00 W, 180 MHz, 52
+1, 64370 MiB, 16.29 W, 250.00 W, 180 MHz, 55
+post-bench margin/card = 8.83 GiB
+
+## EDAC
+/sys/devices/system/edac/mc/mc0/ce_count:1
+/sys/devices/system/edac/mc/mc0/ue_count:0
+## Xid lines since 07:16 (count):
+0
+## capture klog age
+2026-12-20 07:45:29.973237975 +0000
+## Shmem / MemAvailable
+MemAvailable: 360102344 kB
+Shmem: 624539364 kB
+## memsample tail
+2026-12-20T07:45:17+00:00 status=running MemAvailable=343GiB Shmem=595GiB
+2026-12-20T07:45:22+00:00 status=running MemAvailable=343GiB Shmem=595GiB
+2026-12-20T07:45:27+00:00 status=running MemAvailable=343GiB Shmem=595GiB
+## cgroup memory.numa_stat (shmem)
+shmem N0=232677953536 N1=2588254208 N2=238828974080 N3=165425532928
+shmem_thp N0=0 N1=0 N2=0 N3=0
+total shmem: 639.5 GB = 595.6 GiB
+## numa_maps (mapped pages; ghost pages invisible per R-103)
+TP0 pid=551: policy=prefer:3 N3=38.3 GiB (local-dominant) N0=22.6 N1=0.7 N2=0.0 | 5024 mappings
+TP1 pid=553: policy=prefer:2 N2=24.3 GiB (local-dominant) N0=7.9 N1=0.2 N3=0.8 | 5010 mappings
+## access-log audit
+client IPs in log:
+     22 172.17.0.1"
+request lines: 22 (all 172.17.0.1; 0 non-local)

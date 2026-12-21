@@ -1,0 +1,11 @@
+== docker inspect env+mounts:
+["NCCL_P2P_DISABLE=0"
+"TORCHINDUCTOR_CACHE_DIR=/root/.cache/vllm/torchinductor"
+"VLLM_P2_EXPERT_STAGING=1"
+"VLLM_P2_DEDUP=1"
+"VLLM_P2_MAX_ROWS=12"
+"VLLM_P2_MAX_SLOTS=72"
+"VLLM_P2_COPY_MODE=flat_i64"
+"VLLM_P2_COPY_BLOCK=4096"
+["/home/praneet/models-cache/DeepSeek-V4.1-Flash-1214:/model:ro","/buffer/vllm-cache/deepseek-v41-flash:/root/.cache/vllm","/home/praneet/Workspace/github/pensive-ai-research/recipe/experiments/deep_gemm_moe_p2.py:/usr/local/lib/python3.14/dist-packages/vllm/model_executor/layers/fused_moe/experts/deep_gemm_moe.py:ro"]
+port={"8000/tcp":[{"HostIp":"127.0.0.1","HostPort":"8096"}]} restart={"Name":"no","MaximumRetryCount":0}

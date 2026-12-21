@@ -822,9 +822,19 @@ sparse attention + Lightning Indexer · 1 M native ctx · **DSpark** spec head (
   packing/prefetch; ~14 vs 27.5 GB/s bulk); each host layer moved to VRAM is ~3.4 ms (~3.3 %) at
   ~3.36 GiB/rank (P1 cheap), while NCCL/Engram/attention tuning (P3/P4) is negligible at c=1.
   **Profiler caveat:** discard the first recorded step — CUPTI start-up injected a 140 ms NCCL
-  kernel that corrupted a naive ÷N average (R-111 corrected by R-113). **P2 update (R-122/R-124):**
-  this is the pre-P2 profile; the promoted P2 expert-staging overlay now cuts c=1 ITL 103.8→77.8 ms
-  and c=12 688→498 ms — re-profile the promoted step for the new critical path.
+  kernel that corrupted a naive ÷N average (R-111 corrected by R-113). **P2.5 promoted-step profile
+  (R-125, 2026-12-19):** the new critical chain is the **serial per-layer copy** — **`p2_copy`
+  (`_p2_copy_unique_kernel`) 65.75 ms = 84.8 % of the 77.55 ms c=1 wall** (108 launches = 27 layers
+  × 4 tensors; copy active 85.5 %, **solo 68.7 %**, compute overlap 16.5 %; GPU busy 99.5 %,
+  overlap 1.22×). Dedup 0.263 ms (0.3 %), moe_gemm 2.998 ms (staged local 1.856 + 13 resident
+  1.118), fi_gemm 7.423 ms, other 14.884, nccl AR 1.247, mHC 0.822, sparse_mla 0.617. Effective
+  in-server copy **~23.2 GB/s** = ~90 % of the 25.6 GB/s bare-copy bench / ~83 % of 28.0 GB/s bulk.
+  c=12 trace on 12 homogeneous short prompts: wall 164.5 ms, copy 142.5 ms (86.6 %, solo 81.2 %),
+  U≈15/layer vs U≈48 in the diverse R-124 bench ⇒ **step time scales with routing union**.
+  P2.4 copy +8 % ⇒ ~+6–7 % single (but **P2.4 screened NEGATIVE R-129**: copy already at UVA-path
+  ceiling 25.5 GB/s); P2.6 overlap headroom ≤15 % (router-blocked); a resident host layer now
+  saves ~2.5 ms ≈ 3.3 %/layer single (copy 2.44 ms + local GEMM 0.07; corrected from earlier
+  ~4 ms/5.6 % estimate); P3/P4 still ≤1.5 ms combined. Evidence `evidence/v41-p2-profile/`.
 - **P2 promoted: unique-expert dedup + vectorized UVA→GPU staging beats the in-kernel UVA read
   path at every concurrency point, with exact accuracy.** `[measured 2026-12-18, R-114…R-124,
   DeepSeek-V4.1-Flash TP2]` Overlay `recipe/experiments/deep_gemm_moe_p2.py` (bind-mount over
@@ -843,8 +853,75 @@ sparse attention + Lightning Indexer · 1 M native ctx · **DSpark** spec head (
   ROLLBACK is `P2_EXPERT_STAGING=0`; staging costs 0.63 GiB/GPU (launch margin 10.20 GiB pre-deep,
   9.19 GiB after sweep). Do not stage without dedup — at c=12 duplicates inflated bytes 637→430 MB
   and turned +33 % c=1 into −26 % aggregate. **Remaining ladder (plan §2.1):** routing-union skew
-  probe (`--enable-return-routed-experts`), copy-engine/TMA last ~8 % headroom, promoted-P2
-  profile, overlap/hot-expert cache.
+  probe (`--enable-return-routed-experts`; **DONE R-127/R-128 — see P2.3 bullet below**), copy-engine/
+  TMA last ~8 % headroom (**DONE R-129/R-130 — clean NEGATIVE/NULL, see P-T: promoted kernel
+  already at 25.5 GB/s UVA-path ceiling, no fork justified**), overlap/hot-expert cache.
+  **P2.8/P1 boundary-aware cap + arena squeeze DONE + PROMOTED b (R-131…R-134; R-136 — see bullet
+  below).** P2.5 profile done (R-125).
+- **P2.8b promoted: whole-param offloader + fractional cap lands exact host layers; one layer =
+  ~3.0–3.5 % single; deep-ctx workspace is a fixed ~2.3–2.5 GiB/card tax that sets the residency
+  ceiling.** `[measured 2026-12-20, R-131…R-134, DeepSeek-V4.1-Flash TP2]` `UVAOffloader._maybe_offload_to_cpu`
+  checks `cpu_offload_bytes >= max_bytes` BEFORE each whole parameter, so committed total = first
+  prefix-sum ≥ cap. Per-rank host MoE layer = w1 2.109375 + w1s 0.1318359375 + w2 1.0546875 + w2s
+  0.06591796875 = 3.36181640625 GiB. Baseline cap-90 = 90.703125 (26 full layers + layer26
+  w1+w1s+w2). Promoted: arena 4 GiB (1,630,343 tok = 3.11× @512K; neutral) + cap **87.374** →
+  offload 87.4072265625 (26 full layers 0–25, layer26 resident; loading 53.86 GiB), c=1
+  12.21→12.58 tok/s (ITL 77.5→75.5 ms, +3.0 %), c=12 24.70→24.95 mean, margin 8.51 pre-deep →
+  6.04 post-deep. Arena 3 + cap **84.012** → offload 84.04541015625 (25 layers; layers25+26
+  resident), c=1 13.00/72.9 ms (+6.6 % vs R-124) but launch 6.28 → post-deep **4.00 GiB < 5 watch
+  → rejected** (transient `expandable_segments` retries 0→2→2→4). **Use:** for any whole-param
+  offloader, compute the exact prefix-sum windows instead of round cap steps — a boundary-aligned
+  fractional cap converts nominal GiB into predictable whole tensors; price each resident host
+  layer at ~3.3 % single here and budget **launch margin ≥7.6 GiB** for a 5 GiB post-deep gate
+  (the 2.5 GiB deep-ctx workspace is fixed, not cumulative).
+- **P2.7 promoted: a small per-host-layer persistent GPU LFU cache (K=4, 0.91 GiB/rank) bypasses
+  the UVA copy for cache hits and beats kernel/capacity levers (+17.3 % single, +7.5 % c=12).**
+  `[measured 2026-12-20, R-137/R-138; validation R-139, DeepSeek-V4.1-Flash TP2]` After P2.8b
+  (26 host layers, copy still ~85 % wall), trace simulation on R-127 routing data showed a K-slot
+  LFU cache (hits gathered from HBM instead of UVA) captured ~22.8 % c1 / ~13.9 % c12-short of
+  active-union copies at K=4. Implemented in graph-safe Triton kernels (overlay
+  `recipe/experiments/deep_gemm_moe_p27.py`): per-layer cache state keyed by
+  `(w1.data_ptr(), shape, dtype)`, `_p2_cache_plan_kernel` (global expert frequency, empty-first
+  LFU eviction, stage mode/src + cache_copy_src), `_p2_stage_copy_cache_kernel` (hit from HBM
+  cache slot, miss from UVA, into shared 0.63 GiB staging), `_p2_cache_insert_kernel` (staging →
+  evicted cache slot); prefill/resident layers bypass. Funded by neutral arena 4→3 GiB (R-133):
+  KV 1,222,746 = 2.33× @512K; margin 8.98 pre-deep → 6.14 post-deep. Measured c=1 12.58→**14.76
+  tok/s / 63.7 ms (+17.3 %)**, c=12 24.95→**26.81 (+7.5 %)**; broad 6/6 exact, 256-token
+  deterministic 256/256 token_ids exact + logprob 0.0, deep 306,875-tok needles verbatim; exactly
+  26 per-rank state allocations (52 total, no churn); 0 new CE/Xid. **Use:** for a copy-bound
+  UVA-offloaded MoE, a small per-layer GPU cache can beat copy-kernel micro-tuning and single-layer
+  residency; budget K × 35.9 MiB × host_layers and fund from a proven-neutral arena shrink. K=8
+  (~1.8 GiB) leaves ~5.2 GiB post-deep — too thin under the 5 GiB watch; static hot-set H≤32
+  stays margin-blocked. Rollback: `P2_CACHE_SLOTS=0` + 4 GiB arena + p2 overlay.
+  **Refinement 2026-12-21 (R-140/R-141 profile; R-142/R-143; R-144; R-145):** fresh profile of
+  promoted P2.7 shows p2_stage_copy **47.28 ms = 79.3 % of the 59.59 ms c=1 wall** (c=12 119.58 =
+  84.2 %) with **copy+compute overlap 0.3 % c=1 / 0.0 % c=12** — the per-layer chain is strictly
+  serial (`copy → cache_insert → FC1 → act → FC2 → reduce → next dense/attn → gate → next copy`);
+  R-125's 16.5 % overlap does not reproduce. One more host layer in the copy chain costs ~1.6 ms
+  (−2.7 % c=1 measured control R-142) and frees 3.3618 GiB/rank; putting a **K=16** cache on 27
+  host layers (3.78 GiB/rank, funded by cap 90.735) gives **c=1 18.61 tok/s / 49.45 ms (+25.0 %
+  vs R-139; +29.5 % vs control), c=12 31.79 / 368.7 ms (+18.5 % / +22.4 %), margin 9.40/7.00,
+  broad 6/6 + long-gate 256/256 logprob 0.0 vs valid chain, deep needles** → promoted defaults
+  cap 90.735 + `P2_CACHE_SLOTS=16` (rollback K=4: `P2_CACHE_SLOTS=4 CPU_OFFLOAD_GB=87.374`).
+- **P2.3 routing-union probe: copy bytes = U × 8.96 MiB × 27; routing is skewed but no small static
+  hot set fits; prev-step union containment is 55.5 %/step.** `[measured 2026-12-19, R-127/R-128,
+  DeepSeek-V4.1-Flash TP2]` Loopback fork + `--enable-return-routed-experts` (uint16 .npy
+  `(num_tokens-1, 40, 6)`, logical ids before P2 remap); 6 sequential c=1 diverse prompts + 12
+  concurrent 24-tok bench-mimic prompts; evidence `evidence/v41-p2-routing/`. **c=1:** per-step/
+  layer union U=**6.00 exactly** (dedup structurally neutral). **c=12:** U_mean **20.22**, steady
+  steps 8+ **23.55** (min 6/max 41, p50 21, p90 29), per-layer mean 16.6–25.6 flat (host≈resident);
+  steady copy ≈**5.57 GiB/step** vs 1.417 at c=1. **Skew:** distinct 80.3/384; top1 11.4 %, top8
+  47.7 %, top16 65.1 %, top10 % (38) **87.7 %**, norm-entropy 0.614 (c1 top10 % 69.9 %).
+  **Stability:** c12 Jaccard 0.404, **prev-union contains 55.5 %**; c1 0.239/35.4 %. **Hot-set
+  coverage** (train→test, 27 host layers): H=4 13.9 % @0.94 GiB, H=8 23.4 % @1.89, H=16 37.0 %
+  @3.78, **H=32 55.1 % @7.56 GiB**, H=64 74.3 % @15.1 (not fit); c1→c12 transfer −9 pts (H=32
+  46.3 %). **U caveat:** 24-tok same-template probe diverges less than 384-tok bench — U ramps
+  ~7 fill → ~24 probe → ≈48 diverse bench, so coverage is an upper bound. **Use:** don't build a
+  static frequency cache on ~9 GiB margin (H=32 breaks the ≥5 GiB post-sweep watch; H=16 covers
+  only 37 %); the dynamic union-minus-prev-union delta cache (55.5 % containment, ~45 % miss,
+  graph-safe eviction/remap cost) is the viable cache shape; copy-engine tuning (P2.4) was the
+  hoped workload-independent win but screened NEGATIVE (R-129); P2.8/P1 boundary cap funding
+  resident layers is now done + promoted b (26 host layers, 6.04 GiB post-deep margin).
 - **The context ladder is nearly free: 65K→256K→512K proven with zero measured decode cost, and
   the KV readback IMPROVES with ctx.** `[measured 2026-12-17, R-104/R-105]` The
   "GPU KV cache size / Maximum concurrency" line is **derived** (`max_concurrency ×
@@ -1083,6 +1160,17 @@ wall-span attribution, not by searching for H2D rows. A correct trace retires wh
 NCCL/Engram/attention P3/P4 were negligible; P2 was ~91 % of the wall).
 
 **P-Q · For sparse active-set UVA weights, stage only the deduplicated active set to HBM with a vectorized copy — but only after dedup and flat-dtype vectorization.** `[measured 2026-12-18, R-114/R-118/R-120/R-122/R-124, DeepSeek-V4.1-Flash TP2]` The in-kernel UVA read in DeepGEMM ran at 13.7–14.5 GiB/s at c=1 while a zero-copy PyTorch read reached 24.5–24.8 GB/s and bulk DMA 28.0 GB/s; copy-then-compute with PyTorch `index_select` on uint8 weights + strided scales lost (7.88 vs 9.25 tok/s) because it ran at 14.1 GB/s. Viewing each expert row as contiguous int64/flat rows fixed the copy (25.6 GB/s, 91 % DMA, 1.81×) and made c=1 +33 %, but c=12 regressed −26 % because staging S=72 slots copied duplicated experts (637 MB vs ~430 MB unique at U≈48). Adding a 0.028 ms GPU-side Triton dedup (first-appearance unique ids + local remap, graph-safe) cut the copy to unique bytes and flipped c=12 to +42 % while keeping the exact same DeepGEMM arithmetic. **Use:** for UVA-offloaded MoE decode, (1) measure the real active-expert union U before promising a number; (2) dedup on-device to avoid host sync; (3) stage only U unique rows in a vectorized flat dtype into a preallocated HBM buffer, then reconstruct the kernel's required TMA/stride layout with views; (4) gate out prefill/large batches where bytes explode; (5) prove accuracy with deterministic token_ids + logprobs, not a smoke prompt. The gain ceiling is the lower of the kernel's UVA read rate and copy rate, minus the extra HBM write/read and any duplicate ratio. **Generalizes** to other host-offloaded MoE stacks with sparse top-k routing and insufficient UVA read bandwidth; mechanism is runtime-specific (DeepGEMM TMA stride assert `layout.hpp:124` forced the strided stage view).
+
+**P-R · Staged-copy optimization stops at the copy bandwidth × active-union product — profile the new critical chain before tuning any flag.** `[measured 2026-12-19, R-125/R-126, DeepSeek-V4.1-Flash TP2]` After P2 promoted dedup+staging (c=1 77.55 ms), a torch-profiler profile of the promoted step showed the serial per-layer copy is 65.75 ms = **84.8 % of wall** (27 layers × 4 tensors; copy solo 68.7 %, only 16.5 % overlapped with compute; effective ~23.2 GB/s = ~90 % of the 25.6 GB/s bare-copy bench), while dedup is 0.3 %, local DeepGEMMs 2.998 ms, dense flashinfer 7.4 ms and NCCL/attention ≤2.7 ms. A c=12 trace on homogeneous prompts (164 ms wall, U≈15/layer) vs the diverse bench (497.7 ms, U≈48) showed step time scales directly with the routing union (copy bytes = U × 8.96 MiB × 27). **Use:** after a staged-copy win, re-profile the promoted config before assuming compute is next — (1) page in the new critical chain (copy vs compute overlap), (2) remember the c=12 number is union-size-dependent so quote U alongside it (P2.3 routing probe), (3) prioritize active-set reduction (hot-expert cache) over kernel micro-opt when copy is >80 % of wall, and (4) bound overlap work by the copy-solo fraction (here 69–81 %, router-blocked cross-layer prefetch).
+
+**P-S · For host-offloaded sparse MoE, copy bytes scale with the active expert *union*, not routing frequency — size caches against the union and the VRAM watch rule.** `[measured 2026-12-19, R-127/R-128, DeepSeek-V4.1-Flash TP2]` A routing probe (`--enable-return-routed-experts`, logical ids before remap) on the promoted-P2 config: c=1 U=6.00 exactly per step/layer; c=12 U_mean 20.22 (steady 23.55, max 41) on 24-tok bench-mimic prompts and ≈48 per the diverse 384-tok bench; per-layer U flat (16.6–25.6). Routing is skewed (distinct 80.3/384; top10 % of experts = 87.7 % of selections; norm-entropy 0.614) yet not concentrated enough for a small static cache: train→test union coverage H=8 23.4 % @1.89 GiB, H=16 37.0 % @3.78 GiB, H=32 55.1 % @7.56 GiB (leaves ~1.6 GiB margin — breaches the ≥5 GiB post-sweep watch), H=64 74.3 % @15.1 GiB (doesn't fit); cross-workload c1→c12 transfer loses ~9 points. Consecutive-step stability is moderate (Jaccard 0.404, prev-step union contains 55.5 % of next step at c=12; 35.4 % at c=1). **Use:** (1) predict staged bytes as `Σ_layers U_layer × bytes_per_expert`, not top-k slots or average selection rate; (2) quote U alongside every c-sweep time because contexts of different length/divergence change U (short homogeneous probes understate the real workload); (3) check static-cache coverage against the *union* and the VRAM margin watch before building one — if it fails, a prev-step delta cache is the only cache shape that captures the stability signal, and it requires graph-safe eviction/remap; (4) when the union cannot be cheaply reduced, optimize the copy rate itself (P2.4).
+
+**P-T · A SM-initiated UVA copy is capped by the UVA read path (~25.5 GB/s here vs 28.0 DMA) — kernel micro-tuning cannot close the gap; screen in a bare container before any fork.** `[measured 2026-12-19, R-129/R-130, DeepSeek-V4.1-Flash TP2]` Bare-container screen on the exact promoted-P2 expert shapes (23 variants × 2 sets × both GPUs, all `copy_ok=True`): block 2048–16384, warps 4/8, `.cg`/`.cv`/`.cs` cache modifiers, `evict_first`, contiguity hints, 1D grid orderings (chunk-fast/slot-fast) all sit at **25.4–25.6 GB/s = 91 % of the 28.0 GB/s bulk-DMA ceiling** with ±0.1 % spread; fused 1-launch-per-layer (108→27 launches/step) and persistent grid-stride improve only −0.29 % (c=1) / −0.04 % (c=12). The promoted `flat_i64 block=4096` kernel is already at the Triton-achievable ceiling; the 25.5→28.0 gap is the SM UVA read path itself (copy engine `copy_` of a UVA view reaches 28.0 but needs host-known ids and is not graph-safe), and the in-server 23.2-vs-25.6 gap (R-125) is therefore NOT launch structure — remaining suspects are offload-pool page placement/faulting and graph-replay bookkeeping. **Use:** (1) when a copy kernel is already >90 % of the DMA ceiling, stop tuning blocks/warps/caches — run an 8-minute bare-container screen to kill the whole family before burning a 15–20 min model-load fork; (2) a device-kernel copy from UVA is bounded by the zero-copy read rate; only a DMA-engine path (host-known descriptors) reaches bulk ceiling; (3) in-server gaps need a page-placement/graph-replay probe, not kernel variants.
+**P-U · For a whole-parameter offloader, compute fractional cap windows from the tensor prefix sums — and treat the deep-ctx workspace as a fixed margin tax when sizing residency.** `[measured 2026-12-20, R-131…R-134, DeepSeek-V4.1-Flash TP2]` `UVAOffloader._maybe_offload_to_cpu` checks the cap before each parameter and never splits one, so the committed total is the first prefix-sum ≥ cap. Per-rank MoE layer tensors (3.36181640625 GiB total) give exact windows: cap 87.374 → 87.4072265625 = 26 full layers offloaded / layer26 resident (readbacks matched: offload 87.41, loading 53.86 GiB), +3.0 % single (12.21→12.58 tok/s) for one layer; cap 84.012 → 84.04541015625 = 25 layers / layers25+26 resident, +6.6 % single (13.00 tok/s) but post-deep margin 4.00 GiB < 5 GiB watch → rejected. Deep-context workspace is a fixed **~2.3–2.5 GiB/card** (8.51→6.04 on b; 6.28→4.00 on d), not ~1 GiB. **Use:** (1) tabulate per-parameter sizes and pick cap = midpoint of the prefix window (verify the offload line lands exactly on a whole-tensor prefix — a partial layer still pays staging); (2) pair arena shrink with the residency move (arena 4→3 GiB is neutral but buys only 1 GiB; validate KV readback stays ≥2× @ target ctx); (3) require launch margin ≥ (5 GiB watch + deep workspace) ≈ 7.6 GiB before believing a two-layer promotion; (4) rising `expandable_segments` OOM-retry warnings during profile_run are a pressure signal even when retries succeed.
+
+**P-V · When decode is copy-bound on host→GPU stale-weight staging, a small per-layer persistent GPU cache (LFU) that gathers hits from HBM instead of UVA is a cheap ≥10 % lever — size it to the post-deep margin and keep all cache state/eviction in fixed-shape GPU kernels.** `[measured 2026-12-20, R-137/R-138, DeepSeek-V4.1-Flash TP2]` After P2 dedup+staging, the serial unique-expert copy was 84.8 % of the 77.55 ms c=1 step (R-125) and copy-kernel tuning was NULL (P-T: UVA read path ~25.5 GB/s cap). A K=4 per-host-layer LFU cache (4 × 35.9 MiB × 26 host layers = 0.91 GiB/rank), funded by the proven-neutral arena 4→3 GiB, gave **c=1 12.58→14.76 tok/s / 63.7 ms (+17.3 %)** and **c=12 24.95→26.81 (+7.5 %)** with bit-exact accuracy (broad 6/6, 256-token 256/256 logprob 0.0, deep needles) and margin 8.98/6.14 GiB. Mechanism: hits are copied HBM→HBM into the shared staging buffer (fast) instead of re-read over UVA; misses copy from UVA and update the per-layer LFU cache (global expert frequency, empty-first eviction) via graph-safe Triton plan/gather/insert kernels with no host sync; per-layer state keyed by tensor data_ptr+shape+dtype; prefill/resident layers bypass. **Use:** (1) when a host-offloaded path is >80 % copy, test a small per-layer cache before more kernel/capacity work — cache hits bypass the bandwidth wall entirely; (2) size cache slots to the *post-deep* margin, not launch margin (K=8 on this config would leave ~5.2 GiB post-deep — too thin under the 5 GiB watch; K=4 chosen); (3) keep cache lookup/eviction/insert graph-safe (fixed shapes, GPU state, no host sync) and key state per layer, verifying one allocation per host layer in logs; (4) quote the KV-concurrency trade when shrinking the arena to fund the cache (2.33× vs 3.11× @512K here, still ≥2×); (5) validate with a long deterministic token_ids+logprob gate, not just smokes, because cache hits/evictions span dozens of decode steps.
+
+**P-W · A per-layer copy chain is dependency-serialized — profile overlap % before assuming concurrency, and scale cache geometry by funding residency.** `[measured 2026-12-21, R-140…R-145, DeepSeek-V4.1-Flash TP2]` Fresh torch-profile of promoted P2.7 (K=4 cache): c=1 wall 59.59 ms, `p2_stage_copy` 47.28 ms = **79.3 %** (c=12 119.58 = 84.2 %), copy solo 78.8 %/83.8 %, **copy+compute overlap 0.28 %/0.0 %** (R-125's 16.5 % did not reproduce) — per-layer timeline is strictly `copy_i → cache_insert_i → FC1_i → act → FC2_i → reduce_i → dense/attn_{i+1} → gate_{i+1} → copy_{i+1}` because gate_{i+1} depends on MoE_i output. Shared experts on the aux stream finish during dedup/plan (~11 µs/layer); only FC1+act (~43 µs/layer ≈ 1.9 % c=1) could hide behind a split w2 copy — P2.6 structurally ≤~2–3 %, P3/P4 ≤2.5 % combined. K=4 implied only ~20–25 % hit rate of unique-expert bytes; **funding rung** cap 87.374→90.735 adds one host layer (27 full layers = 90.769 GiB/wkr, loading 50.50 GiB; costs −2.7 % single / −3.1 % c=12; frees 3.3618 GiB/rank) and then **K=4→16** cache (3.78 GiB/rank) is +29.5 %/+22.4 % over that control = **18.61 tok/s / 49.45 ms c=1 (+25.0 % vs R-139), 31.79 / 368.7 ms c=12 (+18.5 %)**, margin 9.40/7.00 GiB, accuracy bit-exact. **Use:** (1) never infer overlap headroom from wall−copy without inspecting the GPU timeline per stream — per-layer data dependencies can lock nearly all compute; (2) for a copy-bound stack, trade cheap host residency (~−3 %/layer) for cache geometry when each added layer frees more VRAM than the enlarged cache costs (net margin +0.49 GiB here) and verify exact prefix-sum boundaries + per-rank cache allocation lines; (3) each doubling K costs ~3.7–3.8 GiB/rank at 27–28 layers, so K=32 needs another funding layer (~−3 % drag) while keeping post-deep ≥5 GiB; (4) when capturing a deterministic temp-0 long-gate baseline, verify `num_requests_running=0` first — a busy-server baseline can flip a near-tie token (R-144: pre-window baseline diverged at token 29 while canonical K=4 and K=16 both matched the valid historical chain bit-for-bit).
 
 ---
 

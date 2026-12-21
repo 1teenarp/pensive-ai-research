@@ -1,0 +1,12 @@
+{
+ "tag": "p27",
+ "prompt_tok": 306875,
+ "completion_tok": 22,
+ "wall_s": 347.2,
+ "prefill_ms_per_tok": 1.132,
+ "itl_ms_windowed": 71.2,
+ "gen_tok_delta": 22.0,
+ "preemptions_delta": 0.0,
+ "finish": "stop",
+ "content_head": "ZR-1-5540-FOXTROT\nWR-7-3328-LIMA"
+}

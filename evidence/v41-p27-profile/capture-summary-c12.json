@@ -1,0 +1,235 @@
+{
+  "base": "http://127.0.0.1:8198",
+  "model": "deepseek-ai/DeepSeek-V4.1-Flash-1214",
+  "metrics_before": {
+    "vllm:num_requests_running": 0.0,
+    "vllm:num_requests_waiting": 0.0,
+    "vllm:num_requests_waiting_by_reason": 0.0,
+    "vllm:generation_tokens_total": 133.0,
+    "vllm:request_success_total": 4.0,
+    "vllm:inter_token_latency_seconds_count": 129.0,
+    "vllm:inter_token_latency_seconds_sum": 9.212163366028108
+  },
+  "warmup_status": 200,
+  "profile_start": {
+    "all_ready": true,
+    "status": 200,
+    "text": "",
+    "body": {
+      "profile_prefix": "p2-c12",
+      "delay_iterations": 1,
+      "max_iterations": 6
+    }
+  },
+  "profile_start_elapsed_s": 4.18,
+  "profile_stop": {
+    "status": 200,
+    "text": ""
+  },
+  "requests": [
+    {
+      "i": 0,
+      "wall_s": 8.113,
+      "n_chunks": 22,
+      "first_token_s": 3.499,
+      "usage": {
+        "prompt_tokens": 47,
+        "total_tokens": 71,
+        "completion_tokens": 24,
+        "completion_tokens_details": {
+          "reasoning_tokens": 24
+        }
+      },
+      "finish_reason": "length"
+    },
+    {
+      "i": 1,
+      "wall_s": 7.609,
+      "n_chunks": 21,
+      "first_token_s": 1.498,
+      "usage": {
+        "prompt_tokens": 47,
+        "total_tokens": 71,
+        "completion_tokens": 24,
+        "completion_tokens_details": {
+          "reasoning_tokens": 24
+        }
+      },
+      "finish_reason": "length"
+    },
+    {
+      "i": 2,
+      "wall_s": 8.113,
+      "n_chunks": 21,
+      "first_token_s": 3.497,
+      "usage": {
+        "prompt_tokens": 47,
+        "total_tokens": 71,
+        "completion_tokens": 24,
+        "completion_tokens_details": {
+          "reasoning_tokens": 24
+        }
+      },
+      "finish_reason": "length"
+    },
+    {
+      "i": 3,
+      "wall_s": 8.111,
+      "n_chunks": 21,
+      "first_token_s": 3.496,
+      "usage": {
+        "prompt_tokens": 47,
+        "total_tokens": 71,
+        "completion_tokens": 24,
+        "completion_tokens_details": {
+          "reasoning_tokens": 24
+        }
+      },
+      "finish_reason": "length"
+    },
+    {
+      "i": 4,
+      "wall_s": 8.111,
+      "n_chunks": 21,
+      "first_token_s": 3.496,
+      "usage": {
+        "prompt_tokens": 47,
+        "total_tokens": 71,
+        "completion_tokens": 24,
+        "completion_tokens_details": {
+          "reasoning_tokens": 24
+        }
+      },
+      "finish_reason": "length"
+    },
+    {
+      "i": 5,
+      "wall_s": 8.111,
+      "n_chunks": 21,
+      "first_token_s": 3.495,
+      "usage": {
+        "prompt_tokens": 47,
+        "total_tokens": 71,
+        "completion_tokens": 24,
+        "completion_tokens_details": {
+          "reasoning_tokens": 24
+        }
+      },
+      "finish_reason": "length"
+    },
+    {
+      "i": 6,
+      "wall_s": 8.111,
+      "n_chunks": 22,
+      "first_token_s": 3.494,
+      "usage": {
+        "prompt_tokens": 47,
+        "total_tokens": 71,
+        "completion_tokens": 24,
+        "completion_tokens_details": {
+          "reasoning_tokens": 24
+        }
+      },
+      "finish_reason": "length"
+    },
+    {
+      "i": 7,
+      "wall_s": 8.11,
+      "n_chunks": 22,
+      "first_token_s": 3.493,
+      "usage": {
+        "prompt_tokens": 47,
+        "total_tokens": 71,
+        "completion_tokens": 24,
+        "completion_tokens_details": {
+          "reasoning_tokens": 24
+        }
+      },
+      "finish_reason": "length"
+    },
+    {
+      "i": 8,
+      "wall_s": 8.11,
+      "n_chunks": 21,
+      "first_token_s": 3.493,
+      "usage": {
+        "prompt_tokens": 47,
+        "total_tokens": 71,
+        "completion_tokens": 24,
+        "completion_tokens_details": {
+          "reasoning_tokens": 24
+        }
+      },
+      "finish_reason": "length"
+    },
+    {
+      "i": 9,
+      "wall_s": 8.11,
+      "n_chunks": 21,
+      "first_token_s": 3.492,
+      "usage": {
+        "prompt_tokens": 47,
+        "total_tokens": 71,
+        "completion_tokens": 24,
+        "completion_tokens_details": {
+          "reasoning_tokens": 24
+        }
+      },
+      "finish_reason": "length"
+    },
+    {
+      "i": 10,
+      "wall_s": 8.109,
+      "n_chunks": 21,
+      "first_token_s": 3.491,
+      "usage": {
+        "prompt_tokens": 47,
+        "total_tokens": 71,
+        "completion_tokens": 24,
+        "completion_tokens_details": {
+          "reasoning_tokens": 24
+        }
+      },
+      "finish_reason": "length"
+    },
+    {
+      "i": 11,
+      "wall_s": 8.109,
+      "n_chunks": 21,
+      "first_token_s": 3.49,
+      "usage": {
+        "prompt_tokens": 47,
+        "total_tokens": 71,
+        "completion_tokens": 24,
+        "completion_tokens_details": {
+          "reasoning_tokens": 24
+        }
+      },
+      "finish_reason": "length"
+    }
+  ],
+  "metrics_after": {
+    "vllm:num_requests_running": 0.0,
+    "vllm:num_requests_waiting": 0.0,
+    "vllm:num_requests_waiting_by_reason": 0.0,
+    "vllm:generation_tokens_total": 429.0,
+    "vllm:request_success_total": 17.0,
+    "vllm:inter_token_latency_seconds_count": 412.0,
+    "vllm:inter_token_latency_seconds_sum": 66.49337610637303
+  },
+  "output_dir_listing": [
+    "capture-summary.json",
+    "p2-c12_58f9e1673f9f_63.async_llm.1797840477432754993.pt.trace.json.gz",
+    "p2-c12_58f9e1673f9f_63.async_llm.profiler_out.txt",
+    "p2-c12_dp0_pp0_tp0_dcp0_ep0_rank0.1797840474438480586.pt.trace.json.gz",
+    "p2-c12_dp0_pp0_tp0_dcp0_ep0_rank0.profiler_out.txt",
+    "p2-c12_dp0_pp0_tp1_dcp0_ep1_rank1.1797840474438800295.pt.trace.json.gz",
+    "p2-c12_dp0_pp0_tp1_dcp0_ep1_rank1.profiler_out.txt",
+    "p2-c1_58f9e1673f9f_63.async_llm.1797840449708489575.pt.trace.json.gz",
+    "p2-c1_58f9e1673f9f_63.async_llm.profiler_out.txt",
+    "p2-c1_dp0_pp0_tp0_dcp0_ep0_rank0.1797840445525365335.pt.trace.json.gz",
+    "p2-c1_dp0_pp0_tp0_dcp0_ep0_rank0.profiler_out.txt",
+    "p2-c1_dp0_pp0_tp1_dcp0_ep1_rank1.1797840445525184605.pt.trace.json.gz",
+    "p2-c1_dp0_pp0_tp1_dcp0_ep1_rank1.profiler_out.txt"
+  ]
+}

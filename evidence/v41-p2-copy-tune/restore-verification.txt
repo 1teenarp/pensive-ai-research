@@ -1,0 +1,41 @@
+## host mem (post-restore)
+MemAvailable:   345915820 kB
+Shmem:          637646332 kB
+
+## cgroup memory.numa_stat (shmem per node)
+N0 shmem = N0=233580331008
+N0=0 kB
+N1 shmem = N1=3775963136
+N1=0 kB
+N2 shmem = N2=241205600256
+N2=0 kB
+N3 shmem = N3=174380568576
+N3=0 kB
+
+## worker numa_maps (policy + per-node totals, MB)
+ pid=3934494 policy=[] totals: 
+ pid=3934496 policy=[] totals: 
+
+## EDAC
+mc0 ce=1 ue=0 watch=22698
+
+## Xids since 13:30
+0
+
+## access log
+non-local lines: 0 / total 1
+
+## memsample tail
+2026-12-19T13:44:34+00:00 status=running MemAvailable=329GiB Shmem=608GiB
+2026-12-19T13:44:39+00:00 status=running MemAvailable=329GiB Shmem=608GiB
+2026-12-19T13:44:44+00:00 status=running MemAvailable=329GiB Shmem=608GiB
+Worker_TP0 (pid 551): top-policy=[   5001 prefer:3] mapped-totals: NN3=41MB NN1=1MB NN0=3MB 
+Worker_TP1 (pid 553): top-policy=[   4996 prefer:2] mapped-totals: NN3=0MB NN2=0MB NN1=1MB NN0=1MB 
+--- pid 551 (VLLM::Worker_TP0              ) ---
+  policy:    5001 prefer:3
+  policy:       6 bindings/runtime.cpython-314-x86_64-linux-gnu.so
+  mapped totals (pages->GiB): N3=163.8 N1=3.3 N0=13.8 
+--- pid 553 (VLLM::Worker_TP1              ) ---
+  policy:    4996 prefer:2
+  policy:       6 bindings/runtime.cpython-314-x86_64-linux-gnu.so
+  mapped totals (pages->GiB): N3=1.1 N2=0.1 N1=3.2 N0=3.1 

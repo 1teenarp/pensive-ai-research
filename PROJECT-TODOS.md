@@ -207,22 +207,100 @@ integrity probe, not the flag. Steps (recipe §4 "Stage 3-NB", one variable each
 
 ---
 
-### A8. DeepSeek-V4.1-Flash — ✅ REOPENED + PROVEN + OPTIMIZED + LONG-CONTEXT + P0-PROFILED + P2-PROMOTED (2026-12-14/18, R-084…R-124); serving :8094
+### A8. DeepSeek-V4.1-Flash — ✅ REOPENED + PROVEN + OPTIMIZED + LONG-CONTEXT + P0-PROFILED + P2-PROMOTED + P2.5-PROFILED + P2.3-PROBED + P2.4-SCREENED + P2.8/P1-PROMOTED + P2.7-PROMOTED + P2.7b-PROMOTED (2026-12-14/21, R-084…R-145); serving :8094
 Most-capable model this box can plausibly serve: 763B total (552B backbone + 196B Engram), 16B
 active, 1M native ctx (YaRN ×16 over 65K base — 256K/512K both inside the envelope), MIT,
 vendor-published (P12-clean). 510 GB on disk (FP8 dense + FP4 experts).
 *(Supersede note: the 2026-10-18 "CLOSED — both paths blocked by host RAM" verdict was the
 751-GiB-wall era. On 1003 GiB the FP8 path reopened (R-086) and the optimization arc ran
 R-087…R-098: single-stream 5.09 tok/s, 8-way aggregate 11.9, knee measured R-100.)*
-- **Current state (2026-12-18, after P2 promotion R-124):** FP8 `-1214` on
-  `vllm/vllm-openai:nightly` — cap-90 + `--cpu-offload-params experts` + 6 GiB arena + **seqs 12**
-  + graphs + parsers + **ctx 524288** + **P2 expert-staging overlay** (`P2_EXPERT_STAGING=1`,
-  Triton unique-expert dedup + vectorized UVA→GPU staging, `recipe/experiments/deep_gemm_moe_p2.py`;
-  rollback `P2_EXPERT_STAGING=0`); **12.20 tok/s single (ITL 77.8 ms; +31.9 %), 23.54 tok/s
-  aggregate @ c=12 (R-124 single-pass; fork 24.38; +36.6 %), c=1/2/4/8/12 knee
-  12.20/13.86/17.13/21.21/23.54, broad accuracy 6/6 exact, prefill ~1.15 ms/tok linear, 512K
-  verified end-to-end** (R-122/R-124). Launch margin 10.20 GiB pre-deep, 9.19 GiB post-sweep.
+- **Current state (2026-12-21, after P2.7b R-142/R-143; R-144; validation R-145):** FP8 `-1214` on
+  `vllm/vllm-openai:nightly` — **boundary cap 90.735 (27 full host layers 0–26 offloaded = 90.77
+  GiB/wkr; loading 50.50 GiB) + `--cpu-offload-params experts` + 3 GiB arena** + **seqs 12** +
+  graphs + parsers + **ctx 524288** + **P2/P2.7b overlay** (`P2_EXPERT_STAGING=1`,
+  `P2_CACHE_SLOTS=16`, per-host-layer persistent GPU LFU cache K=16 = 3.78 GiB/rank, overlay
+  `recipe/experiments/deep_gemm_moe_p27.py`; rollback to P2.7 K=4: `P2_CACHE_SLOTS=4
+  CPU_OFFLOAD_GB=87.374`; to P2.8b: `P2_CACHE_SLOTS=0` + 4 GiB arena + `deep_gemm_moe_p2.py`,
+  or `P2_EXPERT_STAGING=0`); **18.61 tok/s single (ITL 49.45 ms; +25.0 % over P2.7 K=4
+  14.89/63.0; +29.5 % over funding control 14.37/65.4; pre-P2 9.25/103.8), 31.79 tok/s aggregate
+  @ c=12 (ITL 368.7 ms; +18.5 % over 26.82/438.9), KV 1,222,746 tok = 2.33× @512K, boundary
+  readback exact (offload 90.77, loading 50.5 GiB, 54 cache-state lines K=16 143.4 MiB/layer),
+  accuracy/deep exact (broad 6/6, 256-token 256/256 logprob 0.0 vs valid chain, 306,875-tok
+  needles verbatim), prefill ~1.15 ms/tok linear, 512K verified end-to-end**. Margin **9.40 GiB
+  launch / 7.00 post-deep** (>5 watch; rollback P2.7 K=4 8.98/6.14, P2.8b 8.51/6.04). R-145
+  promotion validation reproduced all readbacks byte-identically on canonical defaults (c=1 mean
+  18.52/49.75, c=12 31.65/366.7, broad 6/6 exact, 256/256 long gate exact). **P2.7 fresh profile
+  R-140/R-141:** copy 47.28 ms = 79.3 % c=1 wall (84.2 % c=12), overlap 0.3 %/0.0 % (dependency
+  serialized), K=4 hit ~20–25 %. P2.6 closed by dependency analysis (≤~2–3 %); P3/P4 ≤2.5 %.
   History: recipe §0/§6, plan §2.1.
+- **P2.7b ✅ DONE + PROMOTED 2026-12-21 (R-142/R-143; R-144 confirmatory; validation R-145;
+  evidence `evidence/v41-p2-cache-k16/`):** funding control R-142 cap 87.374→90.735 (27 full host
+  layers 0–26 = 90.769 GiB/wkr, loading 50.5 GiB; frees 3.3618 GiB/rank; costs −2.7 % c=1 /
+  −3.1 % c=12) then ONE variable R-143 `P2_CACHE_SLOTS` 4→16 (27×16×8.96 MiB = 3.78 GiB/rank;
+  net margin +0.49 GiB) → **c=1 18.61 tok/s / 49.45 ms (+25.0 % vs R-139; +29.5 % vs control),
+  c=12 31.79 / 368.7 ms (+18.5 % / +22.4 %), margin 9.40/7.00 GiB, accuracy bit-exact** (broad
+  6/6; long gate 256/256 token_ids + logprob 0.0 vs valid R-137-era chain; R-144 showed the
+  09:29 pre-window baseline was a busy-server outlier — verify quiesced `num_requests_running=0`
+  before temp-0 baseline capture; deep 306,875-tok prefill 1.142 ms/tok, needles verbatim, 0
+  preemptions). Canonical defaults updated; K=32 would need another funding layer (+3.73 GiB/rank,
+  ~−3 % drag) — untested.
+- **P2.7 ✅ DONE + PROMOTED 2026-12-20- **P2.7 ✅ DONE + PROMOTED 2026-12-20 (R-137/R-138; validation R-139; evidence
+  `evidence/v41-p2-cache/`):** per-host-layer persistent GPU LFU expert cache K=4 (0.91 GiB/rank,
+  `recipe/experiments/deep_gemm_moe_p27.py`) funded by neutral arena 4→3 GiB. Graph-safe Triton
+  plan/gather/insert kernels, no host sync; cache hits gather HBM→staging instead of UVA; exactly
+  26 per-rank state allocations (52 total). c=1 **12.58→14.76 tok/s / 63.7 ms (+17.3 %)**, c=12
+  **24.95→26.81 (+7.5 %)**, accuracy bit-exact (broad 6/6; 256-token 256/256 token_ids exact +
+  logprob 0.0; deep needles), KV **2.33× @512K**, margin **8.98/6.14 GiB**; K=8 (~1.8 GiB more)
+  would leave ~5.2 GiB post-deep → rejected as thin. Canonical :8094 serving P2.7 (R-139 exact
+  reproduction, 14.89/63.0 single, 26.82/438.9 c12). Rollback: `P2_CACHE_SLOTS=0` + 4 GiB arena +
+  p2 overlay.
+- **P2.8/P1 ✅ DONE + PROMOTED b 2026-12-20 (R-131…R-134; relaunch R-136; evidence
+  `evidence/v41-p2-boundary/`):** offloader commits whole params (checks cap before each param) so
+  fractional windows land exact layers: arena 6→4 GiB neutral (**1,630,343 tok = 3.11× @512K**,
+  margin +2 GiB); cap 90→**87.374** → offload **87.41** = 26×3.36181640625 (layers 0–25
+  offloaded, layer26 fully resident; loading 50.56→**53.86 GiB**), c=1 **12.57/12.58/12.58
+  (ITL 75.5)** = +3.0 %, c=12 **25.21/24.71/24.93 → 24.95 mean**, margin **8.51 pre / 6.04
+  post-deep** → ALL GATES PASS, **promoted to canonical defaults**. Arena 4→3 GiB neutral
+  (**1,222,747 tok = 2.33×**); cap **84.012** → offload **84.05** (25 layers, layers25+26
+  resident; loading 57.22 GiB), c=1 **13.00/72.9 ms** (+6.6 % vs R-124), c=12 25.20 mean, but
+  launch margin 6.28 → **post-deep 4.00 GiB < 5 GiB watch rule → GATE FAIL, not promoted**
+  (deep workspace fixed ~2.3–2.5 GiB; transient expandable_segments retries 0→2→2→4; budget
+  launch margin ≥7.6 GiB for a 5 GiB post-deep gate).
+- **P2.5 ✅ DONE 2026-12-19 (R-125/R-126; evidence `evidence/v41-p2-profile/`):** profiled the
+  promoted P2 step (loopback fork, torch profiler, warmups discarded, first step excluded):
+  c=1 wall **77.55 ms** → **p2_copy (`_p2_copy_unique_kernel`, n=108 = 27 layers × 4) = 65.749 ms
+  = 84.8 %** (copy solo 68.7 %, compute overlap 16.5 %; GPU busy 99.5 %, overlap 1.22×); dedup
+  0.263 ms (0.3 %), moe_gemm 2.998 ms (staged local 1.856 + 13 resident 1.118), fi_gemm 7.423,
+  other 14.884, nccl AR 1.247, mHC 0.822, sparse_mla 0.617; effective copy ~23.2 GB/s (~90 % of
+  bare-copy bench). c=12 trace wall 164.47 ms, copy 142.532 ms (86.6 %, solo 81.2 %) with
+  U≈15/layer vs U≈48 diverse bench ⇒ **step scales with routing union**. P2.4 copy +8 % ≈ +6–7 %
+  single (later screened NEGATIVE); P2.6 overlap bounded (~15 %); one resident host layer ~2.5 ms
+  ≈ 3.3 %/layer single (confirmed by P2.8b/d); P3/P4 still negligible. Canonical :8094 restored unchanged.
+- **P2.3 ✅ DONE 2026-12-19 (R-127/R-128; evidence `evidence/v41-p2-routing/`):** routing-union
+  probe on a `--enable-return-routed-experts` loopback fork (uint16 .npy `(num_tokens-1,40,6)`,
+  logical ids before P2 remap; 6×c1 diverse + 12×c12 24-tok bench-mimic prompts). **c=12** U_mean
+  **20.22**, steady (8+) **23.55**, min 6/max 41, p50 21, p90 29; per-layer mean 16.6–25.6 flat;
+  steady copy ≈5.57 GiB/step. **c=1** U=6.00 exactly (dedup neutral). **Skew:** distinct 80.3/384,
+  top1 11.4 %, top8 47.7 %, top16 65.1 %, top10 %=87.7 %, norm-entropy 0.614. **Stability:** c12
+  Jaccard 0.404 / prev-union contains 55.5 %; c1 0.239/35.4 %. **Hot-set coverage:** H=4 13.9 %
+  @0.94 GiB, H=8 23.4 % @1.89, H=16 37.0 % @3.78, **H=32 55.1 % @7.56 GiB**, H=64 74.3 % @15.1
+  (no fit); c1→c12 transfer −9 pts. U ramps with divergence (~7 fill → ~24 probe → ≈48 diverse
+  bench) so coverage is an upper bound. **Decision:** static P2.7 frequency cache is margin-blocked
+  (H=32 breaches ≥5 GiB post-sweep watch); dynamic union-minus-prev-union delta staging is the
+  viable P2.7 shape. Canonical :8094 restored unchanged.
+- **P2.4 ✅ DONE 2026-12-19 (R-129/R-130; evidence `evidence/v41-p2-copy-tune/`): clean
+  NEGATIVE/NULL for kernel tuning.** Bare-container screen on exact TP2 expert shapes (both GPUs,
+  23 variants × 2 sets, all `copy_ok=True`): every Triton variant **25.4–25.6 GB/s = 91 % of the
+  28.0 GB/s bulk-DMA ceiling**; block 2048–16384 × warps 4/8 × `.cg`/`.cv`/`.cs` × `evict_first` ×
+  contiguity hint × 1D grid order all ±0.1 %; fused 1-launch-per-layer / persistent grid-stride
+  only −0.29 % c=1 / −0.04 % c=12. Promoted `flat_i64 block=4096` already optimal; the 25.5→28.0
+  gap is the UVA source-read path; in-server 23.2-vs-25.6 gap is NOT launch structure (suspects:
+  offload-pool page placement/faulting + graph-replay bookkeeping). No fork justified; canonical
+  :8094 restored unchanged. **P2.8/P1 boundary cap + arena squeeze DONE 2026-12-20**: b promoted
+  (cap 87.374 + arena 4 GiB, +3.0 % single, margin 8.51/6.04); d two layers rejected (post-deep
+  4.00 < 5 watch). **P2.7 cache DONE + PROMOTED 2026-12-20**: K=4 LFU cache + arena 3 GiB →
+  +17.3 % single / +7.5 % c12. **Fresh profile R-140/R-141** closed P2.6 by dependency analysis
+  (≤~2–3 %) and re-ranked P3/P4 ≤2.5 %; **P2.7b K=16 promoted 2026-12-21 (top bullets).**
 - **Open:**
   - **NEXT — TP2 optimization ladders (2026-12-18, prioritized; mainline stays TP2):**
     `recipe/DEEPSEEK-V41-TP2-OPTIMIZATION-PLAN.md` — distilled from the padded-TP3 lower-level
@@ -241,14 +319,15 @@ R-087…R-098: single-stream 5.09 tok/s, 8-way aggregate 11.9, knee measured R-1
       duplicate-bytes). Win: Triton dedup (0.028 ms) + int64 copy unique experts at 25.6 GB/s
       (91 % bulk DMA) → c=1 12.20 tok/s/77.8 ms (+31.9 %), c=12 23.54/497.7 ms (+36.6 %),
       broad accuracy 6/6 exact (R-122/R-124). Canonical :8094 serving P2.
-      Remaining ladder in plan §2.1 "NEXT PLANNED" priority order: (1) P2.5 profile promoted
-      P2 step first, (2) P2.3 routing-skew union probe (`--enable-return-routed-experts`), (3) P2.4
-      copy-engine/Triton last ~8 % headroom, (4) P2.6 overlap/prefetch, (5) P2.7 hot-expert
-      persistent cache (needs routing stability proof), (6) P2.8/P1 boundary cap + arena squeeze,
-      (7) P3/P4 re-rank after P2.5.
-    - **P1 (cheap support):** offload tensor-boundary cap tuning + KV arena squeeze (6→4 proved
-      neutral/+2.1 GiB; try 4→3 GiB and boundary-aligned cap steps to move a full host layer —
-      ~3.36 GiB/rank/layer, ~3.3 % single each; stop at post-deep margin <5 GiB).
+      Ladder continuation: (1) **P2.7 K=4 DONE + PROMOTED (R-137/R-138; R-139)**, then fresh
+      profile R-140/R-141 (copy 79.3/84.2 %, overlap 0.3/0.0 %); (2) **P2.7b funded K=16 DONE +
+      PROMOTED 2026-12-21 (R-142/R-143; R-144; R-145)**: cap 90.735 (27 host layers) + K=16 cache
+      → 18.61 tok/s / 49.45 ms c=1 (+25.0 %), 31.79 / 368.7 ms c=12 (+18.5 %), margin 9.40/7.00;
+      (3) P2.6 dependency-bound (≤~2–3 %) / P3/P4 ≤2.5 % — parked; next candidate K=32 (unfunded).
+    - **P1 / P2.8 ✅ DONE + PROMOTED b 2026-12-20 (R-131…R-134; R-136):** offload tensor-boundary
+      cap tuning + KV arena squeeze — arena 4 GiB neutral (3.11×), cap **87.374** → 26 full layers
+      offloaded / layer26 resident (+3.0 % single, margin 8.51/6.04); cap **84.012** + arena 3 GiB
+      → two resident layers (+6.6 % single) but post-deep 4.00 GiB < 5 watch → rejected.
     - **P3 (deferred):** Engram/logits collectives measured ≤0.4 ms/step at c=1 (all-gather
       0.026 ms + gather/logits 0.39 ms) → revisit only after P2 shifts the floor.
     - **P4 (deferred):** SM120 attention leftovers (sparse MLA 0.61 ms, mHC 0.78 ms; dense GEMMs
@@ -270,8 +349,8 @@ R-087…R-098: single-stream 5.09 tok/s, 8-way aggregate 11.9, knee measured R-1
     pinned-allocator ghost pages ignore the process mempolicy**, and c=1 was exact / c=12 noise;
     worker `numactl` NUMA is retired as a lever. E2a arena 6→4 GiB neutral / +2.1 GiB margin
     (R-108); E2b cap 90→88 **small win +1.0 % single (9.34 tok/s / 102.9 ms), +1.1 % aggregate
-    (17.42), margin 11.7 pre / 8.9 post-deep, KV concurrency 4.66→3.11×** (R-109) — held
-    unpromoted (below user's ≥10 % bar). E2c (cap→84) and E5 (seqs→16) **not run**. Plan + results:
+    (17.42), margin 11.7 pre / 8.9 post-deep, KV concurrency 4.66→3.11×** (R-109) — superseded by
+    P2.8b promotion (cap 87.374 + arena 4 GiB, R-132). E2c/E5 superseded/not run. Plan + results:
     `recipe/DEEPSEEK-V41-THROUGHPUT-CAMPAIGN.md`; mechanism: KNOWLEDGE §1 ghost-pages entry,
     RUN-LOG R-103/R-106/R-108/R-109.
   - **Upstream watch:** vllm#75012 (SM120 V4.1 KV-layout integration gap — filed 2026-12-16) and

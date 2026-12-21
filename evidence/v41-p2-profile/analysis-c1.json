@@ -1,0 +1,1235 @@
+{
+  "dir": "/var/tmp/p2-profile",
+  "prefix": "p2-c1",
+  "exclude": [
+    1
+  ],
+  "files": [
+    "/var/tmp/p2-profile/p2-c1_dp0_pp0_tp0_dcp0_ep0_rank0.1797658023434258816.pt.trace.json.gz",
+    "/var/tmp/p2-profile/p2-c1_dp0_pp0_tp1_dcp0_ep1_rank1.1797658023432684219.pt.trace.json.gz"
+  ],
+  "ranks": {
+    "rank0": [
+      {
+        "ext": 480,
+        "wall_ms": 77.2200107421875,
+        "busy_ms": 76.8618916015625,
+        "idle_ms": 0.35811914062499284,
+        "kernel_sum_ms": 93.81311199999999,
+        "overlap_x": 1.2205412857428672,
+        "components": {
+          "other_elems_index": 14.616495999999996,
+          "gather_embed_logits": 0.36044700000000013,
+          "nccl_allreduce": 0.5347200000000001,
+          "mhc": 0.8182120000000006,
+          "fi_gemm": 7.345224000000001,
+          "sparse_mla": 0.6102409999999999,
+          "p2_dedup": 0.26271900000000004,
+          "p2_copy": 66.156381,
+          "uncat": 0.09574400000000001,
+          "moe_gemm": 2.986048,
+          "nccl_allgather": 0.02688
+        },
+        "counts": {
+          "other_elems_index": 808,
+          "gather_embed_logits": 130,
+          "nccl_allreduce": 81,
+          "mhc": 160,
+          "fi_gemm": 210,
+          "sparse_mla": 80,
+          "p2_dedup": 27,
+          "p2_copy": 108,
+          "uncat": 81,
+          "moe_gemm": 88,
+          "nccl_allgather": 4
+        },
+        "sampled_ms": 77.3,
+        "gpu_busy_pct_sampled": 99.61190168175938,
+        "copy_active_pct": 85.38163001293661,
+        "copy_overlap_pct": 16.041397153945667,
+        "copy_solo_pct": 69.34023285899094,
+        "occ_patterns": [
+          [
+            "p2_copy",
+            536
+          ],
+          [
+            "other_elems_index+p2_copy",
+            92
+          ],
+          [
+            "moe_gemm",
+            25
+          ],
+          [
+            "fi_gemm",
+            25
+          ],
+          [
+            "fi_gemm+other_elems_index+p2_copy",
+            24
+          ],
+          [
+            "other_elems_index",
+            22
+          ],
+          [
+            "mhc",
+            9
+          ],
+          [
+            "fi_gemm+p2_copy",
+            8
+          ],
+          [
+            "sparse_mla",
+            7
+          ],
+          [
+            "fi_gemm+moe_gemm",
+            6
+          ],
+          [
+            "fi_gemm+p2_dedup",
+            5
+          ],
+          [
+            "fi_gemm+other_elems_index",
+            4
+          ]
+        ]
+      },
+      {
+        "ext": 959,
+        "wall_ms": 77.73143359375,
+        "busy_ms": 77.3776904296875,
+        "idle_ms": 0.35374316406249307,
+        "kernel_sum_ms": 95.245717,
+        "overlap_x": 1.2309196161204763,
+        "components": {
+          "other_elems_index": 15.430312999999998,
+          "gather_embed_logits": 0.35897700000000005,
+          "nccl_allreduce": 0.5311350000000001,
+          "mhc": 0.8170550000000006,
+          "fi_gemm": 7.458951999999997,
+          "sparse_mla": 0.6125439999999998,
+          "p2_dedup": 0.26227399999999995,
+          "p2_copy": 66.66524499999998,
+          "uncat": 0.09507200000000003,
+          "moe_gemm": 2.9880699999999987,
+          "nccl_allgather": 0.02608
+        },
+        "counts": {
+          "other_elems_index": 808,
+          "gather_embed_logits": 130,
+          "nccl_allreduce": 81,
+          "mhc": 160,
+          "fi_gemm": 210,
+          "sparse_mla": 80,
+          "p2_dedup": 27,
+          "p2_copy": 108,
+          "uncat": 81,
+          "moe_gemm": 88,
+          "nccl_allgather": 4
+        },
+        "sampled_ms": 77.8,
+        "gpu_busy_pct_sampled": 99.48586118251929,
+        "copy_active_pct": 85.8611825192802,
+        "copy_overlap_pct": 17.737789203084834,
+        "copy_solo_pct": 68.12339331619538,
+        "occ_patterns": [
+          [
+            "p2_copy",
+            530
+          ],
+          [
+            "other_elems_index+p2_copy",
+            101
+          ],
+          [
+            "moe_gemm",
+            25
+          ],
+          [
+            "fi_gemm",
+            25
+          ],
+          [
+            "fi_gemm+other_elems_index+p2_copy",
+            20
+          ],
+          [
+            "other_elems_index",
+            17
+          ],
+          [
+            "fi_gemm+p2_copy",
+            17
+          ],
+          [
+            "mhc",
+            10
+          ],
+          [
+            "sparse_mla",
+            8
+          ],
+          [
+            "nccl_allreduce",
+            5
+          ],
+          [
+            "fi_gemm+moe_gemm",
+            5
+          ],
+          [
+            "idle",
+            4
+          ]
+        ]
+      },
+      {
+        "ext": 1438,
+        "wall_ms": 77.4127470703125,
+        "busy_ms": 77.0560205078125,
+        "idle_ms": 0.35672656250000045,
+        "kernel_sum_ms": 93.871153,
+        "overlap_x": 1.2182195807851595,
+        "components": {
+          "other_elems_index": 15.182411000000002,
+          "gather_embed_logits": 0.3603859999999999,
+          "nccl_allreduce": 0.5212809999999999,
+          "mhc": 0.8211820000000005,
+          "fi_gemm": 6.645283000000003,
+          "sparse_mla": 0.6144330000000001,
+          "p2_dedup": 0.260354,
+          "p2_copy": 66.34191999999999,
+          "uncat": 0.094976,
+          "moe_gemm": 3.001439000000001,
+          "nccl_allgather": 0.027488
+        },
+        "counts": {
+          "other_elems_index": 808,
+          "gather_embed_logits": 130,
+          "nccl_allreduce": 81,
+          "mhc": 160,
+          "fi_gemm": 210,
+          "sparse_mla": 80,
+          "p2_dedup": 27,
+          "p2_copy": 108,
+          "uncat": 81,
+          "moe_gemm": 88,
+          "nccl_allgather": 4
+        },
+        "sampled_ms": 77.5,
+        "gpu_busy_pct_sampled": 99.48387096774194,
+        "copy_active_pct": 85.54838709677419,
+        "copy_overlap_pct": 16.0,
+        "copy_solo_pct": 69.54838709677419,
+        "occ_patterns": [
+          [
+            "p2_copy",
+            539
+          ],
+          [
+            "other_elems_index+p2_copy",
+            99
+          ],
+          [
+            "moe_gemm",
+            28
+          ],
+          [
+            "fi_gemm",
+            24
+          ],
+          [
+            "other_elems_index",
+            20
+          ],
+          [
+            "fi_gemm+other_elems_index+p2_copy",
+            16
+          ],
+          [
+            "fi_gemm+p2_copy",
+            9
+          ],
+          [
+            "mhc",
+            7
+          ],
+          [
+            "sparse_mla",
+            6
+          ],
+          [
+            "nccl_allreduce",
+            6
+          ],
+          [
+            "fi_gemm+other_elems_index",
+            5
+          ],
+          [
+            "idle",
+            4
+          ]
+        ]
+      },
+      {
+        "ext": 1917,
+        "wall_ms": 77.629291015625,
+        "busy_ms": 77.2588564453125,
+        "idle_ms": 0.37043457031249716,
+        "kernel_sum_ms": 94.836515,
+        "overlap_x": 1.227516421591482,
+        "components": {
+          "other_elems_index": 15.377562999999991,
+          "gather_embed_logits": 0.35843200000000003,
+          "nccl_allreduce": 0.5324789999999998,
+          "mhc": 0.8209930000000003,
+          "fi_gemm": 7.210502000000003,
+          "sparse_mla": 0.616257,
+          "p2_dedup": 0.26387,
+          "p2_copy": 66.54124600000002,
+          "uncat": 0.09616000000000001,
+          "moe_gemm": 2.9919729999999998,
+          "nccl_allgather": 0.027039999999999998
+        },
+        "counts": {
+          "other_elems_index": 808,
+          "gather_embed_logits": 130,
+          "nccl_allreduce": 81,
+          "mhc": 160,
+          "fi_gemm": 210,
+          "sparse_mla": 80,
+          "p2_dedup": 27,
+          "p2_copy": 108,
+          "uncat": 81,
+          "moe_gemm": 88,
+          "nccl_allgather": 4
+        },
+        "sampled_ms": 77.7,
+        "gpu_busy_pct_sampled": 98.97039897039897,
+        "copy_active_pct": 85.84298584298584,
+        "copy_overlap_pct": 17.245817245817246,
+        "copy_solo_pct": 68.5971685971686,
+        "occ_patterns": [
+          [
+            "p2_copy",
+            533
+          ],
+          [
+            "other_elems_index+p2_copy",
+            100
+          ],
+          [
+            "moe_gemm",
+            25
+          ],
+          [
+            "other_elems_index",
+            23
+          ],
+          [
+            "fi_gemm+other_elems_index+p2_copy",
+            19
+          ],
+          [
+            "fi_gemm",
+            18
+          ],
+          [
+            "fi_gemm+p2_copy",
+            15
+          ],
+          [
+            "idle",
+            8
+          ],
+          [
+            "sparse_mla",
+            7
+          ],
+          [
+            "nccl_allreduce",
+            6
+          ],
+          [
+            "fi_gemm+moe_gemm",
+            6
+          ],
+          [
+            "fi_gemm+other_elems_index",
+            5
+          ]
+        ]
+      },
+      {
+        "ext": 2396,
+        "wall_ms": 77.7645546875,
+        "busy_ms": 77.4062724609375,
+        "idle_ms": 0.3582822265624941,
+        "kernel_sum_ms": 94.59555,
+        "overlap_x": 1.2220656930320077,
+        "components": {
+          "other_elems_index": 15.170447999999999,
+          "gather_embed_logits": 0.358463,
+          "nccl_allreduce": 0.536546,
+          "mhc": 0.8214410000000006,
+          "fi_gemm": 7.043179999999999,
+          "sparse_mla": 0.6167040000000004,
+          "p2_dedup": 0.261056,
+          "p2_copy": 66.66752099999998,
+          "uncat": 0.09487900000000005,
+          "moe_gemm": 2.999136,
+          "nccl_allgather": 0.026176
+        },
+        "counts": {
+          "other_elems_index": 810,
+          "gather_embed_logits": 130,
+          "nccl_allreduce": 81,
+          "mhc": 160,
+          "fi_gemm": 210,
+          "sparse_mla": 80,
+          "p2_dedup": 27,
+          "p2_copy": 108,
+          "uncat": 81,
+          "moe_gemm": 88,
+          "nccl_allgather": 4
+        },
+        "sampled_ms": 77.8,
+        "gpu_busy_pct_sampled": 99.3573264781491,
+        "copy_active_pct": 85.8611825192802,
+        "copy_overlap_pct": 16.580976863753214,
+        "copy_solo_pct": 69.280205655527,
+        "occ_patterns": [
+          [
+            "p2_copy",
+            539
+          ],
+          [
+            "other_elems_index+p2_copy",
+            96
+          ],
+          [
+            "moe_gemm",
+            28
+          ],
+          [
+            "fi_gemm",
+            26
+          ],
+          [
+            "fi_gemm+other_elems_index+p2_copy",
+            24
+          ],
+          [
+            "other_elems_index",
+            19
+          ],
+          [
+            "mhc",
+            10
+          ],
+          [
+            "fi_gemm+p2_copy",
+            9
+          ],
+          [
+            "idle",
+            5
+          ],
+          [
+            "sparse_mla",
+            5
+          ],
+          [
+            "fi_gemm+moe_gemm",
+            5
+          ],
+          [
+            "nccl_allreduce",
+            4
+          ]
+        ]
+      }
+    ],
+    "rank1": [
+      {
+        "ext": 480,
+        "wall_ms": 77.22055078125,
+        "busy_ms": 76.88458203125,
+        "idle_ms": 0.33596874999999216,
+        "kernel_sum_ms": 93.18407499999999,
+        "overlap_x": 1.2119995002655408,
+        "components": {
+          "other_elems_index": 14.39094600000002,
+          "gather_embed_logits": 0.363423,
+          "nccl_allreduce": 2.2051359999999987,
+          "mhc": 0.8231690000000003,
+          "fi_gemm": 6.930314999999998,
+          "sparse_mla": 0.616646,
+          "p2_dedup": 0.263942,
+          "p2_copy": 64.46552000000001,
+          "uncat": 0.09737600000000005,
+          "moe_gemm": 2.9990249999999987,
+          "nccl_allgather": 0.028576999999999998
+        },
+        "counts": {
+          "other_elems_index": 808,
+          "gather_embed_logits": 130,
+          "nccl_allreduce": 81,
+          "mhc": 160,
+          "fi_gemm": 210,
+          "sparse_mla": 80,
+          "p2_dedup": 27,
+          "p2_copy": 108,
+          "uncat": 81,
+          "moe_gemm": 88,
+          "nccl_allgather": 4
+        },
+        "sampled_ms": 77.3,
+        "gpu_busy_pct_sampled": 99.87063389391979,
+        "copy_active_pct": 83.05304010349289,
+        "copy_overlap_pct": 15.523932729624839,
+        "copy_solo_pct": 67.52910737386804,
+        "occ_patterns": [
+          [
+            "p2_copy",
+            522
+          ],
+          [
+            "other_elems_index+p2_copy",
+            92
+          ],
+          [
+            "fi_gemm",
+            25
+          ],
+          [
+            "moe_gemm",
+            22
+          ],
+          [
+            "nccl_allreduce",
+            22
+          ],
+          [
+            "other_elems_index",
+            21
+          ],
+          [
+            "fi_gemm+other_elems_index+p2_copy",
+            15
+          ],
+          [
+            "fi_gemm+p2_copy",
+            13
+          ],
+          [
+            "mhc",
+            8
+          ],
+          [
+            "sparse_mla",
+            7
+          ],
+          [
+            "gather_embed_logits",
+            7
+          ],
+          [
+            "fi_gemm+moe_gemm",
+            6
+          ]
+        ]
+      },
+      {
+        "ext": 959,
+        "wall_ms": 77.7306025390625,
+        "busy_ms": 77.390431640625,
+        "idle_ms": 0.34017089843750625,
+        "kernel_sum_ms": 95.65580800000001,
+        "overlap_x": 1.2360159514834244,
+        "components": {
+          "other_elems_index": 14.633476000000007,
+          "gather_embed_logits": 0.3636499999999999,
+          "nccl_allreduce": 2.0090349999999995,
+          "mhc": 0.823588,
+          "fi_gemm": 8.655074,
+          "sparse_mla": 0.6177300000000001,
+          "p2_dedup": 0.264384,
+          "p2_copy": 65.15976299999998,
+          "uncat": 0.097792,
+          "moe_gemm": 3.0017479999999983,
+          "nccl_allgather": 0.029568000000000004
+        },
+        "counts": {
+          "other_elems_index": 808,
+          "gather_embed_logits": 130,
+          "nccl_allreduce": 81,
+          "mhc": 160,
+          "fi_gemm": 210,
+          "sparse_mla": 80,
+          "p2_dedup": 27,
+          "p2_copy": 108,
+          "uncat": 81,
+          "moe_gemm": 88,
+          "nccl_allgather": 4
+        },
+        "sampled_ms": 77.8,
+        "gpu_busy_pct_sampled": 99.48586118251929,
+        "copy_active_pct": 83.67609254498714,
+        "copy_overlap_pct": 17.60925449871465,
+        "copy_solo_pct": 66.0668380462725,
+        "occ_patterns": [
+          [
+            "p2_copy",
+            514
+          ],
+          [
+            "other_elems_index+p2_copy",
+            91
+          ],
+          [
+            "fi_gemm",
+            26
+          ],
+          [
+            "moe_gemm",
+            25
+          ],
+          [
+            "fi_gemm+other_elems_index+p2_copy",
+            23
+          ],
+          [
+            "fi_gemm+p2_copy",
+            23
+          ],
+          [
+            "other_elems_index",
+            21
+          ],
+          [
+            "nccl_allreduce",
+            20
+          ],
+          [
+            "mhc",
+            10
+          ],
+          [
+            "sparse_mla",
+            7
+          ],
+          [
+            "fi_gemm+moe_gemm",
+            6
+          ],
+          [
+            "idle",
+            4
+          ]
+        ]
+      },
+      {
+        "ext": 1438,
+        "wall_ms": 77.4121357421875,
+        "busy_ms": 77.0709482421875,
+        "idle_ms": 0.34118750000000375,
+        "kernel_sum_ms": 95.38067600000001,
+        "overlap_x": 1.2375697740253055,
+        "components": {
+          "other_elems_index": 14.76323500000001,
+          "gather_embed_logits": 0.36496399999999984,
+          "nccl_allreduce": 1.7658669999999994,
+          "mhc": 0.8262490000000002,
+          "fi_gemm": 8.567960999999995,
+          "sparse_mla": 0.62058,
+          "p2_dedup": 0.26435300000000006,
+          "p2_copy": 65.084181,
+          "uncat": 0.09721500000000005,
+          "moe_gemm": 2.9988390000000016,
+          "nccl_allgather": 0.027232
+        },
+        "counts": {
+          "other_elems_index": 808,
+          "gather_embed_logits": 130,
+          "nccl_allreduce": 81,
+          "mhc": 160,
+          "fi_gemm": 210,
+          "sparse_mla": 80,
+          "p2_dedup": 27,
+          "p2_copy": 108,
+          "uncat": 81,
+          "moe_gemm": 88,
+          "nccl_allgather": 4
+        },
+        "sampled_ms": 77.5,
+        "gpu_busy_pct_sampled": 99.35483870967742,
+        "copy_active_pct": 84.12903225806451,
+        "copy_overlap_pct": 17.93548387096774,
+        "copy_solo_pct": 66.19354838709677,
+        "occ_patterns": [
+          [
+            "p2_copy",
+            513
+          ],
+          [
+            "other_elems_index+p2_copy",
+            92
+          ],
+          [
+            "moe_gemm",
+            24
+          ],
+          [
+            "fi_gemm",
+            24
+          ],
+          [
+            "fi_gemm+other_elems_index+p2_copy",
+            24
+          ],
+          [
+            "fi_gemm+p2_copy",
+            23
+          ],
+          [
+            "other_elems_index",
+            20
+          ],
+          [
+            "nccl_allreduce",
+            19
+          ],
+          [
+            "mhc",
+            7
+          ],
+          [
+            "sparse_mla",
+            6
+          ],
+          [
+            "idle",
+            5
+          ],
+          [
+            "fi_gemm+other_elems_index",
+            5
+          ]
+        ]
+      },
+      {
+        "ext": 1917,
+        "wall_ms": 77.6312421875,
+        "busy_ms": 77.2779189453125,
+        "idle_ms": 0.3533232421874999,
+        "kernel_sum_ms": 94.75333599999999,
+        "overlap_x": 1.2261372626643112,
+        "components": {
+          "other_elems_index": 15.317661000000003,
+          "gather_embed_logits": 0.36173,
+          "nccl_allreduce": 1.9641430000000006,
+          "mhc": 0.8248690000000002,
+          "fi_gemm": 7.180528999999998,
+          "sparse_mla": 0.621477,
+          "p2_dedup": 0.265218,
+          "p2_copy": 65.090547,
+          "uncat": 0.09753900000000006,
+          "moe_gemm": 3.0011440000000005,
+          "nccl_allgather": 0.028479000000000004
+        },
+        "counts": {
+          "other_elems_index": 808,
+          "gather_embed_logits": 130,
+          "nccl_allreduce": 81,
+          "mhc": 160,
+          "fi_gemm": 210,
+          "sparse_mla": 80,
+          "p2_dedup": 27,
+          "p2_copy": 108,
+          "uncat": 81,
+          "moe_gemm": 88,
+          "nccl_allgather": 4
+        },
+        "sampled_ms": 77.7,
+        "gpu_busy_pct_sampled": 99.35649935649936,
+        "copy_active_pct": 84.04118404118404,
+        "copy_overlap_pct": 16.98841698841699,
+        "copy_solo_pct": 67.05276705276705,
+        "occ_patterns": [
+          [
+            "p2_copy",
+            521
+          ],
+          [
+            "other_elems_index+p2_copy",
+            100
+          ],
+          [
+            "moe_gemm",
+            24
+          ],
+          [
+            "nccl_allreduce",
+            23
+          ],
+          [
+            "other_elems_index",
+            22
+          ],
+          [
+            "fi_gemm+other_elems_index+p2_copy",
+            22
+          ],
+          [
+            "fi_gemm",
+            18
+          ],
+          [
+            "fi_gemm+p2_copy",
+            10
+          ],
+          [
+            "sparse_mla",
+            7
+          ],
+          [
+            "fi_gemm+moe_gemm",
+            6
+          ],
+          [
+            "idle",
+            5
+          ],
+          [
+            "mhc",
+            5
+          ]
+        ]
+      },
+      {
+        "ext": 2396,
+        "wall_ms": 77.7637548828125,
+        "busy_ms": 77.42439453125,
+        "idle_ms": 0.33936035156250455,
+        "kernel_sum_ms": 93.54139500000001,
+        "overlap_x": 1.2081643720474284,
+        "components": {
+          "other_elems_index": 13.957376000000012,
+          "gather_embed_logits": 0.36249799999999993,
+          "nccl_allreduce": 1.8726819999999993,
+          "mhc": 0.826246,
+          "fi_gemm": 7.188810000000001,
+          "sparse_mla": 0.6222460000000001,
+          "p2_dedup": 0.26352,
+          "p2_copy": 65.31381499999999,
+          "uncat": 0.09773000000000008,
+          "moe_gemm": 3.0079599999999984,
+          "nccl_allgather": 0.028512
+        },
+        "counts": {
+          "other_elems_index": 810,
+          "gather_embed_logits": 130,
+          "nccl_allreduce": 81,
+          "mhc": 160,
+          "fi_gemm": 210,
+          "sparse_mla": 80,
+          "p2_dedup": 27,
+          "p2_copy": 108,
+          "uncat": 81,
+          "moe_gemm": 88,
+          "nccl_allgather": 4
+        },
+        "sampled_ms": 77.8,
+        "gpu_busy_pct_sampled": 99.48586118251929,
+        "copy_active_pct": 84.06169665809769,
+        "copy_overlap_pct": 15.167095115681233,
+        "copy_solo_pct": 68.89460154241645,
+        "occ_patterns": [
+          [
+            "p2_copy",
+            536
+          ],
+          [
+            "other_elems_index+p2_copy",
+            84
+          ],
+          [
+            "moe_gemm",
+            27
+          ],
+          [
+            "fi_gemm",
+            25
+          ],
+          [
+            "fi_gemm+other_elems_index+p2_copy",
+            24
+          ],
+          [
+            "other_elems_index",
+            18
+          ],
+          [
+            "nccl_allreduce",
+            17
+          ],
+          [
+            "mhc",
+            11
+          ],
+          [
+            "fi_gemm+p2_copy",
+            10
+          ],
+          [
+            "fi_gemm+moe_gemm",
+            6
+          ],
+          [
+            "fi_gemm+other_elems_index",
+            5
+          ],
+          [
+            "sparse_mla",
+            5
+          ]
+        ]
+      }
+    ]
+  },
+  "avg": {
+    "fi_gemm": {
+      "mean": 7.4225829999999995,
+      "min": 6.645283000000003,
+      "max": 8.655074,
+      "sd": 0.6314206175162471
+    },
+    "gather_embed_logits": {
+      "mean": 0.361297,
+      "min": 0.35843200000000003,
+      "max": 0.36496399999999984,
+      "sd": 0.002197905047994523
+    },
+    "mhc": {
+      "mean": 0.8223004000000004,
+      "min": 0.8170550000000006,
+      "max": 0.8262490000000002,
+      "sd": 0.002968117322478826
+    },
+    "moe_gemm": {
+      "mean": 2.9975381999999997,
+      "min": 2.986048,
+      "max": 3.0079599999999984,
+      "sd": 0.006431585680063628
+    },
+    "nccl_allgather": {
+      "mean": 0.0276032,
+      "min": 0.02608,
+      "max": 0.029568000000000004,
+      "sd": 0.0010839732284517003
+    },
+    "nccl_allreduce": {
+      "mean": 1.2473023999999997,
+      "min": 0.5212809999999999,
+      "max": 2.2051359999999987,
+      "sd": 0.7235658050010653
+    },
+    "other_elems_index": {
+      "mean": 14.883992500000003,
+      "min": 13.957376000000012,
+      "max": 15.430312999999998,
+      "sd": 0.4638819792824943
+    },
+    "p2_copy": {
+      "mean": 65.7486139,
+      "min": 64.46552000000001,
+      "max": 66.66752099999998,
+      "sd": 0.7673202173522364
+    },
+    "p2_dedup": {
+      "mean": 0.263169,
+      "min": 0.260354,
+      "max": 0.265218,
+      "sd": 0.0014724514253448345
+    },
+    "sparse_mla": {
+      "mean": 0.6168858,
+      "min": 0.6102409999999999,
+      "max": 0.6222460000000001,
+      "sd": 0.003656192221423855
+    },
+    "uncat": {
+      "mean": 0.09644830000000003,
+      "min": 0.09487900000000005,
+      "max": 0.097792,
+      "sd": 0.0011484813494349936
+    },
+    "wall_ms": {
+      "mean": 77.55163232421876,
+      "min": 77.2200107421875,
+      "max": 77.7645546875
+    },
+    "busy_ms": {
+      "mean": 77.20090068359376,
+      "min": 76.8618916015625,
+      "max": 77.42439453125
+    },
+    "idle_ms": {
+      "mean": 0.3507316406249984,
+      "min": 0.33596874999999216,
+      "max": 0.37043457031249716
+    },
+    "kernel_sum_ms": {
+      "mean": 94.4877337,
+      "min": 93.18407499999999,
+      "max": 95.65580800000001
+    },
+    "overlap_x": {
+      "mean": 1.2239149457758003,
+      "min": 1.2081643720474284,
+      "max": 1.2375697740253055
+    },
+    "gpu_busy_pct_sampled": {
+      "mean": 99.44630536057038,
+      "min": 98.97039897039897,
+      "max": 99.87063389391979
+    },
+    "copy_active_pct": {
+      "mean": 84.74564135970833,
+      "min": 83.05304010349289,
+      "max": 85.8611825192802
+    },
+    "copy_overlap_pct": {
+      "mean": 16.68301636700064,
+      "min": 15.167095115681233,
+      "max": 17.93548387096774
+    },
+    "copy_solo_pct": {
+      "mean": 68.0626249927077,
+      "min": 66.0668380462725,
+      "max": 69.54838709677419
+    },
+    "counts": {
+      "fi_gemm": 210,
+      "gather_embed_logits": 130,
+      "mhc": 160,
+      "moe_gemm": 88,
+      "nccl_allgather": 4,
+      "nccl_allreduce": 81,
+      "other_elems_index": 808.4,
+      "p2_copy": 108,
+      "p2_dedup": 27,
+      "sparse_mla": 80,
+      "uncat": 81
+    }
+  },
+  "top_names": [
+    {
+      "name": "_p2_copy_unique_kernel",
+      "mean_ms": 65.74861389999984,
+      "mean_count": 108.0
+    },
+    {
+      "name": "void vllm::act_and_mul_kernel<c10::BFloat16, __nv_bfloat162, &(c10::BFloat16 vllm::silu_kernel<c10::BFloat16>(c10::BFloat16 const&, float)), &(__nv_bfloat162 vllm::packed_silu_kernel<__nv_bfloat162>(__nv_bfloat162 const&, float)), true, true, true, false>(c10::BFloat16*, c10::BFloat16 const*, int, float, float, float)",
+      "mean_ms": 9.209142499999988,
+      "mean_count": 40.0
+    },
+    {
+      "name": "_ZN7cutlass13device_kernelIN10flashinfer4gemm53DeviceGemmMxfp8GemmSm120___nv_bfloat16_128_32_128true9Sm12xOnlyINS_4gemm6kernel13GemmUniversalIN4cute5tupleIJiiiiEEENS5_10collective13CollectiveMmaINS5_42MainloopSm120TmaWarpSpecializedBlockScaledILi4ELi3ENS9_IJNS8_1CILi1EEESF_SF_EEENS5_51KernelTmaWarpSpecializedCooperativeBlockScaledSm120ILi3EEEEENS9_IJNSE_ILi128EEENSE_ILi32EEESK_EEENS9_IJNS_12float_e4m3_tENS_13float_ue8m0_tEEEENS9_IJNS9_IJlSF_lEEENS8_6LayoutINS9_IJNS9_IJNS9_IJSL_NSE_ILi4EEEEEEiEEESU_NS9_IJSF_iEEEEEENS9_IJNS9_IJNS9_IJNSE_ILi16EEESS_EEEiEEENS9_IJNS9_IJNSE_ILi0EEESF_EEENSE_ILi512EEEEEENS9_IJS10_iEEEEEEEEEEESP_S17_NS8_8TiledMMAINS8_8MMA_AtomIJNS8_5SM12011BLOCKSCALED19SM120_16x8x32_TN_VSISN_SN_fSO_Li32EEEEEENSR_INS9_IJSS_NSE_ILi2EEESF_EEENS9_IJSF_SS_S10_EEEEENS9_IJSK_NSR_INS9_IJNSE_ILi8EEES1F_S1F_EEENS9_IJSF_SX_S1J_EEEEESL_EEEEENS9_IJNS8_13SM90_TMA_LOADES1P_EEENS9_IJNS8_14ComposedLayoutINS8_7SwizzleILi3ELi4ELi3EEENS8_18smem_ptr_flag_bitsILi8EEENSR_INS9_IJS1J_SK_EEENS9_IJSK_SF_EEEEEEENSR_INS9_IJNS9_IJST_SF_EEENS9_IJNS9_IJSL_SF_EEESS_SF_EEEEEENS9_IJNS9_IJSY_S12_EEENS9_IJS11_SF_S12_EEEEEEEEEEENS9_IJNS8_9Copy_AtomIJNS8_17SM75_U32x4_LDSM_NEhEEENS29_IJNS8_13UniversalCopyISO_SO_EESO_EEEEEENS8_8identityES1Q_S28_S2F_S2G_EENS_8epilogue10collective18CollectiveEpilogueINS2I_22Sm90TmaWarpSpecializedILi2ELi2ELi4ELb0ELb1EEEJSM_NS9_IJNSE_ILi64EEESL_EEEvNS9_IJSF_llEEENS_10bfloat16_tES2P_NS2I_6fusion15FusionCallbacksINS2I_23Sm120TmaWarpSpecializedILi2ELi2ELi4ELb0ELb1EEENS2R_17LinearCombinationIS2Q_fvfLNS_15FloatRoundStyleE2EEESM_S2O_JEEES1P_NS1R_IS1T_NS1U_ILi16EEENSR_INS9_IJS2N_S1J_EEENS9_IJSF_S2N_EEEEEEENS8_17SM75_U16x4_LDSM_TENS8_14SM90_TMA_STOREES33_NS8_17SM90_U16x4_STSM_TENS29_IJNS8_17SM90_U32x2_STSM_NENS_6half_tEEEEvEEENS5_19PersistentSchedulerEvEEEEEEvNT_6ParamsE",
+      "mean_ms": 7.422583000000012,
+      "mean_count": 210.0
+    },
+    {
+      "name": "kernel_cutlass_kernel_flashinferquantizationkernelsmxfp8_quantizeMXFP8QuantizeSwizzledKernel_object_at__tensorptrbf16gmemalign16o115211521_tensorptri8gmemalign16o115211521_tensorptri8gmem_0",
+      "mean_ms": 2.7907182000000015,
+      "mean_count": 40.0
+    },
+    {
+      "name": "std::enable_if<!(false), void>::type internal::gemvx::kernel<int, int, __nv_bfloat16, __nv_bfloat16, __nv_bfloat16, float, false, true, true, false, 7, false, cublasGemvParamsEx<int, cublasGemvTensorStridedBatched<__nv_bfloat16 const>, cublasGemvTensorStridedBatched<__nv_bfloat16 const>, cublasGemvTensorStridedBatched<__nv_bfloat16>, float> >(cublasGemvParamsEx<int, cublasGemvTensorStridedBatched<__nv_bfloat16 const>, cublasGemvTensorStridedBatched<__nv_bfloat16 const>, cublasGemvTensorStridedBatched<__nv_bfloat16>, float>)",
+      "mean_ms": 1.2927461999999994,
+      "mean_count": 52.0
+    },
+    {
+      "name": "ncclDevKernel_AllReduce_bf16_RING(ncclDevKernelArgsStorage<4096ul>)",
+      "mean_ms": 1.2473024000000008,
+      "mean_count": 81.0
+    },
+    {
+      "name": "void deep_gemm::sm120_fp8_fp4_gemm_1d1d_impl<0u, 2304u, 5120u, 128u, 32u, 6u, 128u, 128u, 128u, 128u, 128u, 128u, 2u, 128u, 256u, 110u, (deep_gemm::GemmType)1, false, cutlass::bfloat16_t, deep_gemm::epilogue::operators::Identity, false, true, false, true, false, 128u, 1u, 128u>(cutlass::bfloat16_t*, cutlass::bfloat16_t const*, __nv_fp8_e4m3*, __nv_fp8_e4m3*, int*, CUtensorMap_st*, float*, unsigned int, unsigned int, unsigned int, unsigned int, unsigned int, unsigned int, unsigned int, deep_gemm::epilogue::operators::Identity, unsigned int, CUtensorMap_st, CUtensorMap_st, CUtensorMap_st, CUtensorMap_st, CUtensorMap_st)",
+      "mean_ms": 1.0365707000000004,
+      "mean_count": 27.0
+    },
+    {
+      "name": "void deep_gemm::sm120_fp8_fp4_gemm_1d1d_impl<0u, 5120u, 1152u, 128u, 32u, 6u, 128u, 128u, 128u, 128u, 128u, 128u, 2u, 128u, 256u, 110u, (deep_gemm::GemmType)1, false, cutlass::bfloat16_t, deep_gemm::epilogue::operators::Identity, false, true, false, true, false, 128u, 1u, 128u>(cutlass::bfloat16_t*, cutlass::bfloat16_t const*, __nv_fp8_e4m3*, __nv_fp8_e4m3*, int*, CUtensorMap_st*, float*, unsigned int, unsigned int, unsigned int, unsigned int, unsigned int, unsigned int, unsigned int, deep_gemm::epilogue::operators::Identity, unsigned int, CUtensorMap_st, CUtensorMap_st, CUtensorMap_st, CUtensorMap_st, CUtensorMap_st)",
+      "mean_ms": 0.8186267000000015,
+      "mean_count": 27.0
+    },
+    {
+      "name": "void deep_gemm::sm120_fp8_fp4_gemm_1d1d_impl<0u, 2304u, 5120u, 128u, 32u, 384u, 128u, 128u, 128u, 128u, 128u, 128u, 2u, 128u, 256u, 110u, (deep_gemm::GemmType)1, false, cutlass::bfloat16_t, deep_gemm::epilogue::operators::Identity, false, true, false, true, false, 128u, 1u, 128u>(cutlass::bfloat16_t*, cutlass::bfloat16_t const*, __nv_fp8_e4m3*, __nv_fp8_e4m3*, int*, CUtensorMap_st*, float*, unsigned int, unsigned int, unsigned int, unsigned int, unsigned int, unsigned int, unsigned int, deep_gemm::epilogue::operators::Identity, unsigned int, CUtensorMap_st, CUtensorMap_st, CUtensorMap_st, CUtensorMap_st, CUtensorMap_st)",
+      "mean_ms": 0.7016597000000002,
+      "mean_count": 13.0
+    },
+    {
+      "name": "void flashinfer::sparse_mla_sm120::sparse_mla_decode_dsv4_kernel<(ModelType)1, 32, Fp8DecodeGatherSchedule>(__nv_bfloat16 const*, unsigned char const*, int const*, __nv_bfloat16*, float*, int const*, unsigned char const*, int const*, int const*, int, int, unsigned long, int, int, int, int, int, float, unsigned long, unsigned long, unsigned long, std::conditional<((ModelType)1)==((ModelType)1), Dsv4PageDivisors, std::conditional<((ModelType)1)==((ModelType)4), flashinfer::uint_fastdiv, int>::type>::type)",
+      "mean_ms": 0.5128886999999999,
+      "mean_count": 40.0
+    },
+    {
+      "name": "mhc_fused_tilelang_kernel",
+      "mean_ms": 0.4525712999999995,
+      "mean_count": 77.0
+    },
+    {
+      "name": "void deep_gemm::sm120_fp8_fp4_gemm_1d1d_impl<0u, 5120u, 1152u, 128u, 32u, 384u, 128u, 128u, 128u, 128u, 128u, 128u, 2u, 128u, 256u, 110u, (deep_gemm::GemmType)1, false, cutlass::bfloat16_t, deep_gemm::epilogue::operators::Identity, false, true, false, true, false, 128u, 1u, 128u>(cutlass::bfloat16_t*, cutlass::bfloat16_t const*, __nv_fp8_e4m3*, __nv_fp8_e4m3*, int*, CUtensorMap_st*, float*, unsigned int, unsigned int, unsigned int, unsigned int, unsigned int, unsigned int, unsigned int, deep_gemm::epilogue::operators::Identity, unsigned int, CUtensorMap_st, CUtensorMap_st, CUtensorMap_st, CUtensorMap_st, CUtensorMap_st)",
+      "mean_ms": 0.41605050000000005,
+      "mean_count": 13.0
+    },
+    {
+      "name": "mhc_pre_big_fuse_with_norm_tilelang_kernel",
+      "mean_ms": 0.35991800000000146,
+      "mean_count": 80.0
+    },
+    {
+      "name": "std::enable_if<!(false), void>::type internal::gemvx::kernel<int, int, __nv_bfloat16, float, float, float, false, true, true, false, 7, false, cublasGemvParamsEx<int, cublasGemvTensorStridedBatched<__nv_bfloat16 const>, cublasGemvTensorStridedBatched<float const>, cublasGemvTensorStridedBatched<float>, float> >(cublasGemvParamsEx<int, cublasGemvTensorStridedBatched<__nv_bfloat16 const>, cublasGemvTensorStridedBatched<float const>, cublasGemvTensorStridedBatched<float>, float>)",
+      "mean_ms": 0.2969555,
+      "mean_count": 40.0
+    },
+    {
+      "name": "_p2_dedup_kernel",
+      "mean_ms": 0.263169,
+      "mean_count": 27.0
+    },
+    {
+      "name": "kernel_cutlass_kernel_flashinferquantizationkernelsmxfp8_quantizeMXFP8QuantizeSwizzledKernel_object_at__tensorptrbf16gmemalign16o512051201_tensorptri8gmemalign16o512051201_tensorptri8gmem_0",
+      "mean_ms": 0.19094460000000046,
+      "mean_count": 80.0
+    },
+    {
+      "name": "_fwd_kernel_ep_scatter_2",
+      "mean_ms": 0.16845470000000018,
+      "mean_count": 40.0
+    },
+    {
+      "name": "_dsv4_topk_kernel",
+      "mean_ms": 0.14073299999999997,
+      "mean_count": 40.0
+    },
+    {
+      "name": "_silu_mul_quant_fp8_packed_kernel",
+      "mean_ms": 0.12867899999999988,
+      "mean_count": 40.0
+    },
+    {
+      "name": "_fwd_kernel_ep_gather",
+      "mean_ms": 0.11212220000000014,
+      "mean_count": 40.0
+    },
+    {
+      "name": "void flashinfer::sparse_mla_sm120::sparse_mla_decode_dsv4_merge_kernel<32, 512, 64, 8>(__nv_bfloat16 const*, float const*, __nv_bfloat16*, float*, float const*, int, int, int, int, unsigned long, float)",
+      "mean_ms": 0.10399710000000009,
+      "mean_count": 40.0
+    },
+    {
+      "name": "void vllm::deepseek_v4_fused_ops::fusedDeepseekV4QNormRopeKVRopeQuantInsertKernel<c10::BFloat16, 32, false, false>(c10::BFloat16 const*, c10::BFloat16*, c10::BFloat16 const*, unsigned char*, long const*, long const*, float const*, float, int, int, int, int, int, bool, bool)",
+      "mean_ms": 0.10198770000000024,
+      "mean_count": 40.0
+    },
+    {
+      "name": "void per_token_group_quant_8bit_register_kernel<c10::BFloat16, c10::Float8_e4m3fn, false, true, 128>(c10::BFloat16 const*, void*, float*, long, float, float, float, int, int)",
+      "mean_ms": 0.08185949999999995,
+      "mean_count": 40.0
+    },
+    {
+      "name": "std::enable_if<!(false), void>::type internal::gemvx::kernel<int, int, __nv_bfloat16, float, float, float, false, true, true, false, 6, false, cublasGemvParamsEx<int, cublasGemvTensorStridedBatched<__nv_bfloat16 const>, cublasGemvTensorStridedBatched<float const>, cublasGemvTensorStridedBatched<float>, float> >(cublasGemvParamsEx<int, cublasGemvTensorStridedBatched<__nv_bfloat16 const>, cublasGemvTensorStridedBatched<float const>, cublasGemvTensorStridedBatched<float>, float>)",
+      "mean_ms": 0.07150089999999998,
+      "mean_count": 4.0
+    },
+    {
+      "name": "_q_kv_norm_quant_kernel",
+      "mean_ms": 0.06728359999999993,
+      "mean_count": 40.0
+    },
+    {
+      "name": "Kernel",
+      "mean_ms": 0.060502799999999926,
+      "mean_count": 42.0
+    },
+    {
+      "name": "_compute_global_topk_indices_and_lens_kernel",
+      "mean_ms": 0.05956490000000002,
+      "mean_count": 38.0
+    },
+    {
+      "name": "kernel_cutlass_kernel_flashinferquantizationkernelsmxfp8_quantizeMXFP8QuantizeSwizzledKernel_object_at__tensorptrbf16gmemalign16o409640961_tensorptri8gmemalign16o409640961_tensorptri8gmem_0",
+      "mean_ms": 0.056128300000000075,
+      "mean_count": 40.0
+    },
+    {
+      "name": "_fwd_kernel_ep_scatter_1",
+      "mean_ms": 0.052899399999999944,
+      "mean_count": 40.0
+    },
+    {
+      "name": "void deep_gemm::transpose_and_pack_fp32_into_ue8m0<512u, 48u, 40u, 128u, 1u, false>(float*, unsigned int*, unsigned int, unsigned int const*, unsigned int)",
+      "mean_ms": 0.05206719999999994,
+      "mean_count": 40.0
+    },
+    {
+      "name": "_count_expert_num_tokens",
+      "mean_ms": 0.042784300000000004,
+      "mean_count": 40.0
+    },
+    {
+      "name": "void at::native::vectorized_elementwise_kernel<4, at::native::FillFunctor<int>, std::array<char*, 1ul>, false>(int, at::native::FillFunctor<int>, std::array<char*, 1ul>)",
+      "mean_ms": 0.042038299999999994,
+      "mean_count": 49.0
+    },
+    {
+      "name": "void at::native::vectorized_elementwise_kernel<4, at::native::CUDAFunctor_add<c10::BFloat16>, std::array<char*, 3ul>, false>(int, at::native::CUDAFunctor_add<c10::BFloat16>, std::array<char*, 3ul>)",
+      "mean_ms": 0.039660799999999954,
+      "mean_count": 40.0
+    },
+    {
+      "name": "void at::native::vectorized_elementwise_kernel<4, at::native::FillFunctor<float>, std::array<char*, 1ul>, false>(int, at::native::FillFunctor<float>, std::array<char*, 1ul>)",
+      "mean_ms": 0.03232969999999994,
+      "mean_count": 40.0
+    },
+    {
+      "name": "ncclDevKernel_AllGather_RING(ncclDevKernelArgsStorage<4096ul>)",
+      "mean_ms": 0.027603199999999994,
+      "mean_count": 4.0
+    },
+    {
+      "name": "void deep_gemm::sm120_tf32_hc_prenorm_gemm_impl<24u, 20480u, 128u, 32u, 64u, 16u, 4u, 256u, 128u>(unsigned int, CUtensorMap_st, CUtensorMap_st, float*, float*, long, long)",
+      "mean_ms": 0.027152099999999995,
+      "mean_count": 2.0
+    },
+    {
+      "name": "_fused_save_compress_norm_kernel",
+      "mean_ms": 0.015593599999999999,
+      "mean_count": 4.0
+    },
+    {
+      "name": "_mask_candidates_kernel",
+      "mean_ms": 0.015549000000000002,
+      "mean_count": 4.0
+    },
+    {
+      "name": "void deep_gemm::sm120_fp8_paged_mqa_logits<1u, 32u, 128u, 64u, true, false, 2u, 3u, 128u, 128u, 256u, float>(unsigned int, unsigned int, unsigned int, unsigned int const*, float*, unsigned int const*, unsigned int const*, unsigned int const*, CUtensorMap_st, CUtensorMap_st, CUtensorMap_st, CUtensorMap_st)",
+      "mean_ms": 0.014950499999999995,
+      "mean_count": 5.0
+    },
+    {
+      "name": "_candidate_flags_kernel",
+      "mean_ms": 0.014758399999999996,
+      "mean_count": 4.0
+    }
+  ]
+}

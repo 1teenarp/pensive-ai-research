@@ -1,0 +1,2 @@
+MemAvailable:   345211796 kB
+Shmem:          637645520 kB

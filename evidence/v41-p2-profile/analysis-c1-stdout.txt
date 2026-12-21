@@ -1,0 +1,91 @@
+=== per-step steady rows (excluded ext!=) {1}
+-- rank0 (5 steps) --
+ext=480 wall=77.22 busy=76.86 idle=0.36 sum=93.81 overlap=1.22x copy=66.16 dedup=0.26 moe=2.99 copy_pct=85.4 copy_solo=69.3 copy_ovl=16.0
+ext=959 wall=77.73 busy=77.38 idle=0.35 sum=95.25 overlap=1.23x copy=66.67 dedup=0.26 moe=2.99 copy_pct=85.9 copy_solo=68.1 copy_ovl=17.7
+ext=1438 wall=77.41 busy=77.06 idle=0.36 sum=93.87 overlap=1.22x copy=66.34 dedup=0.26 moe=3.00 copy_pct=85.5 copy_solo=69.5 copy_ovl=16.0
+ext=1917 wall=77.63 busy=77.26 idle=0.37 sum=94.84 overlap=1.23x copy=66.54 dedup=0.26 moe=2.99 copy_pct=85.8 copy_solo=68.6 copy_ovl=17.2
+ext=2396 wall=77.76 busy=77.41 idle=0.36 sum=94.60 overlap=1.22x copy=66.67 dedup=0.26 moe=3.00 copy_pct=85.9 copy_solo=69.3 copy_ovl=16.6
+-- rank1 (5 steps) --
+ext=480 wall=77.22 busy=76.88 idle=0.34 sum=93.18 overlap=1.21x copy=64.47 dedup=0.26 moe=3.00 copy_pct=83.1 copy_solo=67.5 copy_ovl=15.5
+ext=959 wall=77.73 busy=77.39 idle=0.34 sum=95.66 overlap=1.24x copy=65.16 dedup=0.26 moe=3.00 copy_pct=83.7 copy_solo=66.1 copy_ovl=17.6
+ext=1438 wall=77.41 busy=77.07 idle=0.34 sum=95.38 overlap=1.24x copy=65.08 dedup=0.26 moe=3.00 copy_pct=84.1 copy_solo=66.2 copy_ovl=17.9
+ext=1917 wall=77.63 busy=77.28 idle=0.35 sum=94.75 overlap=1.23x copy=65.09 dedup=0.27 moe=3.00 copy_pct=84.0 copy_solo=67.1 copy_ovl=17.0
+ext=2396 wall=77.76 busy=77.42 idle=0.34 sum=93.54 overlap=1.21x copy=65.31 dedup=0.26 moe=3.01 copy_pct=84.1 copy_solo=68.9 copy_ovl=15.2
+
+=== steady-step averages (both ranks pooled) ===
+fi_gemm                    mean=   7.423 ms  min=   6.645 max=   8.655 sd=  0.631
+gather_embed_logits        mean=   0.361 ms  min=   0.358 max=   0.365 sd=  0.002
+mhc                        mean=   0.822 ms  min=   0.817 max=   0.826 sd=  0.003
+moe_gemm                   mean=   2.998 ms  min=   2.986 max=   3.008 sd=  0.006
+nccl_allgather             mean=   0.028 ms  min=   0.026 max=   0.030 sd=  0.001
+nccl_allreduce             mean=   1.247 ms  min=   0.521 max=   2.205 sd=  0.724
+other_elems_index          mean=  14.884 ms  min=  13.957 max=  15.430 sd=  0.464
+p2_copy                    mean=  65.749 ms  min=  64.466 max=  66.668 sd=  0.767
+p2_dedup                   mean=   0.263 ms  min=   0.260 max=   0.265 sd=  0.001
+sparse_mla                 mean=   0.617 ms  min=   0.610 max=   0.622 sd=  0.004
+uncat                      mean=   0.096 ms  min=   0.095 max=   0.098 sd=  0.001
+wall_ms                    mean=  77.552 min=  77.220 max=  77.765
+busy_ms                    mean=  77.201 min=  76.862 max=  77.424
+idle_ms                    mean=   0.351 min=   0.336 max=   0.370
+kernel_sum_ms              mean=  94.488 min=  93.184 max=  95.656
+overlap_x                  mean=   1.224 min=   1.208 max=   1.238
+gpu_busy_pct_sampled       mean=  99.446 min=  98.970 max=  99.871
+copy_active_pct            mean=  84.746 min=  83.053 max=  85.861
+copy_overlap_pct           mean=  16.683 min=  15.167 max=  17.935
+copy_solo_pct              mean=  68.063 min=  66.067 max=  69.548
+
+=== pooled counts per step-rank (mean) ===
+fi_gemm                      210.00
+gather_embed_logits          130.00
+mhc                          160.00
+moe_gemm                      88.00
+nccl_allgather                 4.00
+nccl_allreduce                81.00
+other_elems_index            808.40
+p2_copy                      108.00
+p2_dedup                      27.00
+sparse_mla                    80.00
+uncat                         81.00
+
+=== top raw kernel names by mean ms per step (pooled) ===
+  65.749 ms  n=  108.0  _p2_copy_unique_kernel
+   9.209 ms  n=   40.0  void vllm::act_and_mul_kernel<c10::BFloat16, __nv_bfloat162, &(c10::BFloat16 vllm::silu_kernel<c10::BFloat16>(c10::BFloa
+   7.423 ms  n=  210.0  _ZN7cutlass13device_kernelIN10flashinfer4gemm53DeviceGemmMxfp8GemmSm120___nv_bfloat16_128_32_128true9Sm12xOnlyINS_4gemm6
+   2.791 ms  n=   40.0  kernel_cutlass_kernel_flashinferquantizationkernelsmxfp8_quantizeMXFP8QuantizeSwizzledKernel_object_at__tensorptrbf16gme
+   1.293 ms  n=   52.0  std::enable_if<!(false), void>::type internal::gemvx::kernel<int, int, __nv_bfloat16, __nv_bfloat16, __nv_bfloat16, floa
+   1.247 ms  n=   81.0  ncclDevKernel_AllReduce_bf16_RING(ncclDevKernelArgsStorage<4096ul>)
+   1.037 ms  n=   27.0  void deep_gemm::sm120_fp8_fp4_gemm_1d1d_impl<0u, 2304u, 5120u, 128u, 32u, 6u, 128u, 128u, 128u, 128u, 128u, 128u, 2u, 12
+   0.819 ms  n=   27.0  void deep_gemm::sm120_fp8_fp4_gemm_1d1d_impl<0u, 5120u, 1152u, 128u, 32u, 6u, 128u, 128u, 128u, 128u, 128u, 128u, 2u, 12
+   0.702 ms  n=   13.0  void deep_gemm::sm120_fp8_fp4_gemm_1d1d_impl<0u, 2304u, 5120u, 128u, 32u, 384u, 128u, 128u, 128u, 128u, 128u, 128u, 2u, 
+   0.513 ms  n=   40.0  void flashinfer::sparse_mla_sm120::sparse_mla_decode_dsv4_kernel<(ModelType)1, 32, Fp8DecodeGatherSchedule>(__nv_bfloat1
+   0.453 ms  n=   77.0  mhc_fused_tilelang_kernel
+   0.416 ms  n=   13.0  void deep_gemm::sm120_fp8_fp4_gemm_1d1d_impl<0u, 5120u, 1152u, 128u, 32u, 384u, 128u, 128u, 128u, 128u, 128u, 128u, 2u, 
+   0.360 ms  n=   80.0  mhc_pre_big_fuse_with_norm_tilelang_kernel
+   0.297 ms  n=   40.0  std::enable_if<!(false), void>::type internal::gemvx::kernel<int, int, __nv_bfloat16, float, float, float, false, true, 
+   0.263 ms  n=   27.0  _p2_dedup_kernel
+   0.191 ms  n=   80.0  kernel_cutlass_kernel_flashinferquantizationkernelsmxfp8_quantizeMXFP8QuantizeSwizzledKernel_object_at__tensorptrbf16gme
+   0.168 ms  n=   40.0  _fwd_kernel_ep_scatter_2
+   0.141 ms  n=   40.0  _dsv4_topk_kernel
+   0.129 ms  n=   40.0  _silu_mul_quant_fp8_packed_kernel
+   0.112 ms  n=   40.0  _fwd_kernel_ep_gather
+   0.104 ms  n=   40.0  void flashinfer::sparse_mla_sm120::sparse_mla_decode_dsv4_merge_kernel<32, 512, 64, 8>(__nv_bfloat16 const*, float const
+   0.102 ms  n=   40.0  void vllm::deepseek_v4_fused_ops::fusedDeepseekV4QNormRopeKVRopeQuantInsertKernel<c10::BFloat16, 32, false, false>(c10::
+   0.082 ms  n=   40.0  void per_token_group_quant_8bit_register_kernel<c10::BFloat16, c10::Float8_e4m3fn, false, true, 128>(c10::BFloat16 const
+   0.072 ms  n=    4.0  std::enable_if<!(false), void>::type internal::gemvx::kernel<int, int, __nv_bfloat16, float, float, float, false, true, 
+   0.067 ms  n=   40.0  _q_kv_norm_quant_kernel
+   0.061 ms  n=   42.0  Kernel
+   0.060 ms  n=   38.0  _compute_global_topk_indices_and_lens_kernel
+   0.056 ms  n=   40.0  kernel_cutlass_kernel_flashinferquantizationkernelsmxfp8_quantizeMXFP8QuantizeSwizzledKernel_object_at__tensorptrbf16gme
+   0.053 ms  n=   40.0  _fwd_kernel_ep_scatter_1
+   0.052 ms  n=   40.0  void deep_gemm::transpose_and_pack_fp32_into_ue8m0<512u, 48u, 40u, 128u, 1u, false>(float*, unsigned int*, unsigned int,
+   0.043 ms  n=   40.0  _count_expert_num_tokens
+   0.042 ms  n=   49.0  void at::native::vectorized_elementwise_kernel<4, at::native::FillFunctor<int>, std::array<char*, 1ul>, false>(int, at::
+   0.040 ms  n=   40.0  void at::native::vectorized_elementwise_kernel<4, at::native::CUDAFunctor_add<c10::BFloat16>, std::array<char*, 3ul>, fa
+   0.032 ms  n=   40.0  void at::native::vectorized_elementwise_kernel<4, at::native::FillFunctor<float>, std::array<char*, 1ul>, false>(int, at
+   0.028 ms  n=    4.0  ncclDevKernel_AllGather_RING(ncclDevKernelArgsStorage<4096ul>)
+   0.027 ms  n=    2.0  void deep_gemm::sm120_tf32_hc_prenorm_gemm_impl<24u, 20480u, 128u, 32u, 64u, 16u, 4u, 256u, 128u>(unsigned int, CUtensor
+   0.016 ms  n=    4.0  _fused_save_compress_norm_kernel
+   0.016 ms  n=    4.0  _mask_candidates_kernel
+   0.015 ms  n=    5.0  void deep_gemm::sm120_fp8_paged_mqa_logits<1u, 32u, 128u, 64u, true, false, 2u, 3u, 128u, 128u, 256u, float>(unsigned in
+   0.015 ms  n=    4.0  _candidate_flags_kernel
+wrote /var/tmp/p2-profile/analysis-c1.json

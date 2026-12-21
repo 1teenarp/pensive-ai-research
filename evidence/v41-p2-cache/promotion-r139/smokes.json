@@ -1,0 +1,19 @@
+{
+ "smoke_arith": {
+  "content": "391",
+  "reasoning_len": 0,
+  "finish": "stop",
+  "completion_tokens": 17,
+  "pass": true
+ },
+ "smoke_tool": {
+  "finish": "tool_calls",
+  "tool_calls": [
+   {
+    "name": "get_weather",
+    "arguments": "{\"location\": \"San Francisco\"}"
+   }
+  ],
+  "pass": true
+ }
+}

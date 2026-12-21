@@ -1,0 +1,58 @@
+# R-136 preflight snapshot of R-135 canonical container (cap-90 / 6GiB) — 2026-12-20T03:28:19+00:00
+
+## docker inspect
+status=running started=2026-12-20T01:45:22.03556709Z restart=no
+args: serve /model --tensor-parallel-size 2 --pipeline-parallel-size 1 --served-model-name deepseek-ai/DeepSeek-V4.1-Flash-1214 --max-model-len 524288 --max-num-seqs 12 --gpu-memory-utilization 0.92 --disable-custom-all-reduce --max-parallel-loading-workers 1 --host 0.0.0.0 --cpu-offload-gb 90 --cpu-offload-params experts --kv-cache-memory-bytes 6442450944 --enable-auto-tool-choice --tool-call-parser deepseek_v41 --reasoning-parser deepseek_v41
+VLLM_P2_EXPERT_STAGING=1
+VLLM_P2_DEDUP=1
+PYTORCH_CUDA_ALLOC_CONF=expandable_segments:True
+VLLM_P2_MAX_ROWS=12
+VLLM_P2_MAX_SLOTS=72
+VLLM_P2_COPY_MODE=flat_i64
+VLLM_P2_COPY_BLOCK=4096
+NCCL_P2P_DISABLE=0
+/home/praneet/models-cache/DeepSeek-V4.1-Flash-1214 -> /model
+/buffer/vllm-cache/deepseek-v41-flash -> /root/.cache/vllm
+/home/praneet/Workspace/github/pensive-ai-research/recipe/experiments/deep_gemm_moe_p2.py -> /usr/local/lib/python3.14/dist-packages/vllm/model_executor/layers/fused_moe/experts/deep_gemm_moe.py
+
+
+## nvidia-smi
+0, 65458 MiB, 73415 MiB, 6.56 W, 250.00 W
+1, 65458 MiB, 73415 MiB, 13.72 W, 250.00 W
+
+## meminfo
+MemTotal:       1052204224 kB
+MemAvailable:   325058012 kB
+Shmem:          637668416 kB
+
+## cgroup memory.numa_stat (shmem)
+shmem N0=235967700992 N1=4698075136 N2=240879923200 N3=171420372992
+file_mapped N0=13926760448 N1=1247145984 N2=8970240 N3=171422523392
+shmem_thp N0=0 N1=0 N2=0 N3=0
+
+## EDAC
+/sys/devices/system/edac/mc/mc0/ce_count=1
+/sys/devices/system/edac/mc/mc0/ue_count=0
+
+## Xids this boot
+14
+
+## access log (last 15 lines)
+INFO:     172.17.0.1:58798 - "POST /v1/chat/completions HTTP/1.1" 200 OK
+INFO:     172.17.0.1:58206 - "POST /v1/chat/completions HTTP/1.1" 200 OK
+INFO:     172.17.0.1:34278 - "POST /v1/chat/completions HTTP/1.1" 200 OK
+INFO:     172.17.0.1:41892 - "POST /v1/chat/completions HTTP/1.1" 200 OK
+INFO:     172.17.0.1:33522 - "POST /v1/chat/completions HTTP/1.1" 200 OK
+INFO:     172.17.0.1:33522 - "POST /v1/chat/completions HTTP/1.1" 200 OK
+INFO:     172.17.0.1:33522 - "POST /v1/chat/completions HTTP/1.1" 200 OK
+INFO:     172.17.0.1:37016 - "POST /v1/chat/completions HTTP/1.1" 200 OK
+INFO:     172.17.0.1:55208 - "POST /v1/chat/completions HTTP/1.1" 200 OK
+INFO:     172.17.0.1:55208 - "POST /v1/chat/completions HTTP/1.1" 200 OK
+INFO:     172.17.0.1:55208 - "POST /v1/chat/completions HTTP/1.1" 200 OK
+INFO:     172.17.0.1:55208 - "POST /v1/chat/completions HTTP/1.1" 200 OK
+INFO:     172.17.0.1:55208 - "POST /v1/chat/completions HTTP/1.1" 200 OK
+INFO:     172.17.0.1:40798 - "POST /v1/chat/completions HTTP/1.1" 200 OK
+INFO:     172.17.0.1:39114 - "GET /v1/models HTTP/1.1" 200 OK
+
+## access log unique client IPs
+     37 INFO:     172.17.0.1

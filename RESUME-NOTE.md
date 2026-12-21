@@ -1,52 +1,75 @@
-# RESUME NOTE — DeepSeek-V4.1-Flash-1214 serving (current) — P2 promoted; remaining P2 ladder open
-Last updated: 2026-12-18 (P2 complete + promoted, R-122/R-124; canonical :8094 serving P2)
+# RESUME NOTE — DeepSeek-V4.1-Flash-1214 serving (current) — P2.7b funded K=16 cache promoted; ladder re-ranked
+Last updated: 2026-12-21 (P2.7 fresh profile R-140/R-141; P2.7b R-142/R-143/R-144; validation R-145).
 
 ## One-line status
 ✅ **`deepseek-v41-flash-serve` (deepseek-ai/DeepSeek-V4.1-Flash-1214, port 8094) is the CURRENT
-server** — canonical P2-promoted config: TP2, ctx 524288, cap-90 + `--cpu-offload-params experts`,
-6 GiB KV arena, seqs 12, graphs, parsers, **P2 expert-staging overlay** (`P2_EXPERT_STAGING=1`;
-Triton unique-expert dedup + vectorized int64 UVA→GPU staging from `recipe/experiments/deep_gemm_moe_p2.py`,
-0.63 GiB/GPU; rollback `P2_EXPERT_STAGING=0`). Measured **12.20 tok/s single (ITL 77.8 ms;
-baseline 9.25/103.8, +31.9 %), 23.54 tok/s aggregate @ c=12 (R-124 single-pass; fork 24.38/481.7;
-baseline 17.23/688.3, +36.6 %); c=1/2/4/8/12 = 12.20/13.86/17.13/21.21/23.54; broad deterministic
-accuracy 6/6 exact (max 7.15e-7 one-ULP logprob at 3923-tok depth, tool_calls exact)**. Serving
-from NVMe dev-copy (`MODEL=/home/praneet/models-cache/DeepSeek-V4.1-Flash-1214`; launcher default
-stays `/trunk` archive). Launch VRAM margin 10.20 GiB/card pre-deep; post-sweep 9.19 GiB (>5 GiB
-watch); watch VRAM creep on real traffic.
+server** — canonical **P2.7b-promoted config**: TP2, ctx 524288, **cap 90.735 auto (boundary:
+27 full host layers 0–26 offloaded = 90.77 GiB/wkr; loading 50.50 GiB)** + `--cpu-offload-params
+experts`, **3 GiB KV arena** (1,222,746 tok = 2.33× @512K), seqs 12, graphs, parsers, **P2/P2.7b
+overlay** (`P2_EXPERT_STAGING=1`, `P2_CACHE_SLOTS=16`; Triton unique-expert dedup + vectorized
+int64 UVA→GPU staging + per-host-layer persistent GPU LFU cache K=16 = 3.78 GiB/rank from
+`recipe/experiments/deep_gemm_moe_p27.py`, 0.63 GiB staging; rollback to P2.7 K=4:
+`P2_CACHE_SLOTS=4 CPU_OFFLOAD_GB=87.374`; to P2.8b: `P2_CACHE_SLOTS=0` + 4 GiB arena +
+`deep_gemm_moe_p2.py`, or `P2_EXPERT_STAGING=0`). Measured **18.61 tok/s single (ITL 49.45 ms;
++25.0 % over P2.7 K=4 14.89/63.0; +29.5 % over funding control 14.37/65.4; pre-P2 9.25/103.8),
+31.79 tok/s aggregate @ c=12 (ITL 368.7 ms; +18.5 % over 26.82/438.9), loading 50.5 GiB, margin
+9.40 GiB launch / 7.00 post-deep (>5 watch; deep workspace fixed ~2.5 GiB), accuracy bit-exact
+(broad 6/6, 256-token 256/256 token_ids/logprob 0.0 vs valid chain, 306,875-tok needles verbatim,
+0 preemptions), prefill ~1.15 ms/tok linear, 512K verified**. R-145 promotion validation
+reproduced readbacks byte-identically on canonical defaults (c=1 mean 18.52/49.75, c=12
+31.65/366.7, broad 6/6 exact, 256/256 long gate exact). Serving from NVMe dev-copy
+(`MODEL=/home/praneet/models-cache/DeepSeek-V4.1-Flash-1214`; launcher default stays `/trunk`).
+Watch VRAM creep at 9.40/7.00; **rollback** to P2.7 K=4 (`P2_CACHE_SLOTS=4 CPU_OFFLOAD_GB=87.374`,
+margin 8.98/6.14), P2.8b (`P2_CACHE_SLOTS=0 KV_CACHE_MEMORY_BYTES=4294967296
+P2_PATCH_FILE=recipe/experiments/deep_gemm_moe_p2.py`, margin 8.51/6.04), or pre-P2
+(`P2_EXPERT_STAGING=0`).
 
 ## Bring the current server back up
 ```bash
 MODEL=/home/praneet/models-cache/DeepSeek-V4.1-Flash-1214 bash recipe/serve-deepseek-v41-flash.sh --serve
-bash recipe/serve-deepseek-v41-flash.sh --wait      # ~15–20 min from dev-copy
+MODEL=/home/praneet/models-cache/DeepSeek-V4.1-Flash-1214 bash recipe/serve-deepseek-v41-flash.sh --wait
 bash recipe/serve-deepseek-v41-flash.sh --status    # container + GPUs + HTTP + memsample
 bash recipe/serve-deepseek-v41-flash.sh --stop      # idempotent (R-088b slow teardown: verify GPU/Shmem free)
-# Rollback to pre-P2 UVA path:
+# Rollback to P2.7 K=4 (margin 8.98/6.14, 14.76/63.7 single):
+# MODEL=/home/praneet/models-cache/DeepSeek-V4.1-Flash-1214 P2_CACHE_SLOTS=4 CPU_OFFLOAD_GB=87.374 bash recipe/serve-deepseek-v41-flash.sh --serve
+# Rollback to P2.8b (pre-P2.7, margin 8.51/6.04, KV 3.11x):
+# MODEL=/home/praneet/models-cache/DeepSeek-V4.1-Flash-1214 P2_CACHE_SLOTS=0 KV_CACHE_MEMORY_BYTES=4294967296 CPU_OFFLOAD_GB=87.374 P2_PATCH_FILE="$PWD/recipe/experiments/deep_gemm_moe_p2.py" bash recipe/serve-deepseek-v41-flash.sh --serve
+# Rollback staging (pre-P2 UVA path):
 # MODEL=/home/praneet/models-cache/DeepSeek-V4.1-Flash-1214 P2_EXPERT_STAGING=0 bash recipe/serve-deepseek-v41-flash.sh --serve
 ```
 **Pushed recipe on pensive:** `/trunk/ai/huggingface/models/deepseek-ai/DeepSeek-V4.1-Flash-1214/run.sh`
-bundles the P2 overlay at `.pensive-patches/deep_gemm_moe_p2.py` (offline-safe) and pins
+bundles the P2.7 overlay at `.pensive-patches/deep_gemm_moe_p27.py` (offline-safe) and pins
 `P2_PATCH_URL` to the raw GitHub commit URL as fallback/provenance; `--check` py_compiles it.
 Re-push after any launcher/patch change: `bash recipe/push-to-pensive.sh --from-launcher recipe/serve-deepseek-v41-flash.sh`.
 **⚠️ `:8094` may be powering the parent OpenCode session** — delegate any takedown/fork/restore to
 the `dsv41-throughput-tester` subagent; never stop `:8094` from the parent session. Never `--dummy`
 (host OOM, R-045/R-046). Official image `vllm/vllm-openai:nightly` only (CUDA ≥ 13 required).
 
-## Next session: remaining P2 ladder (P0 and P2 are done)
-P0 (R-111/R-113) showed the pre-P2 103.3 ms decode round was a serial **27-layer host-offloaded MoE
-chain = 94.18 ms (91 % of wall; 3.49 ms/layer; UVA stream)** vs 13 GPU-resident layers = 1.11 ms
-total (0.085 ms/layer). **P2 is promoted (R-122/R-124):** unique-expert dedup + vectorized staging
-beats the UVA path at every concurrency point (table above), accuracy exact 6/6. Full result +
-remaining ladder: `recipe/DEEPSEEK-V41-TP2-OPTIMIZATION-PLAN.md` §2.1; recipe §0/§6; knowledge
-`KNOWLEDGE.md` §3 DeepSeek bullet + §4 P-P/P-Q; ledger R-114…R-124; evidence
-`evidence/v41-p2-{microbench,staging,promotion}/`.
-Open candidates, prioritized (`plan §2.1 "NEXT PLANNED"`): **1) P2.5** profile the promoted P2 step
-first for the new critical chain; **2) P2.3** routing-skew union probe (`--enable-return-routed-experts`;
-measure U/layer/step and win-vs-U curve — copybench predicts still ≥+20 % at uniform U=62);
-**3) P2.4** copy-engine/Triton tuning for the last ~8 % copy headroom (slice DMA 27.7 vs Triton
-25.6 GB/s); **4) P2.6** overlap/prefetch; **5) P2.7** hot-expert persistent GPU cache (needs P2.3
-routing-stability proof); **6) P2.8/P1** boundary cap + arena squeeze (parked support/fallback);
-**7) P3/P4** re-rank after P2.5. Upstream filing open for bare-container DeepGEMM JIT 719/Xid43
-(R-116). Raw P0 traces: `evidence/v41-p0-profile/`.
+## Next session: ladder re-ranked after P2.7 profile (P2.6 closed, P3/P4 negligible; K=32 next candidate)
+**P2.7 fresh profile R-140/R-141 (evidence `evidence/v41-p27-profile/`):** c=1 wall 59.59 ms,
+p2_stage_copy **47.28 ms = 79.3 %** (c=12 119.58 = 84.2 %), **copy+compute overlap 0.3 % c=1 /
+0.0 % c=12** (per-layer chain is dependency-serialized: gate_{i+1} depends on MoE_i output);
+K=4 implied hit only ~20–25 % of unique-expert bytes. **P2.6 closed by dependency analysis**
+(realistic ≤~2–3 %: only FC1+act behind w2 copy; cross-layer prefetch router-blocked). **P3/P4
+re-ranked negligible** (gathers/all-gather 0.7 %/0.4 %, sparse MLA+mHC 2.4 %/1.5 %, fi_gemm
+7.2 %/2.7 %).
+**P2.7b is DONE + PROMOTED (R-142/R-143; R-144 confirmatory; validation R-145; evidence
+`evidence/v41-p2-cache-k16/`):** funding control R-142 cap 87.374→90.735 (27 full host layers 0–26
+= 90.769 GiB/wkr, loading 50.5 GiB; frees layer26's 3.3618 GiB/rank; costs −2.7 % c=1 / −3.1 %
+c=12), then ONE variable R-143 `P2_CACHE_SLOTS` 4→16 (27×16×8.96 MiB = 3.78 GiB/rank, net margin
++0.49 GiB) → c=1 **18.61 tok/s / 49.45 ms (+25.0 % vs R-139; +29.5 % vs control)**, c=12 **31.79
+/ 368.7 ms (+18.5 %; +22.4 % vs control)**, margin **9.40 launch / 7.00 post-deep**, accuracy
+bit-exact (broad 6/6; long gate 256/256 token_ids + logprob 0.0 vs valid R-137-era chain; deep
+306,875-tok needles verbatim). R-144 lesson: verify `num_requests_running=0` before capturing a
+temp-0 long-gate baseline (the busy-server 09:29 baseline flipped a near-tie at token 29).
+**History (2026-12-18/20):** P0 R-111/R-113, P2 R-114…R-124, P2.5/P2.3/P2.4, P2.8/P1 b promoted
+(R-131…R-134/R-136; d rejected post-deep 4.00 GiB < 5), P2.7 K=4 promoted (R-137…R-139; 14.76/63.7
+single, 26.81/438.9 c12, margin 8.98/6.14) — all in `recipe/DEEPSEEK-V41-TP2-OPTIMIZATION-PLAN.md`
+§2.1, recipe §0/§6, KNOWLEDGE §3 bullets + §4 P-P…P-W, ledger R-111…R-145.
+Open candidates, prioritized: **1) K=32** — needs +3.73 GiB/rank and another funding layer
+(~−3 % drag; keep post-deep ≥5 GiB; predicted cache win must beat ~3 % — untested); **2) upstream**
+bare-container DeepGEMM JIT 719/Xid43 filing (R-116) and vllm#75012 KV-layout integration gap;
+**3) P2.6/P3/P4** parked (≤2–3 % / ≤2.5 %). Claimed next structural swings remain as in recipe §6.
 
 ---
 

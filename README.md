@@ -54,7 +54,7 @@ Full detail, with a "currently broken" banner at the top: [`SYSTEM-SPEC.md`](SYS
 
 | Model | Format / size | Config | Measured | Recipe |
 |---|---|---|---|---|
-| **DeepSeek-V4.1-Flash-1214** | FP8 dense + FP4-expert MoE, 763B/16B, 510 GB | TP2, cap-90 + experts-only offload, 6 GiB KV arena, full **524,288 ctx**, seqs 12, graphs, parsers, **P2 expert staging** | **12.20 tok/s single (ITL 77.8 ms; +31.9 %), 23.54 tok/s @ c=12 (+36.6 %); broad accuracy 6/6 exact — serving `:8094`** | `DEEPSEEK-V41-FLASH-RECIPE.md` |
+| **DeepSeek-V4.1-Flash-1214** | FP8 dense + FP4-expert MoE, 763B/16B, 510 GB | TP2, boundary cap **90.735** (27 full host layers 0–26 offloaded = 90.77 GiB/wkr; loading 50.50 GiB) + experts-only offload, **3 GiB** KV arena (2.33× @512K), full **524,288 ctx**, seqs 12, graphs, parsers, **P2/P2.7b staging + LFU cache K=16 (3.78 GiB/rank)** | **18.61 tok/s single (ITL 49.45 ms), 31.79 tok/s @ c=12 (ITL 368.7 ms); +25.0 % / +18.5 % over P2.7 K=4; margin 9.40 launch / 7.00 post-deep — serving `:8094`** | `DEEPSEEK-V41-FLASH-RECIPE.md` |
 | **Qwen3.8-Flash-Next-FP8** | FP8 MoE, 125B/6B, 173 GB | TP2, 8 GB/wkr weight offload, **native 262,144 ctx**, CUDA graphs + MTP spec decode (4) | **~20–24 tok/s** steady state (vs ~11.5 graphs-only, ~8 eager); 54.5 GiB/rank resident | Recipe C |
 | **Qwen3.8-Flash-Next-NVFP4** | NVFP4 MoE, 125B/6B, 124 GB | TP2, native 262,144 ctx, CUDA graphs, PLE offloaded to RAM, P2P on | **72–74 tok/s** re-proven 2026-11-14 on the new board (R-055/R-056; Sept band was 39–55) | Recipe A |
 | **Qwen3.8-27B-FP8** | FP8 dense, 27B, 29 GB | single GPU, native 262,144 ctx, in-checkpoint MTP | **22.6–24 tok/s** eager, MTP ~2.8× — proven 2026-11-15 (R-057/R-058) | Recipe B |
@@ -66,10 +66,16 @@ Full detail, with a "currently broken" banner at the top: [`SYSTEM-SPEC.md`](SYS
 Recipes A/B/C with the complete flag sets, the rejected alternatives, and the bottleneck forensics:
 [`recipe/MODEL-CATALOG.md`](recipe/MODEL-CATALOG.md).
 
-**Latest promoted (2026-12-18):** **DeepSeek-V4.1-Flash-1214** — 12.20 tok/s single (ITL 77.8 ms,
-+31.9 %) and 23.54 tok/s aggregate @ c=12 (+36.6 %) on the canonical `:8094` server after the P2
-UVA expert-stream staging overlay (R-122/R-124; broad deterministic accuracy 6/6 exact, rollback
-`P2_EXPERT_STAGING=0`). → `RESUME-NOTE.md`, [`recipe/DEEPSEEK-V41-FLASH-RECIPE.md`](recipe/DEEPSEEK-V41-FLASH-RECIPE.md)
+**Latest promoted (2026-12-21):** **DeepSeek-V4.1-Flash-1214** — **18.61 tok/s single (ITL 49.45 ms),
+31.79 tok/s aggregate @ c=12 (ITL 368.7 ms), margin 9.40 launch / 7.00 post-deep** on the canonical
+`:8094` server (P2.7b funded cache geometry: boundary cap 90.735 → 27 full host layers 0–26 =
+90.77 GiB/wkr, loading 50.50 GiB + K=16 LFU expert cache 3.78 GiB/rank + 3 GiB arena; R-142/R-143,
+R-144 confirmatory, validated R-145: KV 1,222,746 = 2.33× @512K, accuracy bit-exact; +25.0 %
+single / +18.5 % c12 over P2.7 K=4 14.76/26.81; funding control −2.7 % included). P2/P2.7b
+overlay stays on; rollback to P2.7 K=4 `P2_CACHE_SLOTS=4 CPU_OFFLOAD_GB=87.374`, or P2.8b
+`P2_CACHE_SLOTS=0` + 4 GiB arena + p2 overlay, or `P2_EXPERT_STAGING=0`. Fresh profile (R-140/
+R-141) closed P2.6 overlap as dependency-bound (≤~2–3 %) and P3/P4 ≤2.5 %; next candidate K=32
+(needs another funding layer). → `RESUME-NOTE.md`, [`recipe/DEEPSEEK-V41-FLASH-RECIPE.md`](recipe/DEEPSEEK-V41-FLASH-RECIPE.md)
 
 **Still closed:** `nvidia/DeepSeek-V4.1-Flash-NVFP4` (429 GB) — model *construction* ramps host
 memory ≥672 GiB with no plateau; untested since the 1.0 TiB restore (R-045→R-048; reopen candidate).
@@ -217,7 +223,7 @@ The rough shape:
 |---|---|
 | **Comfortable, 1 GPU** | 27B dense at NVFP4/FP8, 35B/3B MoE, OCR/TTS/vision models |
 | **2 GPUs, proven** | Qwen3.8-Flash-Next at NVFP4 and FP8 (125B/6B, 262k ctx), Qwen3-Coder-Next-FP8 |
-| **2 GPUs, tight / offload** | DeepSeek-V4.1-Flash-1214 (510 GB, proven, P2-promoted `:8094`), 122B MoE FP8, DeepSeek-V4-Flash NVFP4 (~150 GB) |
+| **2 GPUs, tight / offload** | DeepSeek-V4.1-Flash-1214 (510 GB, proven, P2.7b-promoted `:8094`), 122B MoE FP8, DeepSeek-V4-Flash NVFP4 (~150 GB) |
 | **Offload tier** | 397B-A17B NVFP4 (~1 tok/s), GLM-5.3-Flash FP8 305 GB / NVFP4 190 GiB |
 | **Out of reach** | Kimi-K3 (1.4 TB), Inkling (1.8 TB), DeepSeek-V4-Pro (786 GB), MiniMax-M3 (664 GB) |
 

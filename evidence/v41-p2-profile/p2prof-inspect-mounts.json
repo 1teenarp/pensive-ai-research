@@ -1,0 +1,34 @@
+[
+    {
+        "Type": "bind",
+        "Source": "/home/praneet/models-cache/DeepSeek-V4.1-Flash-1214",
+        "Destination": "/model",
+        "Mode": "ro",
+        "RW": false,
+        "Propagation": "rprivate"
+    },
+    {
+        "Type": "bind",
+        "Source": "/var/tmp/p2-profile",
+        "Destination": "/profiles",
+        "Mode": "",
+        "RW": true,
+        "Propagation": "rprivate"
+    },
+    {
+        "Type": "bind",
+        "Source": "/buffer/vllm-cache/deepseek-v41-flash",
+        "Destination": "/root/.cache/vllm",
+        "Mode": "",
+        "RW": true,
+        "Propagation": "rprivate"
+    },
+    {
+        "Type": "bind",
+        "Source": "/home/praneet/Workspace/github/pensive-ai-research/recipe/experiments/deep_gemm_moe_p2.py",
+        "Destination": "/usr/local/lib/python3.14/dist-packages/vllm/model_executor/layers/fused_moe/experts/deep_gemm_moe.py",
+        "Mode": "ro",
+        "RW": false,
+        "Propagation": "rprivate"
+    }
+]

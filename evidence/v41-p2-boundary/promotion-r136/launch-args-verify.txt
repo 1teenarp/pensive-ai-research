@@ -1,0 +1,23 @@
+# R-136 launch container verification — 2026-12-20T03:31:37+00:00
+
+## docker inspect (args/env/mounts/port)
+status=running restart=no
+args: serve /model --tensor-parallel-size 2 --pipeline-parallel-size 1 --served-model-name deepseek-ai/DeepSeek-V4.1-Flash-1214 --max-model-len 524288 --max-num-seqs 12 --gpu-memory-utilization 0.92 --disable-custom-all-reduce --max-parallel-loading-workers 1 --host 0.0.0.0 --cpu-offload-gb 87.374 --cpu-offload-params experts --kv-cache-memory-bytes 4294967296 --enable-auto-tool-choice --tool-call-parser deepseek_v41 --reasoning-parser deepseek_v41
+VLLM_P2_COPY_BLOCK=4096
+PYTORCH_CUDA_ALLOC_CONF=expandable_segments:True
+NCCL_P2P_DISABLE=0
+TORCHINDUCTOR_CACHE_DIR=/root/.cache/vllm/torchinductor
+VLLM_P2_EXPERT_STAGING=1
+VLLM_P2_DEDUP=1
+VLLM_P2_MAX_ROWS=12
+VLLM_P2_MAX_SLOTS=72
+VLLM_P2_COPY_MODE=flat_i64
+/home/praneet/models-cache/DeepSeek-V4.1-Flash-1214 -> /model
+/buffer/vllm-cache/deepseek-v41-flash -> /root/.cache/vllm
+/home/praneet/Workspace/github/pensive-ai-research/recipe/experiments/deep_gemm_moe_p2.py -> /usr/local/lib/python3.14/dist-packages/vllm/model_executor/layers/fused_moe/experts/deep_gemm_moe.py
+
+ports: {"8000/tcp":[{"HostIp":"","HostPort":"8094"}]}
+
+## power caps readback
+0, 250.00 W
+1, 250.00 W

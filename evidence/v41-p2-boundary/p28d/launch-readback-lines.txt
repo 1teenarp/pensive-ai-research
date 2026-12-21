@@ -1,0 +1,9 @@
+(Worker_TP1 pid=554) INFO 12-20 01:20:47 [uva.py:68] Total CPU offloaded parameters: 84.05
+(Worker_TP0 pid=552) INFO 12-20 01:20:50 [uva.py:68] Total CPU offloaded parameters: 84.05
+(Worker_TP0 pid=552) INFO 12-20 01:23:16 [model_runner.py:461] Model loading took 57.22 GiB memory and 404.023673 seconds
+(Worker_TP1 pid=554) INFO 12-20 01:25:14 [model_runner.py:461] Model loading took 57.22 GiB memory and 521.365142 seconds
+(Worker_TP0 pid=552) WARNING 12-20 01:26:04 [deep_gemm_moe.py:148] P2_STAGING: prewarmed triton dedup/copy kernels device=cuda:0 S_PAD=128 block=4096
+(Worker_TP1 pid=554) WARNING 12-20 01:26:04 [deep_gemm_moe.py:148] P2_STAGING: prewarmed triton dedup/copy kernels device=cuda:1 S_PAD=128 block=4096
+(EngineCore pid=396) INFO 12-20 01:26:38 [kv_cache_utils.py:1218] GPU KV cache size: 1,222,746 tokens, Maximum concurrency for 524,288 tokens per request: 2.33x
+(Worker_TP1 pid=554) WARNING 12-20 01:27:31 [deep_gemm_moe.py:148] P2_STAGING: allocated staging buffers device=cuda:1 slots=72 bytes=0.630 GiB copy_mode=flat_i64 modes=w1:flat_i64 w1s:flat_i64 w2:flat_i64 w2s:flat_i64 dtypes=w1:torch.uint8/1 w1s:torch.int32/4 w2:torch.uint8/1 w2s:torch.int32/4 strides=w1s(92160, 1, 2304) w2s(46080, 1, 5120)
+(Worker_TP0 pid=552) WARNING 12-20 01:27:31 [deep_gemm_moe.py:148] P2_STAGING: allocated staging buffers device=cuda:0 slots=72 bytes=0.630 GiB copy_mode=flat_i64 modes=w1:flat_i64 w1s:flat_i64 w2:flat_i64 w2s:flat_i64 dtypes=w1:torch.uint8/1 w1s:torch.int32/4 w2:torch.uint8/1 w2s:torch.int32/4 strides=w1s(92160, 1, 2304) w2s(46080, 1, 5120)

@@ -1,0 +1,71 @@
+# R-136 launch readbacks vs R-132 expected — 2026-12-20T03:48:32+00:00
+
+## offload boundary
+(Worker_TP0 pid=551) INFO 12-20 03:36:04 [uva.py:68] Total CPU offloaded parameters: 87.41
+(Worker_TP1 pid=553) INFO 12-20 03:36:04 [uva.py:68] Total CPU offloaded parameters: 87.41
+expected: 87.41 (26 x 3.36181640625 = 87.4072 -> layer26 resident)
+
+## loading
+(Worker_TP0 pid=551) INFO 12-20 03:38:31 [model_runner.py:461] Model loading took 53.86 GiB memory and 413.839557 seconds
+(Worker_TP1 pid=553) INFO 12-20 03:39:58 [model_runner.py:461] Model loading took 53.86 GiB memory and 500.691492 seconds
+expected: 53.86 GiB (= 50.56 + 3.296 = layer26 w1+w1s+w2)
+
+## KV
+(EngineCore pid=395) INFO 12-20 03:41:24 [kv_cache_utils.py:1218] GPU KV cache size: 1,630,343 tokens, Maximum concurrency for 524,288 tokens per request: 3.11x
+expected: 1,630,343 tokens / 3.11x @ 524288
+
+## graphs
+Capturing CUDA graphs (PIECEWISE): 100%|██████████| 7/7
+Capturing CUDA graphs (PIECEWISE): 100%|██████████| 7/7
+Capturing CUDA graphs (FULL): 100%|██████████| 5/5
+Capturing CUDA graphs (FULL): 100%|██████████| 5/5
+Capturing decoder replay CUDA graphs (PIECEWISE): 100%|██████████| 6/6
+Capturing decoder replay CUDA graphs (PIECEWISE): 100%|██████████| 6/6
+Graph capturing finished in 8 secs, took 0.35 GiB
+Graph capturing finished in 11 secs, took 0.35 GiB
+expected: PIECEWISE 7/7 + FULL 5/5 + decoder-replay 6/6, 0.35 GiB
+
+## P2 staging
+(Worker_TP0 pid=551) WARNING 12-20 03:40:49 [deep_gemm_moe.py:148] P2_STAGING: prewarmed triton dedup/copy kernels device=cuda:0 S_PAD=128 block=4096
+(Worker_TP1 pid=553) WARNING 12-20 03:40:49 [deep_gemm_moe.py:148] P2_STAGING: prewarmed triton dedup/copy kernels device=cuda:1 S_PAD=128 block=4096
+(Worker_TP1 pid=553) WARNING 12-20 03:42:18 [deep_gemm_moe.py:148] P2_STAGING: allocated staging buffers device=cuda:1 slots=72 bytes=0.630 GiB copy_mode=flat_i64 modes=w1:flat_i64 w1s:flat_i64 w2:flat_i64 w2s:flat_i64 dtypes=w1:torch.uint8/1 w1s:torch.int32/4 w2:torch.uint8/1 w2s:torch.int32/4 strides=w1s(92160, 1, 2304) w2s(46080, 1, 5120)
+(Worker_TP0 pid=551) WARNING 12-20 03:42:18 [deep_gemm_moe.py:148] P2_STAGING: allocated staging buffers device=cuda:0 slots=72 bytes=0.630 GiB copy_mode=flat_i64 modes=w1:flat_i64 w1s:flat_i64 w2:flat_i64 w2s:flat_i64 dtypes=w1:torch.uint8/1 w1s:torch.int32/4 w2:torch.uint8/1 w2s:torch.int32/4 strides=w1s(92160, 1, 2304) w2s(46080, 1, 5120)
+expected: 0.630 GiB flat_i64, strides w1s(92160,1,2304) w2s(46080,1,5120)
+
+## gate checks (is_uva distribution)
+     20 is_uva=False
+     22 is_uva=True
+(Worker_TP0 pid=551) WARNING 12-20 03:40:52 [deep_gemm_moe.py:148] P2_STAGING: gate check rows=8192 topk=6 slots=49152 is_uva=False expert_map=False meta=False can=False marker=None
+(Worker_TP1 pid=553) WARNING 12-20 03:40:52 [deep_gemm_moe.py:148] P2_STAGING: gate check rows=8192 topk=6 slots=49152 is_uva=False expert_map=False meta=False can=False marker=None
+expected: is_uva=False can=False marker=None present (layer26 resident); is_uva=True host layers; prefill rows=8192 gated out
+
+## staging active
+(Worker_TP1 pid=553) WARNING 12-20 03:42:18 [deep_gemm_moe.py:148] P2_STAGING: staging active rows=2 topk=6 slots=12 M_sum 1536->1536 w1(384, 2304, 2560) w1s(384, 2304, 40) w2(384, 5120, 576) w2s(384, 5120, 9)
+(Worker_TP0 pid=551) WARNING 12-20 03:42:18 [deep_gemm_moe.py:148] P2_STAGING: staging active rows=2 topk=6 slots=12 M_sum 1536->1536 w1(384, 2304, 2560) w1s(384, 2304, 40) w2(384, 5120, 576) w2s(384, 5120, 9)
+(Worker_TP1 pid=553) WARNING 12-20 03:42:26 [deep_gemm_moe.py:148] P2_STAGING: staging active rows=12 topk=6 slots=72 M_sum 9216->9216 w1(384, 2304, 2560) w1s(384, 2304, 40) w2(384, 5120, 576) w2s(384, 5120, 9)
+(Worker_TP0 pid=551) WARNING 12-20 03:42:26 [deep_gemm_moe.py:148] P2_STAGING: staging active rows=12 topk=6 slots=72 M_sum 9216->9216 w1(384, 2304, 2560) w1s(384, 2304, 40) w2(384, 5120, 576) w2s(384, 5120, 9)
+
+## numactl
+(APIServer pid=63) INFO 12-20 03:31:20 [numa_utils.py:607] Launching EngineCore subprocess (local_rank=0, dp_local_rank=0) with numactl --cpunodebind=2,3 --preferred-many=2,3
+(EngineCore pid=395) INFO 12-20 03:31:27 [numa_utils.py:607] Launching worker subprocess (local_rank=0, dp_local_rank=None) with numactl --cpunodebind=3 --preferred=3
+(EngineCore pid=395) INFO 12-20 03:31:27 [numa_utils.py:607] Launching worker subprocess (local_rank=1, dp_local_rank=None) with numactl --cpunodebind=2 --preferred=2
+
+## VRAM margin
+0, 64726 MiB, 73415 MiB, 8.93 W, 250.00 W
+1, 64726 MiB, 73415 MiB, 14.81 W, 250.00 W
+margin/card: 8.49 GiB (R-132 expected ~8.51 @ 64,698 MiB)
+
+## host
+MemAvailable:   362314988 kB
+Shmem:          624537408 kB
+
+## EDAC (baseline was mc0 CE=1 UE=0)
+1
+0
+## Xid since 03:30
+0
+## capture klog age
+1s ago: /buffer/powertrip/klog-20261214-222757.log
+
+## access log client IPs
+      3 INFO:     172.17.0.1

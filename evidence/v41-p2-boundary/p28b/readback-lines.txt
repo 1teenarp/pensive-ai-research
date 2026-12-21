@@ -1,0 +1,29 @@
+(Worker_TP0 pid=551) WARNING 12-20 00:31:17 [deep_gemm_moe.py:148] P2_STAGING: staging active rows=1 topk=6 slots=6 M_sum 768->768 w1(384, 2304, 2560) w1s(384, 2304, 40) w2(384, 5120, 576) w2s(384, 5120, 9)
+(Worker_TP0 pid=551) WARNING 12-20 00:31:17 [deep_gemm_moe.py:148] P2_STAGING: gate check rows=1 topk=6 slots=6 is_uva=True expert_map=False meta=False can=True marker=True
+(Worker_TP0 pid=551) WARNING 12-20 00:31:17 [deep_gemm_moe.py:148] P2_STAGING: dedup copy path active slots=6 topk=6 block=4096 w1s_strides=(92160, 1, 2304) w2s_strides=(46080, 1, 5120)
+(Worker_TP1 pid=553) WARNING 12-20 00:31:17 [deep_gemm_moe.py:148] P2_STAGING: staging active rows=1 topk=6 slots=6 M_sum 768->768 w1(384, 2304, 2560) w1s(384, 2304, 40) w2(384, 5120, 576) w2s(384, 5120, 9)
+(Worker_TP1 pid=553) WARNING 12-20 00:31:17 [deep_gemm_moe.py:148] P2_STAGING: gate check rows=1 topk=6 slots=6 is_uva=True expert_map=False meta=False can=True marker=True
+(Worker_TP1 pid=553) WARNING 12-20 00:31:17 [deep_gemm_moe.py:148] P2_STAGING: dedup copy path active slots=6 topk=6 block=4096 w1s_strides=(92160, 1, 2304) w2s_strides=(46080, 1, 5120)
+(Worker_TP0 pid=551) WARNING 12-20 00:31:17 [deep_gemm_moe.py:148] P2_STAGING: gate check rows=1 topk=6 slots=6 is_uva=False expert_map=False meta=False can=False marker=None
+(Worker_TP1 pid=553) WARNING 12-20 00:31:17 [deep_gemm_moe.py:148] P2_STAGING: gate check rows=1 topk=6 slots=6 is_uva=False expert_map=False meta=False can=False marker=None
+(Worker_TP0 pid=551) WARNING 12-20 00:31:19 [deep_gemm_moe.py:148] P2_STAGING: staging active rows=8 topk=6 slots=48 M_sum 6144->6144 w1(384, 2304, 2560) w1s(384, 2304, 40) w2(384, 5120, 576) w2s(384, 5120, 9)
+(Worker_TP0 pid=551) WARNING 12-20 00:31:19 [deep_gemm_moe.py:148] P2_STAGING: gate check rows=8 topk=6 slots=48 is_uva=True expert_map=False meta=False can=True marker=True
+(Worker_TP1 pid=553) WARNING 12-20 00:31:19 [deep_gemm_moe.py:148] P2_STAGING: staging active rows=8 topk=6 slots=48 M_sum 6144->6144 w1(384, 2304, 2560) w1s(384, 2304, 40) w2(384, 5120, 576) w2s(384, 5120, 9)
+(Worker_TP1 pid=553) WARNING 12-20 00:31:19 [deep_gemm_moe.py:148] P2_STAGING: gate check rows=8 topk=6 slots=48 is_uva=True expert_map=False meta=False can=True marker=True
+(Worker_TP0 pid=551) WARNING 12-20 00:31:20 [deep_gemm_moe.py:148] P2_STAGING: dedup copy path active slots=48 topk=6 block=4096 w1s_strides=(92160, 1, 2304) w2s_strides=(46080, 1, 5120)
+(Worker_TP1 pid=553) WARNING 12-20 00:31:20 [deep_gemm_moe.py:148] P2_STAGING: dedup copy path active slots=48 topk=6 block=4096 w1s_strides=(92160, 1, 2304) w2s_strides=(46080, 1, 5120)
+(Worker_TP0 pid=551) WARNING 12-20 00:31:20 [deep_gemm_moe.py:148] P2_STAGING: gate check rows=8 topk=6 slots=48 is_uva=False expert_map=False meta=False can=False marker=None
+(Worker_TP1 pid=553) WARNING 12-20 00:31:20 [deep_gemm_moe.py:148] P2_STAGING: gate check rows=8 topk=6 slots=48 is_uva=False expert_map=False meta=False can=False marker=None
+(Worker_TP0 pid=551) WARNING 12-20 00:31:20 [deep_gemm_moe.py:148] P2_STAGING: staging active rows=4 topk=6 slots=24 M_sum 3072->3072 w1(384, 2304, 2560) w1s(384, 2304, 40) w2(384, 5120, 576) w2s(384, 5120, 9)
+(Worker_TP0 pid=551) WARNING 12-20 00:31:20 [deep_gemm_moe.py:148] P2_STAGING: gate check rows=4 topk=6 slots=24 is_uva=True expert_map=False meta=False can=True marker=True
+(Worker_TP0 pid=551) WARNING 12-20 00:31:20 [deep_gemm_moe.py:148] P2_STAGING: dedup copy path active slots=24 topk=6 block=4096 w1s_strides=(92160, 1, 2304) w2s_strides=(46080, 1, 5120)
+(Worker_TP1 pid=553) WARNING 12-20 00:31:20 [deep_gemm_moe.py:148] P2_STAGING: staging active rows=4 topk=6 slots=24 M_sum 3072->3072 w1(384, 2304, 2560) w1s(384, 2304, 40) w2(384, 5120, 576) w2s(384, 5120, 9)
+(Worker_TP1 pid=553) WARNING 12-20 00:31:20 [deep_gemm_moe.py:148] P2_STAGING: gate check rows=4 topk=6 slots=24 is_uva=True expert_map=False meta=False can=True marker=True
+(Worker_TP1 pid=553) WARNING 12-20 00:31:20 [deep_gemm_moe.py:148] P2_STAGING: dedup copy path active slots=24 topk=6 block=4096 w1s_strides=(92160, 1, 2304) w2s_strides=(46080, 1, 5120)
+(Worker_TP0 pid=551) WARNING 12-20 00:31:21 [deep_gemm_moe.py:148] P2_STAGING: gate check rows=4 topk=6 slots=24 is_uva=False expert_map=False meta=False can=False marker=None
+(Worker_TP1 pid=553) WARNING 12-20 00:31:21 [deep_gemm_moe.py:148] P2_STAGING: gate check rows=4 topk=6 slots=24 is_uva=False expert_map=False meta=False can=False marker=None
+== P2 staging gate-check lines (is_uva / marker):
+(Worker_TP0 pid=551) WARNING 12-20 00:29:16 [deep_gemm_moe.py:148] P2_STAGING: gate check rows=8192 topk=6 slots=49152 is_uva=True expert_map=False meta=False can=False marker=True
+(Worker_TP1 pid=553) WARNING 12-20 00:29:16 [deep_gemm_moe.py:148] P2_STAGING: gate check rows=8192 topk=6 slots=49152 is_uva=True expert_map=False meta=False can=False marker=True
+(Worker_TP0 pid=551) WARNING 12-20 00:29:19 [deep_gemm_moe.py:148] P2_STAGING: gate check rows=8192 topk=6 slots=49152 is_uva=False expert_map=False meta=False can=False marker=None
+(Worker_TP1 pid=553) WARNING 12-20 00:29:19 [deep_gemm_moe.py:148] P2_STAGING: gate check rows=8192 topk=6 slots=49152 is_uva=False expert_map=False meta=False can=False marker=None

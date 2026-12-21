@@ -1,0 +1,12 @@
+(APIServer pid=63) INFO 12-20 01:45:35 [numa_utils.py:607] Launching EngineCore subprocess (local_rank=0, dp_local_rank=0) with numactl --cpunodebind=2,3 --preferred-many=2,3
+(EngineCore pid=394) INFO 12-20 01:45:43 [numa_utils.py:607] Launching worker subprocess (local_rank=0, dp_local_rank=None) with numactl --cpunodebind=3 --preferred=3
+(EngineCore pid=394) INFO 12-20 01:45:43 [numa_utils.py:607] Launching worker subprocess (local_rank=1, dp_local_rank=None) with numactl --cpunodebind=2 --preferred=2
+(Worker_TP0 pid=550) INFO 12-20 01:50:26 [uva.py:68] Total CPU offloaded parameters: 90.7
+(Worker_TP1 pid=552) INFO 12-20 01:50:27 [uva.py:68] Total CPU offloaded parameters: 90.7
+(Worker_TP0 pid=550) INFO 12-20 01:53:02 [model_runner.py:461] Model loading took 50.56 GiB memory and 429.474274 seconds
+(Worker_TP1 pid=552) INFO 12-20 01:54:39 [model_runner.py:461] Model loading took 50.56 GiB memory and 526.501154 seconds
+(Worker_TP0 pid=550) WARNING 12-20 01:55:31 [deep_gemm_moe.py:148] P2_STAGING: prewarmed triton dedup/copy kernels device=cuda:0 S_PAD=128 block=4096
+(Worker_TP1 pid=552) WARNING 12-20 01:55:31 [deep_gemm_moe.py:148] P2_STAGING: prewarmed triton dedup/copy kernels device=cuda:1 S_PAD=128 block=4096
+(EngineCore pid=394) INFO 12-20 01:56:07 [kv_cache_utils.py:1218] GPU KV cache size: 2,445,538 tokens, Maximum concurrency for 524,288 tokens per request: 4.66x
+(Worker_TP1 pid=552) WARNING 12-20 01:57:00 [deep_gemm_moe.py:148] P2_STAGING: allocated staging buffers device=cuda:1 slots=72 bytes=0.630 GiB copy_mode=flat_i64 modes=w1:flat_i64 w1s:flat_i64 w2:flat_i64 w2s:flat_i64 dtypes=w1:torch.uint8/1 w1s:torch.int32/4 w2:torch.uint8/1 w2s:torch.int32/4 strides=w1s(92160, 1, 2304) w2s(46080, 1, 5120)
+(Worker_TP0 pid=550) WARNING 12-20 01:57:00 [deep_gemm_moe.py:148] P2_STAGING: allocated staging buffers device=cuda:0 slots=72 bytes=0.630 GiB copy_mode=flat_i64 modes=w1:flat_i64 w1s:flat_i64 w2:flat_i64 w2s:flat_i64 dtypes=w1:torch.uint8/1 w1s:torch.int32/4 w2:torch.uint8/1 w2s:torch.int32/4 strides=w1s(92160, 1, 2304) w2s(46080, 1, 5120)
